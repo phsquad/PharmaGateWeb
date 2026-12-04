@@ -39,6 +39,92 @@ export class ValidationIssue {
     }
 }
 
+/**
+ * Эталонная структура прайс-листа PRICE.DBF (dBase III, CP866).
+ * ВАЖНО: в реальных прайсах QNT / PRICE / RATEPACK хранятся как ТЕКСТ (C 254),
+ * поэтому не приводим их к Numeric — иначе 1С/АРМ аптеки прочитает файл неверно.
+ */
+export const PRICE_REFERENCE_FIELDS = Object.freeze([
+    { name: "CODEPST", type: "C", length: 254, decimal: 0, userName: "Артикул поставщика" },
+    { name: "NAME", type: "C", length: 254, decimal: 0, userName: "Наименование препарата" },
+    { name: "CNTR", type: "C", length: 254, decimal: 0, userName: "Страна происхождения" },
+    { name: "FIRM", type: "C", length: 254, decimal: 0, userName: "Фирма-изготовитель" },
+    { name: "QNTPACK", type: "C", length: 254, decimal: 0, userName: "Количество в упаковке" },
+    { name: "EAN13", type: "C", length: 254, decimal: 0, userName: "Штрихкод EAN-13" },
+    { name: "GTIN", type: "C", length: 254, decimal: 0, userName: "GTIN" },
+    { name: "GDATE", type: "D", length: 8, decimal: 0, userName: "Срок годности" },
+    { name: "QNT", type: "C", length: 254, decimal: 0, userName: "Количество" },
+    { name: "PRICE", type: "C", length: 254, decimal: 0, userName: "Цена" },
+    { name: "RATEPACK", type: "C", length: 254, decimal: 0, userName: "Кратность упаковки" }
+]);
+
+/** Колонки, по которым прайс отличается от накладной. */
+export const PRICE_SIGNATURE = Object.freeze(["CODEPST", "NAME", "FIRM", "QNT", "PRICE"]);
+
+/** Колонки накладной, которых в прайсе быть не должно. */
+export const NAKL_EXCLUSIVE_COLUMNS = Object.freeze(["NDOC", "DATEDOC", "SUMSTR", "SUMSNDS", "BILLNUM", "NUMZ", "PODRCD", "SERTIF"]);
+
+/**
+ * Строгая схема прайс-листа с типами/длинами эталонного файла.
+ * @returns {DocumentSchema}
+ */
+export function getPriceSchema() {
+    return new DocumentSchema(
+        "price",
+        "Прайс-лист поставщика (PRICE.DBF)",
+        ["CODEPST", "NAME", "GDATE"],
+        PRICE_REFERENCE_FIELDS.map(f => new FieldRule(
+            f.name, f.type, f.length, f.decimal,
+            ["CODEPST", "NAME", "PRICE"].includes(f.name),
+            f.userName,
+            f.type === "D" ? null : "",
+            [f.name, f.userName]
+        ))
+    );
+}
+
+/**
+ * Собирает схему по фактическому заголовку импортированного DBF,
+ * сохраняя длины/типы исходного файла (а не эталонные).
+ * @param {Array<{name:string,type:string,length:number,decimal:number}>} dbfFields
+ */
+export function buildSchemaFromDbfFields(dbfFields, name = "price", title = "Прайс-лист (PRICE.DBF)") {
+    const fields = (dbfFields || []).map(f => {
+        const ref = PRICE_REFERENCE_FIELDS.find(r => r.name === String(f.name).toUpperCase());
+        return new FieldRule(
+            f.name,
+            f.type || "C",
+            f.length || 1,
+            f.decimal || 0,
+            false,
+            ref ? ref.userName : f.name,
+            f.type === "D" ? null : "",
+            [f.name]
+        );
+    });
+    return new DocumentSchema(name, title, fields.slice(0, 3).map(f => f.name), fields);
+}
+
+/**
+ * Определяет, является ли набор колонок прайс-листом (а не накладной).
+ * @param {string[]} columnNames
+ */
+export function isPriceColumns(columnNames) {
+    const cols = (columnNames || []).map(c => String(c).trim().toUpperCase());
+    if (cols.length === 0) return false;
+    const hasSignature = PRICE_SIGNATURE.every(sig => cols.includes(sig));
+    const hasNaklOnly = NAKL_EXCLUSIVE_COLUMNS.some(col => cols.includes(col));
+    return hasSignature && !hasNaklOnly;
+}
+
+/**
+ * Детектор по первой записи (для случаев, когда заголовок потерян/переименован).
+ */
+export function isPriceLikeRecord(record) {
+    if (!record || typeof record !== "object") return false;
+    return isPriceColumns(Object.keys(record));
+}
+
 export function getNaklSchema() {
     return new DocumentSchema(
         "nakl",

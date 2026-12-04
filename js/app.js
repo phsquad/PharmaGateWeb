@@ -23,7 +23,7 @@
  */
 
 import { APP_CONFIG } from './engine/app_config.js';
-import { getNaklSchema, FieldRule, ValidationIssue } from './domain/models.js';
+import { getNaklSchema, getPriceSchema, buildSchemaFromDbfFields, isPriceColumns, isPriceLikeRecord, FieldRule, ValidationIssue } from './domain/models.js';
 import { ProfileManager } from './domain/network_profiles.js';
 import { FLKEngine } from './domain/flk_engine.js';
 import { CommercialGuard } from './domain/commercial_guard.js';
@@ -53,6 +53,13 @@ export class PharmaGateWebOS {
         this.activeProfileKey = "neofarm";
         this.activeFileName = "Накладная_№407.dbf";
         this.metaHeader = {};
+
+        // Режим документа: 'nakl' (накладная, ФЛК включен) или 'price' (прайс-лист PRICE.DBF)
+        this.docMode = "nakl";
+        this.priceSchema = null;
+        this.priceEncoding = "cp866";
+        this.priceFileName = "PRICE.DBF";
+        this.naklBackup = null;
         
         // Кроссплатформенный концентратор (macOS / Windows / Linux)
         this.crossPlatform = null;
@@ -133,6 +140,7 @@ export class PharmaGateWebOS {
 
         // 9. Привязка всех рабочих окон и диалоговых модулей
         this._bindEditorActions();
+        this._bindPriceMode();
         this._bindSchemaDesigner();
         this._bindReconciliation();
         this._bindKnowledgeBase();
@@ -463,6 +471,7 @@ export class PharmaGateWebOS {
         // Гарантированные координаты по умолчанию для всех иконок (включая персонализацию)
         const defaultPositions = {
             winEditor: { x: 16, y: 16 },
+            winPrice: { x: 236, y: 16 },
             winSchema: { x: 16, y: 112 },
             winDb: { x: 16, y: 208 },
             winReconcile: { x: 16, y: 304 },
@@ -845,6 +854,11 @@ export class PharmaGateWebOS {
     }
 
     openApp(winId) {
+        if (winId === 'winPrice') {
+            if (this.docMode !== 'price') this.createPriceList();
+            else this.openApp('winEditor');
+            return;
+        }
         if (winId === 'winPersonalization' || winId === 'winScale') {
             this.openSettingsTab('tabPersonalization');
             return;
@@ -2152,6 +2166,13 @@ export class PharmaGateWebOS {
     // =========================================================================
 
     _revalidateDocument() {
+        if (this.docMode === "price") {
+            this.issues = [];
+            this.mainGrid?.updateIssues([]);
+            this._updatePriceSummary();
+            return;
+        }
+
         const flk = FLKEngine.validateDocument(this.schema, this.records, this.activeProfileKey);
         const fraud = CommercialGuard.inspect(this.records);
         this.issues = [...flk, ...fraud];
@@ -2205,12 +2226,18 @@ export class PharmaGateWebOS {
 
     async loadFile(file) {
         try {
+            if (/\.dbf$/i.test(file.name || "")) {
+                const priceLoaded = await this.loadPriceDbfIfMatch(file);
+                if (priceLoaded) return;
+            }
+
             const report = await UniversalImporter.importFile(file, file.name, this.schema);
             this._saveSnapshot();
             
             this.records = report.mappedRecords;
             this.metaHeader = report.metaHeader || {};
             this.activeFileName = file.name;
+            this.setDocMode("nakl");
 
             const detected = ProfileManager.detectBestProfile(report.canonicalHeaders, this.records, this.metaHeader);
             if (detected) {
@@ -2232,7 +2259,227 @@ export class PharmaGateWebOS {
         }
     }
 
+    // =========================================================================
+    // 4.1 РЕЖИМ «ПРАЙС-ЛИСТ» (PRICE.DBF)
+    // =========================================================================
+
+    /**
+     * Пробует прочитать DBF как прайс-лист по эталонной структуре PRICE.DBF.
+     * Возвращает true, если файл распознан как прайс и загружен в режим 'price'.
+     */
+    async loadPriceDbfIfMatch(file) {
+        let parsed = null;
+        try {
+            const buffer = await file.arrayBuffer();
+            parsed = WebDBFEngine.readDBF(buffer);
+        } catch (e) {
+            console.warn("[PRICE] Файл не читается как DBF:", e.message);
+            return false;
+        }
+
+        const columnNames = parsed.fields.map(f => f.name);
+        const recordsSample = parsed.records.slice(0, 5);
+        const looksLikePrice = isPriceColumns(columnNames)
+            || (recordsSample.length > 0 && recordsSample.every(r => isPriceLikeRecord(r)));
+
+        if (!looksLikePrice) return false;
+
+        // Кодировка: языковой байт 0x00 в эталонном PRICE.DBF, но текст в CP866.
+        const forced = (parsed.languageByte === 0x00 || parsed.languageByte === undefined)
+            ? "cp866"
+            : parsed.activeEncoding;
+        this.priceEncoding = String(forced).toLowerCase().includes("1251") ? "windows-1251" : "cp866";
+
+        if (this.priceEncoding === "cp866" && parsed.activeEncoding !== "cp866") {
+            try {
+                const buffer = await file.arrayBuffer();
+                parsed = WebDBFEngine.readDBF(buffer, "cp866");
+            } catch (e) {
+                console.warn("[PRICE] Повторное чтение в CP866 не удалось:", e.message);
+            }
+        }
+
+        this._saveSnapshot();
+        this.priceSchema = buildSchemaFromDbfFields(parsed.fields, "price", "Прайс-лист поставщика (PRICE.DBF)");
+        this.records = parsed.records.map(r => {
+            const normalized = {};
+            this.priceSchema.fields.forEach(f => {
+                const v = r[f.name];
+                normalized[f.name] = f.type === "D"
+                    ? (DateEngine.parseAnyDate(v) || "")
+                    : (v === null || v === undefined ? "" : String(v));
+            });
+            return normalized;
+        });
+        this.metaHeader = {};
+        this.activeFileName = file.name || this.priceFileName;
+        this.priceFileName = this.activeFileName;
+        this.setDocMode("price");
+
+        const badge = document.getElementById('winEditorFileBadge');
+        if (badge) badge.innerText = `${file.name} · прайс (${this.priceEncoding.toUpperCase()})`;
+
+        this._showToast(`🏷️ Прайс-лист '${file.name}' загружен: ${this.records.length} позиций (${this.priceEncoding.toUpperCase()}), ФЛК накладной отключён.`);
+        return true;
+    }
+
+    /** Переключает режим документа и адаптирует интерфейс редактора. */
+    setDocMode(mode) {
+        const next = mode === "price" ? "price" : "nakl";
+
+        if (next === "price" && this.docMode !== "price") {
+            this.naklBackup = {
+                schema: this.schema,
+                records: this.records,
+                issues: this.issues,
+                metaHeader: this.metaHeader,
+                activeFileName: this.activeFileName
+            };
+        }
+
+        this.docMode = next;
+        this.mainGrid?.setMode(next);
+        this._applyDocModeUi();
+
+        if (next === "price") {
+            const schema = this.priceSchema || getPriceSchema();
+            this.priceSchema = schema;
+            this.schema = schema;
+            if (!Array.isArray(this.records)) this.records = [];
+            this.issues = [];
+            // Колонки прайса отличаются от колонок накладной — пересобираем грид.
+            this.mainGrid?.initPriceGrid(schema, this.records, []);
+            this._updatePriceSummary();
+        } else if (this.mainGrid) {
+            this.issues = this.issues || [];
+            this.mainGrid.setMode("nakl");
+            this.mainGrid.initGrid(this.schema, this.records, this.issues);
+        }
+    }
+
+    _applyDocModeUi() {
+        const isPrice = this.docMode === "price";
+        const title = document.getElementById('winEditorTitle');
+        if (title) {
+            title.innerText = isPrice
+                ? "Редактор Прайс-Листа — PharmaGate PRICE Grid"
+                : "Редактор Накладной — PharmaGate EDI Grid";
+        }
+
+        document.querySelectorAll('.nakl-only').forEach(el => {
+            el.classList.toggle('hidden', isPrice);
+        });
+        document.querySelectorAll('.price-only').forEach(el => {
+            el.classList.toggle('hidden', !isPrice);
+        });
+
+        const advisor = document.getElementById('advisorSidebar');
+        if (advisor) advisor.classList.toggle('hidden', isPrice);
+
+        const badge = document.getElementById('hudReadinessBadge');
+        if (badge && isPrice) {
+            badge.innerText = "Прайс · ФЛК off";
+            badge.className = "text-cyan-400 font-bold";
+        }
+    }
+
+    _updatePriceSummary() {
+        const totalSum = this.records.reduce((acc, r) => acc + PharmaMath.cleanDecimal(r.PRICE, 0), 0);
+        const count = this.records.length;
+
+        const hudSum = document.getElementById('hudTotalSum');
+        if (hudSum) hudSum.innerText = `${totalSum.toFixed(2)} ₽`;
+        const hudCount = document.getElementById('hudItemsCount');
+        if (hudCount) hudCount.innerText = `${count}`;
+
+        const pct = document.getElementById('readinessProgressPercent');
+        if (pct) pct.innerText = "Прайс";
+        const bar = document.getElementById('readinessProgressBar');
+        if (bar) { bar.style.width = "100%"; bar.className = "bg-cyan-500 h-full w-full transition-all"; }
+
+        const gDocName = document.getElementById('gadgetDocName');
+        const gDocCount = document.getElementById('gadgetDocCount');
+        const gDocSum = document.getElementById('gadgetDocSum');
+        const gDocFlk = document.getElementById('gadgetDocFlkStatus');
+        if (gDocName) gDocName.innerText = this.activeFileName || this.priceFileName;
+        if (gDocCount) gDocCount.innerText = String(count);
+        if (gDocSum) gDocSum.innerText = `${totalSum.toFixed(2)} ₽`;
+        if (gDocFlk) {
+            gDocFlk.innerText = "ПРАЙС · без ФЛК";
+            gDocFlk.className = "px-2 py-0.5 rounded font-mono font-bold bg-cyan-950 text-cyan-300 border border-cyan-800";
+        }
+    }
+
+    /** Создает новый прайс-лист с точной структурой эталонного PRICE.DBF. */
+    createPriceList() {
+        const schema = getPriceSchema();
+        this.priceSchema = schema;
+        this.priceEncoding = "cp866";
+        this.priceFileName = "PRICE.DBF";
+        this.activeFileName = "PRICE.DBF";
+        this.records = [];
+        this.metaHeader = {};
+        this.setDocMode("price");
+        this.schema = schema;
+
+        this.mainGrid?.addRow();
+        this.records = this.mainGrid?.getRecords() || this.records;
+        this._updatePriceSummary();
+        this.openApp('winEditor');
+
+        const badge = document.getElementById('winEditorFileBadge');
+        if (badge) badge.innerText = "PRICE.DBF · новый прайс (CP866)";
+
+        this._showToast("🏷️ Создан новый прайс-лист PRICE.DBF (11 полей, CP866). Добавьте позиции и сохраните.");
+    }
+
+    addPriceRow() {
+        if (this.docMode !== "price") return;
+        this.mainGrid?.addRow();
+        this.records = this.mainGrid?.getRecords() || this.records;
+        this._updatePriceSummary();
+    }
+
+    deletePriceRows() {
+        if (this.docMode !== "price") return;
+        const removed = this.mainGrid?.deleteSelectedRows() || 0;
+        if (removed === 0) return this._showToast("⚠️ Выделите строки прайса для удаления (клик по номеру строки).");
+        this.records = this.mainGrid?.getRecords() || this.records;
+        this._updatePriceSummary();
+        this._showToast(`🗑️ Удалено строк прайса: ${removed}`);
+    }
+
+    _bindPriceMode() {
+        document.getElementById('btnCreatePriceDbf')?.addEventListener('click', () => this.createPriceList());
+        document.getElementById('btnPriceAddRow')?.addEventListener('click', () => this.addPriceRow());
+        document.getElementById('btnPriceDeleteRows')?.addEventListener('click', () => this.deletePriceRows());
+        document.getElementById('btnPriceSaveDbf')?.addEventListener('click', () => this.saveDocumentFile());
+        document.getElementById('btnPriceExportXlsx')?.addEventListener('click', () => this.exportPriceToExcel());
+    }
+
+    exportPriceToExcel() {
+        if (this.docMode !== "price" || !this.records.length) {
+            return this._showToast("⚠️ Прайс-лист пуст!");
+        }
+        if (!window.XLSX) return this._showToast("❌ Библиотека SheetJS не подключена.");
+
+        const headers = this.schema.fields.map(f => f.userName || f.name);
+        const rows = this.records.map(r => this.schema.fields.map(f => r[f.name] ?? ""));
+        const ws = window.XLSX.utils.aoa_to_sheet([headers, ...rows]);
+        const wb = window.XLSX.utils.book_new();
+        window.XLSX.utils.book_append_sheet(wb, ws, "PRICE");
+        window.XLSX.writeFile(wb, (this.priceFileName || "PRICE.DBF").replace(/\.dbf$/i, "") + ".xlsx");
+        this._showToast("📄 Прайс-лист экспортирован в Excel!");
+    }
+
     _updateSelectionStatus(selectedRows) {
+        if (this.docMode === "price") {
+            const badge = document.getElementById('winEditorFileBadge');
+            if (badge && selectedRows.length > 0) {
+                badge.innerText = `Выделено: ${selectedRows.length} из ${this.records.length}`;
+            }
+            return;
+        }
         const count = selectedRows.length;
         if (count > 0) {
             const badge = document.getElementById('winEditorFileBadge');
@@ -2268,6 +2515,11 @@ export class PharmaGateWebOS {
     }
 
     saveDocumentFile() {
+        if (this.docMode === "price") {
+            this.savePriceDbf();
+            return;
+        }
+
         const prof = ProfileManager.getProfile(this.activeProfileKey);
         const encoding = this.crossPlatform?.activeEncoding || prof.targetEncoding || 'cp866';
         const fields = this.schema.fields.map(f => new DBFFieldDescriptor(f.name, f.type, f.length, f.decimal));
@@ -2280,6 +2532,46 @@ export class PharmaGateWebOS {
             WebDBFEngine.downloadAsFile(buf, this.activeFileName);
         }
         this._showToast(`💾 Файл DBF '${this.activeFileName}' сохранен (${encoding.toUpperCase()})!`);
+    }
+
+    /**
+     * Сохранение прайс-листа в бинарный PRICE.DBF в исходной кодировке (обычно CP866).
+     * Даты пишутся как YYYYMMDD, пустая дата — 8 пробелов (см. WebDBFEngine.writeDBF).
+     */
+    savePriceDbf() {
+        const schema = this.priceSchema || this.schema || getPriceSchema();
+        this.priceSchema = schema;
+
+        const records = this.mainGrid?.getRecords() || this.records;
+        const encoding = this.priceEncoding || 'cp866';
+
+        const fields = schema.fields.map(f => new DBFFieldDescriptor(f.name, f.type, f.length, f.decimal));
+        const normalized = records.map(r => {
+            const out = {};
+            schema.fields.forEach(f => {
+                const key = f.name.toUpperCase();
+                const val = r[key];
+                if (f.type === 'D') {
+                    // YYYY-MM-DD -> YYYYMMDD; пусто -> null -> 8 пробелов при записи
+                    out[key] = DateEngine.parseAnyDate(val) || null;
+                } else {
+                    out[key] = val === null || val === undefined ? '' : String(val).trim();
+                }
+            });
+            return out;
+        });
+
+        const buf = WebDBFEngine.writeDBF(fields, normalized, encoding);
+        const fileName = this.priceFileName || this.activeFileName || 'PRICE.DBF';
+        const blob = new Blob([buf], { type: 'application/x-dbf' });
+
+        if (this.crossPlatform) {
+            this.crossPlatform.saveNativeFileDialog(fileName, blob);
+        } else {
+            WebDBFEngine.downloadAsFile(buf, fileName);
+        }
+
+        this._showToast(`💾 Прайс-лист '${fileName}' сохранён: ${normalized.length} строк, ${schema.fields.length} полей, ${String(encoding).toUpperCase()}.`);
     }
 
     downloadDbf() {

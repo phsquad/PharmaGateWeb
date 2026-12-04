@@ -1120,6 +1120,16 @@
                 <span class="text-xs font-semibold text-white drop-shadow">Накладная</span>
             </div>
 
+            <div data-app="winPrice" class="desktop-icon pointer-events-auto absolute flex flex-col items-center gap-1.5 p-2 rounded-xl hover:bg-white/10 transition-colors w-24 text-center cursor-pointer select-none" style="left: 328px; top: 16px;"
+                 data-tooltip-title="🏷️ Прайс-лист PRICE.DBF"
+                 data-tooltip-desc="Отдельный режим работы с прайсами: чтение и запись PRICE.DBF (11 полей, CP866), редактирование цен и остатков без правил ФЛК накладной."
+                 data-tooltip-badge="PRICE.DBF · CP866"
+                 data-tooltip-shortcut="Клик / Перетаскивание"
+                 aria-label="Прайс-лист PRICE.DBF">
+                <div class="w-12 h-12 rounded-2xl bg-gradient-to-tr from-cyan-500 via-teal-500 to-emerald-500 flex items-center justify-center text-2xl shadow-lg shadow-cyan-500/30">🏷️</div>
+                <span class="text-xs font-semibold text-white drop-shadow">Прайс</span>
+            </div>
+
             <div data-app="winSchema" class="desktop-icon pointer-events-auto absolute flex flex-col items-center gap-1.5 p-2 rounded-xl hover:bg-white/10 transition-colors w-24 text-center cursor-pointer select-none" style="left: 16px; top: 112px;"
                  data-tooltip-title="📐 Конструктор Схем Данных"
                  data-tooltip-desc="Визуальный конструктор и маппер структур: типы полей (C, N, D, L, M), обязательность и правила валидации для таблиц DBF и MS Access."
@@ -1514,7 +1524,7 @@
             <div class="win-header px-4 py-2.5 flex items-center justify-between">
                 <div class="flex items-center gap-2.5">
                     <span class="text-sm">📄</span>
-                    <span class="font-bold text-xs text-white">Редактор Накладной — PharmaGate EDI Grid</span>
+                    <span id="winEditorTitle" class="font-bold text-xs text-white">Редактор Накладной — PharmaGate EDI Grid</span>
                     <span id="winEditorFileBadge" class="px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 font-mono text-[10px] border border-blue-500/30">Накладная_№407.dbf</span>
                 </div>
                 <div class="flex items-center gap-1">
@@ -1531,31 +1541,47 @@
                     <button id="btnOpenFile" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200 border border-slate-700 font-semibold flex items-center gap-1 cursor-pointer">
                         <span>📂</span> Открыть <span id="kbdOpenHint" class="text-[10px] text-slate-400 font-mono ml-0.5">Ctrl+O</span>
                     </button>
-                    <button id="btnOpenCreateWizard" class="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-500 rounded-lg text-white font-semibold flex items-center gap-1 cursor-pointer shadow-sm">
+                    <button id="btnOpenCreateWizard" class="nakl-only px-2.5 py-1.5 bg-blue-600 hover:bg-blue-500 rounded-lg text-white font-semibold flex items-center gap-1 cursor-pointer shadow-sm">
                         <span>🚀</span> Создать
                     </button>
-                    <button id="btnAutoRepair" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-white font-semibold flex items-center gap-1 cursor-pointer shadow-sm">
+                    <button id="btnCreatePriceDbf" class="px-2.5 py-1.5 bg-cyan-600 hover:bg-cyan-500 rounded-lg text-white font-semibold flex items-center gap-1 cursor-pointer shadow-sm" title="Создать прайс-лист с точной структурой эталонного PRICE.DBF (11 полей, CP866)">
+                        <span>🏷️</span> Создать PRICE.DBF
+                    </button>
+                    <button id="btnAutoRepair" class="nakl-only px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-white font-semibold flex items-center gap-1 cursor-pointer shadow-sm">
                         <span>⚡</span> Авто-Ремонт 99%
                     </button>
-                    <button id="btnLoadDemoInvoice" class="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-white font-semibold flex items-center gap-1 cursor-pointer shadow-sm" title="Сгенерировать реалистичную фарм-накладную 50 позиций с проверкой ФЛК">
+                    <button id="btnLoadDemoInvoice" class="nakl-only px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-white font-semibold flex items-center gap-1 cursor-pointer shadow-sm" title="Сгенерировать реалистичную фарм-накладную 50 позиций с проверкой ФЛК">
                         <span>🎲</span> Демо
                     </button>
                     <div class="h-4 w-px bg-slate-700 mx-1"></div>
-                    <button id="btnSaveDbf" class="px-2.5 py-1.5 bg-teal-600 hover:bg-teal-500 rounded-lg text-white font-semibold cursor-pointer shadow-sm flex items-center gap-1">
+                    <button id="btnPriceAddRow" class="price-only hidden px-2.5 py-1.5 bg-cyan-600 hover:bg-cyan-500 rounded-lg text-white font-semibold flex items-center gap-1 cursor-pointer shadow-sm" title="Добавить строку прайса">
+                        <span>➕</span> Строка
+                    </button>
+                    <button id="btnPriceDeleteRows" class="price-only hidden px-2.5 py-1.5 bg-red-600 hover:bg-red-500 rounded-lg text-white font-semibold flex items-center gap-1 cursor-pointer shadow-sm" title="Удалить выделенные строки прайса">
+                        <span>🗑️</span> Удалить
+                    </button>
+                    <button id="btnPriceExportXlsx" class="price-only hidden px-2 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-300 border border-slate-700 cursor-pointer">
+                        📄 XLSX
+                    </button>
+                    <button id="btnPriceSaveDbf" class="price-only hidden px-2.5 py-1.5 bg-teal-600 hover:bg-teal-500 rounded-lg text-white font-semibold cursor-pointer shadow-sm flex items-center gap-1">
+                        <span>💾</span> Сохранить PRICE.DBF
+                    </button>
+                    <div class="h-4 w-px bg-slate-700 mx-1"></div>
+                    <button id="btnSaveDbf" class="nakl-only px-2.5 py-1.5 bg-teal-600 hover:bg-teal-500 rounded-lg text-white font-semibold cursor-pointer shadow-sm flex items-center gap-1">
                         <span>💾</span> Сохранить <span id="kbdSaveHint" class="text-[10px] text-teal-200 font-mono ml-0.5">Ctrl+S</span>
                     </button>
-                    <button id="btnExportTorg12" class="px-2 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-300 border border-slate-700 cursor-pointer">
+                    <button id="btnExportTorg12" class="nakl-only px-2 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-300 border border-slate-700 cursor-pointer">
                         📄 ТОРГ-12
                     </button>
-                    <button id="btnExportUpd" class="px-2 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-300 border border-slate-700 cursor-pointer">
+                    <button id="btnExportUpd" class="nakl-only px-2 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-300 border border-slate-700 cursor-pointer">
                         📑 УПД 970@
                     </button>
                 </div>
 
                 <div class="flex items-center gap-2">
                     <input type="text" id="gridSearchInput" placeholder="🔍 Поиск (название, код)..." class="bg-[#030712] border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 w-44">
-                    <button id="btnVat10" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded text-slate-300 cursor-pointer" title="Установить НДС 10%">10%</button>
-                    <button id="btnVat0" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded text-slate-300 cursor-pointer" title="Установить 0% НДС">0%</button>
+                    <button id="btnVat10" class="nakl-only px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded text-slate-300 cursor-pointer" title="Установить НДС 10%">10%</button>
+                    <button id="btnVat0" class="nakl-only px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded text-slate-300 cursor-pointer" title="Установить 0% НДС">0%</button>
                     <button id="btnCopyTsv" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded text-slate-200 font-bold cursor-pointer flex items-center gap-1" title="Скопировать для Microsoft Excel, Apple Numbers или LibreOffice Calc">
                         <span>📋</span> Таблица <span id="kbdCopyHint" class="text-[10px] text-slate-400 font-mono">TSV</span>
                     </button>
@@ -1569,7 +1595,7 @@
                 </div>
 
                 <!-- Сайдбар Советника ФЛК -->
-                <div class="w-76 bg-[#0b0f19] border-l border-slate-800 p-3.5 flex flex-col gap-3 text-xs overflow-y-auto shrink-0 shadow-inner">
+                <div class="w-76 bg-[#0b0f19] border-l border-slate-800 p-3.5 flex flex-col gap-3 text-xs overflow-y-auto shrink-0 shadow-inner" id="advisorSidebar">
                     <div class="p-3 rounded-xl bg-[#030712] border border-slate-800 space-y-2">
                         <div class="flex justify-between font-bold text-slate-300 text-[11px]">
                             <span>Индекс приёмки сети:</span>
@@ -3459,6 +3485,12 @@
                             <span class="text-lg">🎲</span>
                             <span class="font-semibold text-white">Тест-накладная</span>
                             <span class="text-[10px] text-slate-400">50 позиций с ФЛК</span>
+                        </button>
+
+                        <button onclick="window.PharmaGate.createPriceList(); window.PharmaGate.toggleStartMenu();" class="p-3 rounded-xl bg-slate-950/80 hover:bg-slate-800 border border-slate-800 flex flex-col gap-1 text-left transition-colors">
+                            <span class="text-lg">🏷️</span>
+                            <span class="font-semibold text-white">Создать PRICE.DBF</span>
+                            <span class="text-[10px] text-slate-400">Прайс-лист · 11 полей · CP866</span>
                         </button>
 
                         <button onclick="document.getElementById('btnAutoRepair')?.click(); window.PharmaGate.toggleStartMenu();" class="p-3 rounded-xl bg-slate-950/80 hover:bg-slate-800 border border-slate-800 flex flex-col gap-1 text-left transition-colors">

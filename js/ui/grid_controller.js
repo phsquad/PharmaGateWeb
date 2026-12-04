@@ -22,9 +22,178 @@ export class GridController {
         
         this.onDataChanged = options.onDataChanged || (() => {});
         this.onSelectionChanged = options.onSelectionChanged || (() => {});
+        this.mode = "nakl"; // 'nakl' | 'price'
+    }
+
+    /**
+     * Режим «Прайс-лист»: те же данные, но без ФЛК-подсветки и без автопересчёта
+     * сумм/НДС. Числовые по смыслу поля прайса (QNT/PRICE/RATEPACK) в PRICE.DBF
+     * хранятся как текст C(254), поэтому редактор для них — числовой, но значение
+     * остаётся строкой и пишется обратно в DBF как текст.
+     */
+    initPriceGrid(schema, records = [], issues = []) {
+        this.mode = "price";
+        this.initGrid(schema, records, issues || []);
+    }
+
+    setMode(mode) {
+        this.mode = mode === "price" ? "price" : "nakl";
+    }
+
+    /** Единственный редактор даты: нативный <input type="date"> (YYYY-MM-DD). */
+    _priceDateEditor(cell, onRendered, success, cancel) {
+        const input = document.createElement("input");
+        input.type = "date";
+        input.value = DateEngine.parseAnyDate(cell.getValue()) || "";
+        input.className = "w-full bg-[#030712] text-white text-xs px-1 py-0.5 outline-none";
+        onRendered(() => input.focus());
+        const commit = () => success(DateEngine.parseAnyDate(input.value) || "");
+        input.addEventListener("change", commit);
+        input.addEventListener("blur", commit);
+        input.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") { e.preventDefault(); commit(); }
+            if (e.key === "Escape") cancel();
+        });
+        return input;
+    }
+
+    _createPriceColumnDefinitions(schema) {
+        const columns = [
+            {
+                title: "#",
+                formatter: "rownum",
+                hozAlign: "center",
+                width: 45,
+                headerSort: false,
+                frozen: true,
+                resizable: false
+            }
+        ];
+
+        const WIDE_TEXT = new Set(["NAME", "FIRM", "CNTR"]);
+        const NUM_TEXT = new Set(["QNT", "PRICE", "RATEPACK", "QNTPACK"]);
+
+        schema.fields.forEach(f => {
+            const key = f.name.toUpperCase();
+            const isDate = f.type === "D";
+
+            let width = 130;
+            if (WIDE_TEXT.has(key)) width = 260;
+            else if (["CODEPST", "EAN13", "GTIN"].includes(key)) width = 150;
+            else if (NUM_TEXT.has(key)) width = 110;
+
+            columns.push({
+                title: f.userName || f.name,
+                field: key,
+                width,
+                minWidth: 70,
+                hozAlign: (NUM_TEXT.has(key) || ["N", "F"].includes(f.type)) ? "right" : (isDate ? "center" : "left"),
+                headerSort: true,
+                editor: isDate ? (cell, onRendered, success, cancel) => this._priceDateEditor(cell, onRendered, success, cancel)
+                    : (NUM_TEXT.has(key) ? "number" : "input"),
+                editorParams: NUM_TEXT.has(key) ? { min: 0, step: "any" } : undefined,
+                formatter: (cell) => {
+                    const val = cell.getValue();
+                    let el = null;
+                    try { el = cell.getElement(); } catch (e) {}
+                    if (el) el.title = val !== null && val !== undefined ? String(val) : "";
+                    if (isDate) return DateEngine.formatForUI(val, "");
+                    return val !== null && val !== undefined ? String(val) : "";
+                }
+            });
+        });
+
+        return columns;
+    }
+
+    _initPriceTabulator(schema, records) {
+        if (!this.container) return;
+
+        if (this.tabulator) {
+            try { this.tabulator.destroy(); } catch (err) {}
+            this.tabulator = null;
+        }
+        this.isBuilt = false;
+        this.schema = schema;
+        this.records = records;
+
+        this.tabulator = new window.Tabulator(this.container, {
+            data: this.records,
+            layout: "fitDataFill",
+            virtualDom: true,
+            virtualDomBuffer: 300,
+            height: "100%",
+            selectableRows: true,
+            columns: this._createPriceColumnDefinitions(schema),
+            placeholder: "<div class='text-slate-400 py-12 text-center text-sm font-semibold'>Прайс-лист пуст. Нажмите «Создать PRICE.DBF» или откройте файл прайса.</div>",
+            cellEdited: (cell) => this._handlePriceCellEdit(cell),
+            rowSelectionChanged: () => {
+                const selectedRows = this.tabulator ? this.tabulator.getSelectedData() : [];
+                this.onSelectionChanged(selectedRows);
+            }
+        });
+
+        this.tabulator.on("tableBuilt", () => { this.isBuilt = true; });
+    }
+
+    _handlePriceCellEdit(cell) {
+        const fieldName = cell.getField().toUpperCase();
+        const row = cell.getRow();
+        const rowData = row.getData();
+        const field = this.schema ? this.schema.fields.find(f => f.name.toUpperCase() === fieldName) : null;
+        let rawVal = cell.getValue();
+
+        if (field && field.type === "D") {
+            rowData[fieldName] = DateEngine.parseAnyDate(rawVal) || "";
+            row.update(rowData);
+        } else {
+            // В PRICE.DBF все текстовые поля C(254): храним строкой, без ФЛК-санации.
+            rowData[fieldName] = rawVal === null || rawVal === undefined ? "" : String(rawVal).trim();
+            row.update(rowData);
+        }
+
+        this.records = this.tabulator.getData();
+        this.onDataChanged(this.records);
+    }
+
+    /** Добавляет пустую строку прайса и возвращает её данные. */
+    addRow(seed = {}) {
+        if (!this.tabulator || !this.schema) return null;
+        const rowData = {};
+        this.schema.fields.forEach(f => {
+            rowData[f.name.toUpperCase()] = seed[f.name.toUpperCase()] !== undefined
+                ? seed[f.name.toUpperCase()]
+                : (f.type === "D" ? "" : "");
+        });
+
+        const added = this.tabulator.addRow(rowData, false);
+        try { this.tabulator.scrollToRow(added, "bottom", true); } catch (e) {}
+        this.records = this.tabulator.getData();
+        this.onDataChanged(this.records);
+        return added ? added.getData() : null;
+    }
+
+    /** Удаляет выделенные строки. Возвращает количество удалённых. */
+    deleteSelectedRows() {
+        if (!this.tabulator) return 0;
+        const selected = this.tabulator.getSelectedRows();
+        if (selected.length === 0) return 0;
+        this.tabulator.deleteRow(selected);
+        this.records = this.tabulator.getData();
+        this.onDataChanged(this.records);
+        return selected.length;
+    }
+
+    getRecords() {
+        if (this.tabulator) this.records = this.tabulator.getData();
+        return this.records;
     }
 
     initGrid(schema, records = [], issues = []) {
+        if (this.mode === "price") {
+            this._initPriceTabulator(schema, records);
+            return;
+        }
         this.schema = schema;
         this.records = records;
         this._buildIssuesMap(issues);
