@@ -414,13 +414,7 @@ export class CrossPlatformHub {
     // =========================================================================
 
     _initZoomAndDisplayControls() {
-        // Полноэкранный режим по F11
-        window.addEventListener('keydown', (e) => {
-            if (e.key === 'F11') {
-                e.preventDefault();
-                this.toggleFullscreen();
-            }
-        });
+        // F11 и остальные глобальные горячие клавиши управляются PharmaGateWebOS
     }
 
     applyZoom(level, showToast = false) {
@@ -485,6 +479,8 @@ export class CrossPlatformHub {
 
         const quickWidgetScaleSlider = document.getElementById('quickWidgetScaleSlider');
         if (quickWidgetScaleSlider && parseInt(quickWidgetScaleSlider.value, 10) !== pct) quickWidgetScaleSlider.value = String(pct);
+        const trayZoom = document.getElementById('traySummaryZoom');
+        if (trayZoom) trayZoom.innerText = str;
 
         // Подсветка кнопок пресетов
         document.querySelectorAll('.btn-scale-preset').forEach(btn => {
@@ -670,7 +666,7 @@ export class CrossPlatformHub {
         // 4. Виджет рабочего стола
         const quickWidgetDensityLabel = document.getElementById('quickWidgetDensityLabel');
         if (quickWidgetDensityLabel) {
-            quickWidgetDensityLabel.textContent = this.uiDensity === 'compact' ? 'Компактный вид: Вкл 📦' : 'Компактный вид: Выкл';
+            quickWidgetDensityLabel.textContent = this.uiDensity === 'compact' ? 'Компактный вид: Вкл' : 'Компактный вид: Выкл';
         }
 
         // 5. Окно настроек
@@ -877,17 +873,7 @@ export class CrossPlatformHub {
         const results = document.getElementById('paletteResultsList');
         if (!palette || !input || !results) return;
 
-        // Горячая клавиша ⌘K / Ctrl+K
-        window.addEventListener('keydown', (e) => {
-            const isMod = e.metaKey || e.ctrlKey;
-            if (isMod && e.key.toLowerCase() === 'k') {
-                e.preventDefault();
-                if (palette.classList.contains('hidden')) this.openCommandPalette();
-                else this.closeCommandPalette();
-            } else if (e.key === 'Escape' && !palette.classList.contains('hidden')) {
-                this.closeCommandPalette();
-            }
-        });
+        // Горячие клавиши ⌘K / Ctrl+K и Escape управляются единственным слушателем app.js
 
         palette.addEventListener('click', (e) => {
             if (e.target === palette) this.closeCommandPalette();
@@ -1232,17 +1218,33 @@ export class CrossPlatformHub {
             const icon = os === 'macos' ? '🍎 Mac' : (os === 'linux' ? '🐧 Linux' : '🪟 Win');
             osBadge.innerHTML = `<span class="cursor-pointer" title="Нажмите для смены стиля ОС">${icon}</span>`;
         }
+        const trayOsBadge = document.getElementById('trayHudOsBadge');
+        if (trayOsBadge) {
+            const os = this.getEffectiveOs();
+            trayOsBadge.innerText = os === 'macos' ? '🍎 macOS' : (os === 'linux' ? '🐧 Linux' : '🪟 Win');
+        }
 
         const leBadge = document.getElementById('hudLineEndingBadge');
         if (leBadge) {
             leBadge.innerText = this.activeLineEnding.toUpperCase();
             leBadge.title = `Окончания строк: ${this.activeLineEnding.toUpperCase()} (${this.activeLineEnding === 'crlf' ? 'Windows \\r\\n' : 'Linux/Mac \\n'}). Нажмите для переключения.`;
         }
+        const trayLeBadge = document.getElementById('trayHudLineEndingBadge');
+        if (trayLeBadge) trayLeBadge.innerText = this.activeLineEnding.toUpperCase();
 
         const encBadge = document.getElementById('hudEncBadge');
         if (encBadge) {
             encBadge.innerText = this.activeEncoding.includes('866') ? 'CP866' : (this.activeEncoding.includes('1251') ? 'CP1251' : 'UTF-8');
             encBadge.title = `Кодировка DBF: ${encBadge.innerText}. Нажмите для переключения.`;
+        }
+        const trayEnc = document.getElementById('traySummaryEnc');
+        if (trayEnc) trayEnc.innerText = this.activeEncoding.includes('866') ? 'CP866' : 'CP1251';
+        const trayHudEnc = document.getElementById('trayHudEncBadge');
+        if (trayHudEnc) trayHudEnc.innerText = this.activeEncoding.includes('866') ? 'CP866' : 'CP1251';
+        const trayNet = document.getElementById('traySummaryNet');
+        if (trayNet) {
+            const names = { neofarm: 'НЕО-ФАРМ', rigla: 'Ригла', katren: 'Катрен', pharm366: '36.6', april: 'Апрель', universal_1251: 'Win-1251' };
+            trayNet.innerText = names[this.app?.activeProfileKey] || String(this.app?.activeProfileKey || 'НЕО-ФАРМ').toUpperCase();
         }
     }
 
@@ -1362,6 +1364,50 @@ export class CrossPlatformHub {
         document.getElementById('btnSortIconsName')?.addEventListener('click', () => this.sortIcons('name'));
         document.getElementById('btnSortIconsType')?.addEventListener('click', () => this.sortIcons('type'));
         document.getElementById('btnSortIconsUsage')?.addEventListener('click', () => this.sortIcons('usage'));
+
+        const quickWidget = document.getElementById('desktopQuickWidget');
+        const btnQuickToggle = document.getElementById('btnToggleQuickControlCenter');
+        if (quickWidget && btnQuickToggle) {
+            btnQuickToggle.addEventListener('click', (e) => {
+                e.stopPropagation();
+                document.getElementById('systemTrayFlyout')?.classList.add('hidden');
+                quickWidget.classList.toggle('hidden');
+                this.playSound('click');
+            });
+            document.addEventListener('click', (e) => {
+                if (!quickWidget.classList.contains('hidden') &&
+                    !quickWidget.contains(e.target) &&
+                    !btnQuickToggle.contains(e.target)) {
+                    quickWidget.classList.add('hidden');
+                }
+            });
+        }
+
+        const trayFlyout = document.getElementById('systemTrayFlyout');
+        const btnTrayToggle = document.getElementById('btnSystemTrayToggle');
+        if (trayFlyout && btnTrayToggle) {
+            btnTrayToggle.addEventListener('click', (e) => {
+                e.stopPropagation();
+                quickWidget?.classList.add('hidden');
+                trayFlyout.classList.toggle('hidden');
+                this.playSound('click');
+            });
+            document.addEventListener('click', (e) => {
+                if (!trayFlyout.classList.contains('hidden') &&
+                    !trayFlyout.contains(e.target) &&
+                    !btnTrayToggle.contains(e.target)) {
+                    trayFlyout.classList.add('hidden');
+                }
+            });
+        }
+
+        document.getElementById('trayHudOsBadge')?.addEventListener('click', () => document.getElementById('hudOsBadge')?.click());
+        document.getElementById('trayHudLineEndingBadge')?.addEventListener('click', () => document.getElementById('hudLineEndingBadge')?.click());
+        document.getElementById('trayHudEncBadge')?.addEventListener('click', () => document.getElementById('hudEncBadge')?.click());
+        document.getElementById('trayBtnLite')?.addEventListener('click', () => document.getElementById('btnTaskbarLiteMode')?.click());
+        document.getElementById('trayBtnFullscreen')?.addEventListener('click', () => document.getElementById('btnToggleFullscreen')?.click());
+        document.getElementById('trayBtnSound')?.addEventListener('click', () => document.getElementById('btnToggleSound')?.click());
+        document.getElementById('trayBtnGuide')?.addEventListener('click', () => document.getElementById('btnTaskbarGuide')?.click());
     }
 
     setWallpaperFilters(blur, dim, showToast = false) {
@@ -2918,6 +2964,12 @@ export class CrossPlatformHub {
 
             if (el) el.style.display = isVisible ? 'block' : 'none';
             if (chk) chk.checked = isVisible;
+            const btnQuick = document.getElementById(`btnQuickGadget${gName.charAt(0).toUpperCase() + gName.slice(1)}`);
+            if (btnQuick) {
+                btnQuick.className = isVisible
+                    ? 'py-1.5 px-2 rounded-lg bg-blue-600/30 text-blue-300 border border-blue-500/40 font-semibold text-center hover:bg-blue-600/50 transition-colors whitespace-nowrap'
+                    : 'py-1.5 px-2 rounded-lg bg-slate-800 text-slate-400 border border-slate-700 font-semibold text-center hover:bg-slate-700 transition-colors whitespace-nowrap';
+            }
 
             // Восстановление координат
             const savedPos = localStorage.getItem(`pharmagate_gadget_pos_${gName}`);
@@ -3072,9 +3124,9 @@ export class CrossPlatformHub {
         const btnQuick = document.getElementById(`btnQuickGadget${gadgetName.charAt(0).toUpperCase() + gadgetName.slice(1)}`);
         if (btnQuick) {
             if (targetVisible) {
-                btnQuick.className = 'py-1 px-1.5 rounded bg-blue-600/30 text-blue-300 border border-blue-500/40 font-semibold text-center hover:bg-blue-600/50 transition-colors';
+                btnQuick.className = 'py-1.5 px-2 rounded-lg bg-blue-600/30 text-blue-300 border border-blue-500/40 font-semibold text-center hover:bg-blue-600/50 transition-colors whitespace-nowrap';
             } else {
-                btnQuick.className = 'py-1 px-1.5 rounded bg-slate-800 text-slate-500 border border-slate-700 text-center hover:bg-slate-700 transition-colors';
+                btnQuick.className = 'py-1.5 px-2 rounded-lg bg-slate-800 text-slate-400 border border-slate-700 font-semibold text-center hover:bg-slate-700 transition-colors whitespace-nowrap';
             }
         }
 

@@ -28,6 +28,8 @@ const ASSETS_TO_CACHE = [
     './js/domain/commercial_guard.js',
     './js/domain/pharma_vocab.js',
     './js/services/universal_importer.js',
+    './js/services/upd_xml_importer.js',
+    './js/services/access_wasm_driver.js',
     './js/workers/import_worker.js',
     './js/services/reconciler_service.js',
     './js/services/export_service.js',

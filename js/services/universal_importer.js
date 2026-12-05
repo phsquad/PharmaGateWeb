@@ -12,6 +12,8 @@ import { PharmaMath } from '../engine/pharma_math.js';
 import { EncodingGuard } from '../engine/text_engine.js';
 import { PipelineSanitizers } from '../engine/pipeline_sanitizers.js';
 import { getNaklSchema } from '../domain/models.js';
+import { UpdXmlImporter } from './upd_xml_importer.js';
+import { AccessWasmDriver } from './access_wasm_driver.js';
 
 export const MAPPING_1C_TO_SENTINEL = {
     'PROD_CODE': 'CODEPST', 'CODE_PST': 'CODEPST', 'АРТИКУЛ': 'CODEPST', 'КОД': 'CODEPST', 
@@ -102,6 +104,17 @@ export class UniversalImporter {
             }
             rawHeaders = rawRecords.length > 0 ? Object.keys(rawRecords[0]) : [];
             formatInfo = "1C JSON Exchange v2026";
+        } else if (ext === 'xml') {
+            const xmlRes = UpdXmlImporter.parse(arrayBuffer);
+            rawHeaders = schema.fields.map(f => f.name);
+            rawRecords = xmlRes.records;
+            metaHeader = xmlRes.metaHeader || {};
+            formatInfo = `XML УПД (${xmlRes.encodingInfo || 'UTF-8'})`;
+        } else if (AccessWasmDriver.isAccessFile(fileName)) {
+            const accRes = await AccessWasmDriver.readAccessDatabase(arrayBuffer);
+            rawHeaders = accRes.columns;
+            rawRecords = accRes.records;
+            formatInfo = `MS Access WASM (таблица: ${accRes.tableName})`;
         } else {
             // CSV / TSV / TXT
             const text = new TextDecoder('windows-1251').decode(arrayBuffer);

@@ -55,7 +55,7 @@ export class SessionCacheManager {
      * @param {Array<Object>} records 
      * @returns {Promise<string>} - snapshot_id
      */
-    static async saveSessionSnapshot(docName, metaHeader, records) {
+    static async saveSessionSnapshot(docName, metaHeader, records, useCompression = true) {
         if (!records && !metaHeader) return "";
 
         const idb = await this._openDB();
@@ -76,8 +76,8 @@ export class SessionCacheManager {
         let storageData = jsonStr;
         let isCompressed = false;
 
-        // Gzip-сжатие через pako.js при наличии
-        if (window.pako && window.pako.deflate) {
+        // Gzip-сжатие через pako.js при наличии и при включенной настройке
+        if (useCompression && window.pako && window.pako.deflate) {
             try {
                 storageData = window.pako.deflate(jsonStr);
                 isCompressed = true;
@@ -168,6 +168,26 @@ export class SessionCacheManager {
                 resolve(list.slice(0, limit));
             };
             req.onerror = () => reject(req.error);
+        });
+    }
+
+    static async deleteSnapshot(snapshotId) {
+        const idb = await this._openDB();
+        return new Promise((resolve, reject) => {
+            const tx = idb.transaction("snapshots", "readwrite");
+            tx.objectStore("snapshots").delete(snapshotId);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => reject(tx.error);
+        });
+    }
+
+    static async clearSnapshots() {
+        const idb = await this._openDB();
+        return new Promise((resolve, reject) => {
+            const tx = idb.transaction("snapshots", "readwrite");
+            tx.objectStore("snapshots").clear();
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => reject(tx.error);
         });
     }
 }

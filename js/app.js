@@ -91,6 +91,9 @@ export class PharmaGateWebOS {
 
         // Настройки и темы
         this.currentTheme = "dark";
+        // Режим аудита ФЛК ('realtime' | 'debounce' | 'manual')
+        this.flkAuditMode = localStorage.getItem('pharmagate_opt_flk_mode') || 'debounce';
+        this._flkDebounceTimer = null;
     }
 
     /**
@@ -162,6 +165,9 @@ export class PharmaGateWebOS {
 
         // 12. Инициализация универсальных дескриптивных тултипов (Smart OS Tooltips)
         this._initGlobalTooltips();
+
+        // 13. Проверка автосохраненного черновика из IndexedDB
+        this._checkCrashRecoveryBanner();
     }
 
     // =========================================================================
@@ -471,19 +477,19 @@ export class PharmaGateWebOS {
 
         // Гарантированные координаты по умолчанию для всех иконок
         const defaultPositions = {
-            winEditor: { x: 16, y: 16 },
-            winPrice: { x: 236, y: 16 },
-            winSchema: { x: 16, y: 112 },
-            winDb: { x: 16, y: 208 },
-            winReconcile: { x: 16, y: 304 },
-            winKb: { x: 16, y: 400 },
-            winWizard: { x: 120, y: 16 },
-            winInspector: { x: 120, y: 112 },
-            winSettings: { x: 120, y: 208 },
-            winGuide: { x: 224, y: 16 },
-            winPersonalization: { x: 120, y: 304 },
-            winScale: { x: 120, y: 400 },
-            winLiteMode: { x: 120, y: 496 }
+            winEditor: { x: 20, y: 20 },
+            winPrice: { x: 20, y: 118 },
+            winWizard: { x: 20, y: 216 },
+            winReconcile: { x: 20, y: 314 },
+            winDb: { x: 20, y: 412 },
+            winSchema: { x: 20, y: 510 },
+            winInspector: { x: 124, y: 20 },
+            winKb: { x: 124, y: 118 },
+            winGuide: { x: 124, y: 216 },
+            winSettings: { x: 124, y: 314 },
+            winPersonalization: { x: 124, y: 412 },
+            winLiteMode: { x: 124, y: 510 },
+            winScale: { x: 228, y: 20 }
         };
 
         icons.forEach((icon) => {
@@ -1001,21 +1007,28 @@ export class PharmaGateWebOS {
             const win = document.getElementById(app.id);
             const isOpen = win && !win.classList.contains('minimized');
             const isFront = isOpen && (parseInt(win.style.zIndex || '10', 10) >= (this.topZIndex - 1));
-            const statusHint = isOpen ? (isFront ? '● Активно на переднем плане' : '○ Открыто на заднем плане') : '— Свернуто на панель задач';
-            const style = isOpen ? 'bg-slate-800 text-white border-blue-500 shadow-sm' : 'text-slate-400 hover:text-white border-transparent';
+            const statusHint = isOpen ? (isFront ? '● Активно' : '○ Открыто') : '— Нажмите для запуска';
+            const btnClass = isOpen
+                ? (isFront
+                    ? 'relative px-2.5 py-1 bg-blue-600/25 text-white border-blue-500/70 shadow-sm'
+                    : 'relative px-2.5 py-1 bg-slate-800/90 text-slate-200 border-slate-700')
+                : 'w-8 h-8 justify-center bg-transparent hover:bg-slate-800/70 text-slate-400 hover:text-white border-transparent';
+            const activeDot = isOpen
+                ? `<span class="absolute bottom-0.5 left-1/2 -translate-x-1/2 ${isFront ? 'w-4 bg-blue-400' : 'w-1.5 bg-slate-400'} h-0.5 rounded-full"></span>`
+                : '';
 
             return `
                 <button onclick="window.PharmaGate.toggleApp('${app.id}')" 
-                        class="px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition-all cursor-pointer ${style}"
-                        data-tooltip-title="${app.icon} ${app.title} — Окно программы"
+                        class="rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition-all cursor-pointer shrink-0 whitespace-nowrap ${btnClass}"
+                        data-tooltip-title="${app.icon} ${app.title}"
                         data-tooltip-desc="${app.desc}"
                         data-tooltip-badge="${app.badge}"
-                        data-tooltip-shortcut="Клик: переключить / свернуть"
                         data-tooltip-hint="${statusHint}"
                         data-tooltip-pos="top"
                         aria-label="${app.title}">
-                    <span>${app.icon}</span>
-                    <span>${app.title}</span>
+                    <span class="text-sm">${app.icon}</span>
+                    ${isOpen ? `<span class="hidden sm:inline text-[11px]">${app.title}</span>` : ''}
+                    ${activeDot}
                 </button>
             `;
         }).join('');
@@ -1221,10 +1234,10 @@ export class PharmaGateWebOS {
         finderFileInput?.addEventListener('change', async (e) => {
             const file = e.target.files?.[0];
             if (!file) return;
-            if (this.crossPlatform) {
-                await this.crossPlatform.processUploadedFile(file);
-                startMenu.style.display = 'none';
-            }
+            startMenu.style.display = 'none';
+            this.openApp('winEditor');
+            await this.loadFile(file);
+            finderFileInput.value = '';
         });
 
         // 3. Быстрая персонализация и темы внутри меню Пуск
@@ -1384,7 +1397,7 @@ export class PharmaGateWebOS {
      * Валидация документа и обновление сводки (HUD / Гаджеты / Прогресс-бар)
      * @private
      */
-    _revalidateDocument() {
+    _revalidateDocument(force = false) {
         // Если у драйвера отключен ФЛК (например, в PRICE.DBF), сбрасываем замечания
         if (!this.driver.enableFlk) {
             this.issues = [];
@@ -1393,22 +1406,45 @@ export class PharmaGateWebOS {
             return;
         }
 
-        const flk = FLKEngine.validateDocument(this.schema, this.records, this.activeProfileKey);
-        const fraud = CommercialGuard.inspect(this.records);
-        this.issues = [...flk, ...fraud];
-        if (this.mainGrid) this.mainGrid.updateIssues(this.issues);
+        const runFullAudit = () => {
+            const flk = FLKEngine.validateDocument(this.schema, this.records, this.activeProfileKey);
+            const fraud = CommercialGuard.inspect(this.records);
+            this.issues = [...flk, ...fraud];
+            if (this.mainGrid) this.mainGrid.updateIssues(this.issues);
+            this._updateDocumentSummary();
+
+            const list = document.getElementById('issuesListContainer');
+            if (list) {
+                list.innerHTML = this.issues.map(i => `
+                    <div class="p-1.5 rounded border text-[10px] ${i.severity === 'CRITICAL' ? 'bg-red-950/40 border-red-900 text-red-300' : 'bg-amber-950/40 border-amber-900 text-amber-300'}">
+                        <b>${i.severity === 'CRITICAL' ? '🔴' : '🟡'} Стр. ${i.rowIndex || 'Шапка'} [${i.field}]:</b> ${i.userText}
+                    </div>
+                `).join('');
+            }
+        };
+
+        if (this._flkDebounceTimer) {
+            clearTimeout(this._flkDebounceTimer);
+            this._flkDebounceTimer = null;
+        }
+
+        if (force || this.flkAuditMode === 'realtime') {
+            runFullAudit();
+            return;
+        }
 
         this._updateDocumentSummary();
 
-        // Отрисовка журнала замечаний советника
-        const list = document.getElementById('issuesListContainer');
-        if (list) {
-            list.innerHTML = this.issues.map(i => `
-                <div class="p-1.5 rounded border text-[10px] ${i.severity === 'CRITICAL' ? 'bg-red-950/40 border-red-900 text-red-300' : 'bg-amber-950/40 border-amber-900 text-amber-300'}">
-                    <b>${i.severity === 'CRITICAL' ? '🔴' : '🟡'} Стр. ${i.rowIndex || 'Шапка'} [${i.field}]:</b> ${i.userText}
-                </div>
-            `).join('');
+        if (this.flkAuditMode === 'manual') {
+            const badge = document.getElementById('hudReadinessBadge');
+            if (badge) {
+                badge.innerText = '⏸️ Ждёт проверки (F5)';
+                badge.className = 'text-amber-300 font-bold';
+            }
+            return;
         }
+
+        this._flkDebounceTimer = setTimeout(runFullAudit, 800);
     }
 
     /**
@@ -1525,6 +1561,11 @@ export class PharmaGateWebOS {
         document.getElementById('profileSelect')?.addEventListener('change', (e) => {
             this.activeProfileKey = e.target.value;
             this._revalidateDocument();
+            const trayNet = document.getElementById('traySummaryNet');
+            if (trayNet) {
+                const names = { neofarm: 'НЕО-ФАРМ', rigla: 'Ригла', katren: 'Катрен', pharm366: '36.6', april: 'Апрель', universal_1251: 'Win-1251' };
+                trayNet.innerText = names[this.activeProfileKey] || this.activeProfileKey;
+            }
             this._showToast(`🎯 Шлюз сети переключен: ${ProfileManager.getProfile(this.activeProfileKey).title}`);
         });
 
@@ -1714,6 +1755,7 @@ export class PharmaGateWebOS {
 
     async _importFileFallback(file) {
         const naklSchema = FormatRegistry.getById('nakl').getSchema();
+        const ext = (file.name || '').split('.').pop().toLowerCase();
 
         if (/\.dbf$/i.test(file.name || '')) {
             const buffer = await file.arrayBuffer();
@@ -1761,7 +1803,7 @@ export class PharmaGateWebOS {
         const report = await UniversalImporter.importFile(file, file.name, naklSchema);
         return {
             driverId: 'nakl',
-            encoding: 'cp866',
+            encoding: ext === 'xml' ? 'cp866' : (ext === 'accdb' || ext === 'mdb' ? 'cp1251' : 'cp866'),
             records: report.mappedRecords,
             metaHeader: report.metaHeader || {},
             canonicalHeaders: report.canonicalHeaders
@@ -2542,6 +2584,17 @@ export class PharmaGateWebOS {
         document.getElementById('btnClearAppCache')?.addEventListener('click', () => {
             this.crossPlatform?.clearAppCache();
         });
+        document.getElementById('btnRefreshSnapshots')?.addEventListener('click', () => {
+            this._renderSessionSnapshotsList();
+        });
+        document.getElementById('btnSaveSnapshotNow')?.addEventListener('click', async () => {
+            if (!this.records?.length) return this._showToast('⚠️ Нечего сохранять: документ пуст.');
+            const useGzip = this.crossPlatform ? this.crossPlatform.optGzipCache : true;
+            await SessionCacheManager.saveSessionSnapshot(this.activeFileName, this.metaHeader, this.records, useGzip);
+            await this._renderSessionSnapshotsList();
+            this._showToast('💾 Снимок сессии сохранён в IndexedDB!');
+        });
+        this._renderSessionSnapshotsList();
 
         const flkCheckboxes = [
             'chkAutoMath', 'chkZeroVat', 'chkPadZeros', 'chkGtdRu',
@@ -2658,7 +2711,7 @@ export class PharmaGateWebOS {
                 this.openApp('winWizard');
             } else if (e.key === 'F5') {
                 e.preventDefault();
-                document.getElementById('btnAutoRepair')?.click();
+                this._revalidateDocument(true);
             } else if (e.key === 'F1') {
                 e.preventDefault();
                 this.openApp('winGuide');
@@ -2768,9 +2821,104 @@ export class PharmaGateWebOS {
     _startSessionAutoSaver() {
         setInterval(async () => {
             if (this.records && this.records.length > 0) {
-                await SessionCacheManager.saveSessionSnapshot(this.activeFileName, this.metaHeader, this.records);
+                const useGzip = this.crossPlatform ? this.crossPlatform.optGzipCache : true;
+                await SessionCacheManager.saveSessionSnapshot(this.activeFileName, this.metaHeader, this.records, useGzip);
             }
         }, 60000);
+    }
+
+    async _renderSessionSnapshotsList() {
+        const container = document.getElementById('sessionSnapshotsList');
+        if (!container) return;
+
+        try {
+            const snapshots = await SessionCacheManager.listSnapshots(15);
+            if (!snapshots.length) {
+                container.innerHTML = '<div class="text-slate-500 italic text-[11px] py-2">Сохранённых снимков пока нет. Автосохранение срабатывает каждые 60 секунд.</div>';
+                return;
+            }
+
+            container.innerHTML = snapshots.map(snap => {
+                const dt = new Date(snap.created_at).toLocaleString('ru-RU');
+                const name = String(snap.document_name || 'Без имени')
+                    .replaceAll('&', '&amp;')
+                    .replaceAll('<', '&lt;')
+                    .replaceAll('>', '&gt;')
+                    .replaceAll('"', '&quot;');
+                return `
+                    <div class="p-2 rounded-lg bg-[#040711] border border-slate-800 flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="font-semibold text-white text-[11px] truncate">${name}</div>
+                            <div class="text-[10px] text-slate-400 font-mono">${dt} · ${snap.records_count} строк · ${snap.size_kb} КБ ${snap.is_compressed ? '(GZIP)' : ''}</div>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                            <button onclick="window.PharmaGate.restoreSessionById('${snap.snapshot_id}')" class="px-2 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-semibold cursor-pointer">Восстановить</button>
+                            <button onclick="window.PharmaGate.deleteSessionById('${snap.snapshot_id}')" class="px-1.5 py-1 rounded bg-slate-800 hover:bg-red-900/60 text-slate-400 hover:text-red-300 text-[10px] cursor-pointer" title="Удалить снимок">✕</button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        } catch (err) {
+            container.innerHTML = `<div class="text-red-400 text-[11px]">Ошибка чтения IndexedDB: ${err.message}</div>`;
+        }
+    }
+
+    async restoreSessionById(snapshotId) {
+        const payload = await SessionCacheManager.restoreSessionSnapshot(snapshotId);
+        if (!payload || !Array.isArray(payload.records)) {
+            return this._showToast('❌ Не удалось распаковать снимок сессии.');
+        }
+
+        this.history.clear();
+        this._updateUndoCounter?.();
+        this.records = payload.records;
+        this.metaHeader = payload.meta_header || {};
+        this.activeFileName = payload.document_name || 'Восстановленный.dbf';
+
+        const sampleFields = this.records.length > 0 ? Object.keys(this.records[0]) : [];
+        this.setFormatDriver(FormatRegistry.detectByFields(sampleFields));
+
+        const badge = document.getElementById('winEditorFileBadge');
+        if (badge) badge.innerText = `${this.activeFileName} (восстановлен)`;
+
+        this.openApp('winEditor');
+        this._revalidateDocument(true);
+        this._showToast(`✅ Сессия '${this.activeFileName}' (${this.records.length} строк) восстановлена!`);
+    }
+
+    async deleteSessionById(snapshotId) {
+        await SessionCacheManager.deleteSnapshot(snapshotId);
+        await this._renderSessionSnapshotsList();
+    }
+
+    async _checkCrashRecoveryBanner() {
+        try {
+            const snapshots = await SessionCacheManager.listSnapshots(1);
+            if (!snapshots.length) return;
+            const latest = snapshots[0];
+            const ageHours = (Date.now() - new Date(latest.created_at).getTime()) / 3600000;
+            if (ageHours > 24 || latest.records_count <= 2) return;
+
+            const banner = document.createElement('div');
+            banner.className = 'fixed bottom-16 left-6 z-[99990] bg-[#0e1422]/95 backdrop-blur-xl text-white border border-blue-500/60 px-4 py-3 rounded-2xl shadow-2xl text-xs flex items-center gap-3 max-w-md';
+            banner.innerHTML = `
+                <span class="text-xl">🕒</span>
+                <div class="flex-1 min-w-0">
+                    <div class="font-bold text-white">Найдена недавняя автосессия</div>
+                    <div class="text-[11px] text-slate-300 truncate">${String(latest.document_name || 'Документ').replace(/[<>&"]/g, '')} (${latest.records_count} строк)</div>
+                </div>
+                <button id="btnBannerRestore" class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px] cursor-pointer shrink-0">Восстановить</button>
+                <button id="btnBannerDismiss" class="text-slate-400 hover:text-white text-xs cursor-pointer px-1">✕</button>
+            `;
+            document.body.appendChild(banner);
+
+            banner.querySelector('#btnBannerRestore')?.addEventListener('click', () => {
+                this.restoreSessionById(latest.snapshot_id);
+                banner.remove();
+            });
+            banner.querySelector('#btnBannerDismiss')?.addEventListener('click', () => banner.remove());
+            setTimeout(() => banner.remove(), 15000);
+        } catch (e) {}
     }
 
     _showToast(msg) {

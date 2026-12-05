@@ -19,6 +19,7 @@ import { EncodingGuard } from '../engine/text_engine.js';
 import { PipelineSanitizers } from '../engine/pipeline_sanitizers.js';
 import { FormatRegistry } from '../domain/formats/format_registry.js';
 import { MAPPING_1C_TO_SENTINEL } from '../services/universal_importer.js';
+import { UpdXmlImporter } from '../services/upd_xml_importer.js';
 
 const XLSX_CDN_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
 
@@ -164,6 +165,31 @@ self.onmessage = async (event) => {
                     canonicalHeaders: defaultNaklSchema.fields.map(f => f.name)
                 }
             });
+            return;
+        }
+
+        // XML УПД: разбор в изолированном потоке
+        if (ext === 'xml') {
+            reportProgress(taskId, 40, 'Разбор XML УПД ФНС...');
+            const xmlRes = UpdXmlImporter.parse(buffer);
+            reportProgress(taskId, 100, 'Готово');
+            self.postMessage({
+                type: 'done',
+                taskId,
+                result: {
+                    driverId: 'nakl',
+                    encoding: 'cp866',
+                    records: xmlRes.records,
+                    metaHeader: xmlRes.metaHeader,
+                    canonicalHeaders: defaultNaklSchema.fields.map(f => f.name)
+                }
+            });
+            return;
+        }
+
+        // MS Access требует MEMFS и поэтому делегируется основному потоку
+        if (ext === 'accdb' || ext === 'mdb') {
+            self.postMessage({ type: 'fallback', taskId, reason: 'ACCESS_MAIN_THREAD' });
             return;
         }
 
