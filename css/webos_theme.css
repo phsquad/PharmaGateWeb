@@ -87,34 +87,105 @@ html.density-compact footer#taskbar {
     box-shadow: 0 4px 18px rgba(37,99,235,0.28);
 }
 
-.desktop-icon {
-    width: 90px !important;
-    padding: 8px 6px !important;
-    border-radius: 16px !important;
+:root {
+    --icon-scale: 1;
+    --icon-cell-w: 104px;
+    --icon-cell-h: 100px;
+    --icon-tile: 46px;
+    --icon-emoji: 22px;
+    --icon-font: 11.5px;
+    --icon-radius: 14px;
+}
+
+body.desktop-icons-sm {
+    --icon-cell-w: 88px;
+    --icon-cell-h: 86px;
+    --icon-tile: 38px;
+    --icon-emoji: 18px;
+    --icon-font: 10.5px;
+    --icon-radius: 12px;
+}
+body.desktop-icons-md {
+    --icon-cell-w: 106px;
+    --icon-cell-h: 102px;
+    --icon-tile: 46px;
+    --icon-emoji: 22px;
+    --icon-font: 11.5px;
+    --icon-radius: 14px;
+}
+body.desktop-icons-lg {
+    --icon-cell-w: 126px;
+    --icon-cell-h: 120px;
+    --icon-tile: 58px;
+    --icon-emoji: 27px;
+    --icon-font: 12.5px;
+    --icon-radius: 17px;
+}
+
+html.density-compact body {
+    --icon-cell-w: 92px;
+    --icon-cell-h: 88px;
+    --icon-tile: 40px;
+    --icon-emoji: 19px;
+    --icon-font: 10.5px;
+    --icon-radius: 12px;
+}
+
+#desktopIconsLayer .desktop-icon {
+    width: calc(var(--icon-cell-w) * var(--icon-scale)) !important;
+    min-height: calc((var(--icon-cell-h) - 6px) * var(--icon-scale)) !important;
+    padding: calc(7px * var(--icon-scale)) calc(5px * var(--icon-scale)) !important;
+    border-radius: calc(15px * var(--icon-scale)) !important;
     border: 1px solid transparent !important;
-    transition: all 0.2s cubic-bezier(0.16,1,0.3,1) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: calc(6px * var(--icon-scale)) !important;
+    transition: transform 0.18s cubic-bezier(0.16,1,0.3,1), background-color 0.18s ease, border-color 0.18s ease !important;
+    box-sizing: border-box !important;
 }
-.desktop-icon:hover {
+
+#desktopIconsLayer .desktop-icon:hover {
     background: rgba(255,255,255,0.09) !important;
-    border-color: rgba(255,255,255,0.16) !important;
-    backdrop-filter: blur(14px);
+    border-color: rgba(255,255,255,0.18) !important;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
     transform: translateY(-2px);
-    box-shadow: 0 12px 28px rgba(0,0,0,0.35);
+    box-shadow: 0 12px 26px rgba(0,0,0,0.38);
 }
-.desktop-icon > div:first-child {
-    width: 48px !important;
-    height: 48px !important;
-    border-radius: 15px !important;
+
+#desktopIconsLayer .desktop-icon:active {
+    transform: scale(0.95);
+}
+
+#desktopIconsLayer .desktop-icon > div:first-child {
+    width: calc(var(--icon-tile) * var(--icon-scale)) !important;
+    height: calc(var(--icon-tile) * var(--icon-scale)) !important;
+    border-radius: calc(var(--icon-radius) * var(--icon-scale)) !important;
+    font-size: calc(var(--icon-emoji) * var(--icon-scale)) !important;
+    line-height: 1 !important;
+    flex-shrink: 0 !important;
     border: 1px solid rgba(255,255,255,0.22);
-    box-shadow: inset 0 1px 1px rgba(255,255,255,0.35), 0 8px 20px rgba(0,0,0,0.42) !important;
-    font-size: 22px !important;
+    box-shadow: inset 0 1px 1px rgba(255,255,255,0.32), 0 8px 18px rgba(0,0,0,0.4) !important;
 }
-.desktop-icon span {
-    font-size: 11.5px !important;
+
+#desktopIconsLayer .desktop-icon span {
+    width: 100% !important;
+    max-width: 100% !important;
+    font-size: calc(var(--icon-font) * var(--icon-scale)) !important;
+    line-height: 1.22 !important;
     font-weight: 600 !important;
+    letter-spacing: 0.01em !important;
     color: #f8fafc !important;
-    text-shadow: 0 1px 4px rgba(0,0,0,0.9);
-    line-height: 1.25;
+    text-shadow: 0 1px 4px rgba(0,0,0,0.92), 0 0 8px rgba(0,0,0,0.55);
+    text-align: center !important;
+    display: -webkit-box !important;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    word-break: break-word !important;
 }
 
 .os-window {

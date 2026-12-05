@@ -12,7 +12,7 @@ if (typeof self !== 'undefined' && typeof self.window === 'undefined') {
     self.window = self;
 }
 
-import { WebDBFEngine } from '../engine/dbf_engine.js';
+import { WebDBFEngine, DBFFieldDescriptor } from '../engine/dbf_engine.js';
 import { DateEngine } from '../engine/date_engine.js';
 import { PharmaMath } from '../engine/pharma_math.js';
 import { EncodingGuard } from '../engine/text_engine.js';
@@ -21,26 +21,28 @@ import { FormatRegistry } from '../domain/formats/format_registry.js';
 import { MAPPING_1C_TO_SENTINEL } from '../services/universal_importer.js';
 import { UpdXmlImporter } from '../services/upd_xml_importer.js';
 
+const XLSX_LOCAL_URL = new URL('../vendor/xlsx.full.min.js', import.meta.url).href;
 const XLSX_CDN_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
 
 async function ensureXlsxInWorker() {
     if (self.XLSX) return self.XLSX;
-    try {
-        const resp = await fetch(XLSX_CDN_URL);
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const code = await resp.text();
-        (0, eval)(code); // Исполняем UMD в глобальной области воркера (self.XLSX)
-        return self.XLSX || null;
-    } catch (err) {
-        return null;
+    for (const url of [XLSX_LOCAL_URL, XLSX_CDN_URL]) {
+        try {
+            const resp = await fetch(url);
+            if (!resp.ok) continue;
+            const code = await resp.text();
+            (0, eval)(code);
+            if (self.XLSX) return self.XLSX;
+        } catch (err) {}
     }
+    return null;
 }
 
 function reportProgress(taskId, percent, stage) {
     self.postMessage({ type: 'progress', taskId, percent, stage });
 }
 
-function mapNaklRecords(cleanedRecords, metaHeader, schema) {
+function mapNaklRecords(cleanedRecords, metaHeader, schema, learnedSynonyms = {}) {
     const defaultDocDate = metaHeader.DATEDOC ? DateEngine.parseAnyDate(metaHeader.DATEDOC) : new Date().toISOString().split('T')[0];
     const defaultNdoc = String(metaHeader.NDOC || '1').trim();
     const defaultPodrcd = String(metaHeader.PODRCD || '001').trim();
@@ -62,7 +64,8 @@ function mapNaklRecords(cleanedRecords, metaHeader, schema) {
 
         for (const [k, v] of Object.entries(r)) {
             const kClean = String(k).trim().toUpperCase().replace(/[\s.-]/g, '_');
-            const targetKey = MAPPING_1C_TO_SENTINEL[kClean] || kClean;
+            const kLower = String(k).trim().toLowerCase();
+            const targetKey = learnedSynonyms[kLower] || MAPPING_1C_TO_SENTINEL[kClean] || kClean;
             const fieldRule = fieldMap.get(targetKey);
 
             if (!fieldRule) {
@@ -101,9 +104,21 @@ function mapNaklRecords(cleanedRecords, metaHeader, schema) {
 
 self.onmessage = async (event) => {
     const { taskId, action, payload } = event.data || {};
+    if (action === 'EXPORT_DBF') {
+        try {
+            const { fieldsMeta, records, encoding } = payload;
+            const descriptors = fieldsMeta.map(f => new DBFFieldDescriptor(f.name, f.type, f.length, f.decimal));
+            const buffer = WebDBFEngine.writeDBF(descriptors, records, encoding);
+            self.postMessage({ type: 'done', taskId, result: { buffer } }, [buffer]);
+        } catch (err) {
+            self.postMessage({ type: 'error', taskId, message: err.message || 'Ошибка записи DBF в Worker' });
+        }
+        return;
+    }
+
     if (action !== 'IMPORT_FILE') return;
 
-    const { buffer, fileName, defaultNaklSchema } = payload;
+    const { buffer, fileName, defaultNaklSchema, learnedSynonyms = {} } = payload;
     const ext = (fileName || '').split('.').pop().toLowerCase();
 
     try {
@@ -151,7 +166,7 @@ self.onmessage = async (event) => {
             // Обычная DBF-накладная
             reportProgress(taskId, 75, 'Санитайзинг и маппинг строк накладной...');
             const { records: cleanedRecords } = PipelineSanitizers.cleanBatch(parsed.records);
-            const mappedRecords = mapNaklRecords(cleanedRecords, {}, defaultNaklSchema);
+            const mappedRecords = mapNaklRecords(cleanedRecords, {}, defaultNaklSchema, learnedSynonyms);
 
             reportProgress(taskId, 100, 'Готово');
             self.postMessage({
@@ -263,7 +278,22 @@ self.onmessage = async (event) => {
 
         reportProgress(taskId, 75, `Очистка и маппинг (${rawRecords.length} строк)...`);
         const { records: cleanedRecords } = PipelineSanitizers.cleanBatch(rawRecords);
-        const mappedRecords = mapNaklRecords(cleanedRecords, metaHeader, defaultNaklSchema);
+        const hasNameColumn = rawHeaders.some(header => {
+            const kClean = String(header).trim().toUpperCase().replace(/[\s.-]/g, '_');
+            const kLower = String(header).trim().toLowerCase();
+            const target = learnedSynonyms[kLower] || MAPPING_1C_TO_SENTINEL[kClean] || kClean;
+            return target === 'NAME';
+        });
+        if (!hasNameColumn && rawHeaders.length > 0 && cleanedRecords.length > 0 && ['xlsx', 'xls', 'csv'].includes(ext)) {
+            self.postMessage({
+                type: 'needs_mapping',
+                taskId,
+                result: { rawHeaders, rawRecords: cleanedRecords, metaHeader }
+            });
+            return;
+        }
+
+        const mappedRecords = mapNaklRecords(cleanedRecords, metaHeader, defaultNaklSchema, learnedSynonyms);
 
         reportProgress(taskId, 100, 'Готово');
         self.postMessage({

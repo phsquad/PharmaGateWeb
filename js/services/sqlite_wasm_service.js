@@ -30,7 +30,7 @@ export class SQLiteWasmService {
         try {
             if (window.initSqlJs) {
                 this.SQL = await window.initSqlJs({
-                    locateFile: (file) => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/${file}`
+                    locateFile: (file) => `./js/vendor/${file}`
                 });
                 
                 // Проверяем сохраненную базу в IndexedDB или создаем новую

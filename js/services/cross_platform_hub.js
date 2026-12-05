@@ -589,6 +589,7 @@ export class CrossPlatformHub {
         }
 
         this._syncDensityUi();
+        this.arrangeIconsGrid(false);
 
         if (showToast) {
             const names = {
@@ -1263,6 +1264,20 @@ export class CrossPlatformHub {
         const storedSize = localStorage.getItem('pharmagate_icon_size') || 'md';
         this.setIconSize(storedSize, false);
 
+        const storedIconScale = parseFloat(localStorage.getItem('pharmagate_icon_scale') || '1');
+        this.setIconScale(storedIconScale, false);
+
+        const sliderIconScale = document.getElementById('sliderIconScale');
+        if (sliderIconScale) {
+            sliderIconScale.value = String(Math.round(storedIconScale * 100));
+            sliderIconScale.addEventListener('input', (e) => {
+                this.setIconScale(parseInt(e.target.value, 10) / 100, false);
+            });
+            sliderIconScale.addEventListener('change', (e) => {
+                this.setIconScale(parseInt(e.target.value, 10) / 100, true);
+            });
+        }
+
         const storedVis = localStorage.getItem('pharmagate_icons_visible') !== 'false';
         this.toggleDesktopIcons(storedVis, false);
 
@@ -1537,6 +1552,7 @@ export class CrossPlatformHub {
         if (btnSm) btnSm.className = size === 'sm' ? activeCls : normCls;
         if (btnMd) btnMd.className = size === 'md' ? activeCls : normCls;
         if (btnLg) btnLg.className = size === 'lg' ? activeCls : normCls;
+        this.arrangeIconsGrid(false);
 
         if (showToast) {
             this.playSound('click');
@@ -1586,45 +1602,68 @@ export class CrossPlatformHub {
         }
     }
 
-    arrangeIconsGrid() {
+    setIconScale(scale, showToast = true) {
+        const clamped = Math.max(0.75, Math.min(1.5, Number(scale) || 1));
+        document.documentElement.style.setProperty('--icon-scale', String(clamped));
+        localStorage.setItem('pharmagate_icon_scale', String(clamped));
+
+        const pct = Math.round(clamped * 100);
+        const label = document.getElementById('iconScaleValLabel');
+        if (label) label.innerText = `${pct}%`;
+        const slider = document.getElementById('sliderIconScale');
+        if (slider) slider.value = String(pct);
+
+        this.arrangeIconsGrid(false);
+        if (showToast) {
+            this.playSound('click');
+            this.app?._showToast?.(`🔍 Масштаб ярлыков: ${pct}%`);
+        }
+    }
+
+    arrangeIconsGrid(showToast = true) {
         const desktop = document.getElementById('desktopArea');
         const icons = document.querySelectorAll('.desktop-icon');
         if (!desktop || !icons.length) return;
 
-        const iconWidth = 104;
-        const iconHeight = 100;
-        const startX = 20;
-        const startY = 20;
-        const maxRows = Math.max(1, Math.floor((desktop.clientHeight - 80) / iconHeight));
+        const rootStyle = getComputedStyle(document.documentElement);
+        const bodyStyle = getComputedStyle(document.body);
+        const scale = parseFloat(rootStyle.getPropertyValue('--icon-scale')) || 1;
+        const baseW = parseFloat(bodyStyle.getPropertyValue('--icon-cell-w')) || 106;
+        const baseH = parseFloat(bodyStyle.getPropertyValue('--icon-cell-h')) || 102;
+        const cellW = Math.round(baseW * scale) + 8;
+        const cellH = Math.round(baseH * scale) + 6;
+        const startX = 18;
+        const startY = 16;
+        const maxRows = Math.max(1, Math.floor(Math.max(cellH, desktop.clientHeight - 28) / cellH));
         const savedPositions = {};
 
         icons.forEach((icon, index) => {
             const col = Math.floor(index / maxRows);
             const row = index % maxRows;
-            const x = startX + col * iconWidth;
-            const y = startY + row * iconHeight;
+            const x = startX + col * cellW;
+            const y = startY + row * cellH;
 
-            icon.style.transition = 'left 0.25s cubic-bezier(0.16, 1, 0.3, 1), top 0.25s cubic-bezier(0.16, 1, 0.3, 1)';
+            if (showToast) icon.style.transition = 'left 0.25s cubic-bezier(0.16, 1, 0.3, 1), top 0.25s cubic-bezier(0.16, 1, 0.3, 1)';
             icon.style.left = `${x}px`;
             icon.style.top = `${y}px`;
 
             const appTarget = icon.getAttribute('data-app');
             if (appTarget) savedPositions[appTarget] = { x, y };
 
-            setTimeout(() => {
-                icon.style.transition = '';
-            }, 300);
+            if (showToast) setTimeout(() => { icon.style.transition = ''; }, 280);
         });
 
-        localStorage.setItem('pharmagate_icons_pos', JSON.stringify(savedPositions));
-        this.playSound('click');
-        this.app._showToast('📐 Значки рабочего стола упорядочены по сетке!');
+        localStorage.setItem('pharmagate_icons_pos_v2', JSON.stringify(savedPositions));
+        if (showToast) {
+            this.playSound('click');
+            this.app?._showToast?.('📐 Значки выровнены по адаптивной сетке!');
+        }
     }
 
     resetIconsPosition() {
-        localStorage.removeItem('pharmagate_icons_pos');
-        this.arrangeIconsGrid();
-        this.app._showToast('🔄 Расположение значков сброшено по умолчанию');
+        localStorage.removeItem('pharmagate_icons_pos_v2');
+        localStorage.removeItem('pharmagate_icons_custom');
+        this.arrangeIconsGrid(true);
     }
 
     // =========================================================================

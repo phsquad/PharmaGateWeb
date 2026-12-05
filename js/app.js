@@ -47,6 +47,7 @@ import { GridController } from './ui/grid_controller.js';
 import { CrossPlatformHub } from './services/cross_platform_hub.js';
 import { GuideService } from './services/guide_service.js';
 import { ContextMenuEngine } from './ui/context_menu.js';
+import { ColumnMapperModal } from './ui/column_mapper_modal.js';
 
 export class PharmaGateWebOS {
     constructor() {
@@ -551,7 +552,7 @@ export class PharmaGateWebOS {
         if (!desktop) return;
 
         const icons = document.querySelectorAll('.desktop-icon');
-        const savedPositions = JSON.parse(localStorage.getItem('pharmagate_icons_pos') || '{}');
+        const savedPositions = JSON.parse(localStorage.getItem('pharmagate_icons_pos_v2') || '{}');
 
         // Гарантированные координаты по умолчанию для всех иконок
         const defaultPositions = {
@@ -621,7 +622,8 @@ export class PharmaGateWebOS {
                     this.openApp(appTarget);
                 } else {
                     savedPositions[appTarget] = { x: icon.offsetLeft, y: icon.offsetTop };
-                    localStorage.setItem('pharmagate_icons_pos', JSON.stringify(savedPositions));
+                    localStorage.setItem('pharmagate_icons_custom', 'true');
+                    localStorage.setItem('pharmagate_icons_pos_v2', JSON.stringify(savedPositions));
                 }
             };
 
@@ -630,6 +632,11 @@ export class PharmaGateWebOS {
             icon.addEventListener('pointerup', onPointerUp);
             icon.addEventListener('pointercancel', onPointerUp);
         });
+
+        if (!localStorage.getItem('pharmagate_icons_pos_v2') &&
+            localStorage.getItem('pharmagate_icons_custom') !== 'true') {
+            requestAnimationFrame(() => this.crossPlatform?.arrangeIconsGrid(false));
+        }
     }
 
     // =========================================================================
@@ -834,6 +841,9 @@ export class PharmaGateWebOS {
         window.addEventListener('resize', () => {
             if (this._resizeDebounceTimer) clearTimeout(this._resizeDebounceTimer);
             this._resizeDebounceTimer = setTimeout(() => {
+                if (localStorage.getItem('pharmagate_icons_custom') !== 'true') {
+                    this.crossPlatform?.arrangeIconsGrid(false);
+                }
                 const isMobile = window.innerWidth < 768;
                 document.querySelectorAll('.os-window:not(.minimized)').forEach(win => {
                     if (!win) return;
@@ -1815,6 +1825,9 @@ export class PharmaGateWebOS {
                 } else if (message.type === 'done') {
                     cleanup();
                     resolve(message.result);
+                } else if (message.type === 'needs_mapping') {
+                    cleanup();
+                    resolve({ needsMapping: true, ...message.result });
                 } else if (message.type === 'fallback') {
                     cleanup();
                     reject(new Error('FALLBACK'));
@@ -1839,6 +1852,7 @@ export class PharmaGateWebOS {
             worker.addEventListener('messageerror', onMessageError);
 
             const naklSchema = FormatRegistry.getById('nakl').getSchema();
+            const learnedSynonyms = JSON.parse(localStorage.getItem('pharmagate_custom_column_synonyms') || '{}');
             try {
                 worker.postMessage({
                     taskId,
@@ -1846,7 +1860,8 @@ export class PharmaGateWebOS {
                     payload: {
                         buffer,
                         fileName: file.name,
-                        defaultNaklSchema: { fields: naklSchema.fields }
+                        defaultNaklSchema: { fields: naklSchema.fields },
+                        learnedSynonyms
                     }
                 }, [buffer]);
             } catch (error) {
@@ -1929,6 +1944,27 @@ export class PharmaGateWebOS {
                 result = await this._importFileFallback(file);
             }
 
+            if (result.needsMapping) {
+                const naklSchema = FormatRegistry.getById('nakl').getSchema();
+                const mapped = await ColumnMapperModal.open({
+                    rawHeaders: result.rawHeaders,
+                    rawRecords: result.rawRecords,
+                    schema: naklSchema,
+                    fileName: file.name
+                });
+                if (!mapped) {
+                    this._showToast('Импорт отменён пользователем.');
+                    return;
+                }
+                result = {
+                    driverId: 'nakl',
+                    encoding: 'cp866',
+                    records: mapped,
+                    metaHeader: result.metaHeader || {},
+                    canonicalHeaders: naklSchema.fields.map(field => field.name)
+                };
+            }
+
             this.history.clear();
             this._updateUndoCounter?.();
 
@@ -1975,22 +2011,65 @@ export class PharmaGateWebOS {
     /**
      * Сохранение документа в DBF с делегированием сериализации активному драйверу
      */
-    saveDocumentFile() {
+    _exportDbfInWorker(fieldsMeta, records, encoding) {
+        return new Promise((resolve, reject) => {
+            const worker = this._getImportWorker();
+            if (!worker) return reject(new Error('FALLBACK'));
+
+            const taskId = `exp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+            const onMsg = event => {
+                const msg = event.data;
+                if (!msg || msg.taskId !== taskId) return;
+                worker.removeEventListener('message', onMsg);
+                worker.removeEventListener('error', onErr);
+                if (msg.type === 'done') resolve(msg.result.buffer);
+                else reject(new Error(msg.message || 'FALLBACK'));
+            };
+            const onErr = () => {
+                worker.removeEventListener('message', onMsg);
+                worker.removeEventListener('error', onErr);
+                reject(new Error('FALLBACK'));
+            };
+            worker.addEventListener('message', onMsg);
+            worker.addEventListener('error', onErr);
+            worker.postMessage({
+                taskId,
+                action: 'EXPORT_DBF',
+                payload: { fieldsMeta, records, encoding }
+            });
+        });
+    }
+
+    async saveDocumentFile() {
         const prof = ProfileManager.getProfile(this.activeProfileKey);
         const encoding = this.crossPlatform?.activeEncoding || this.driver.defaultEncoding || prof.targetEncoding || 'cp866';
-        
-        // Драйвер формата готовит строки (форматирует даты, триммит строки, null-значения)
+        const fileName = this.activeFileName || this.driver.defaultFileName;
+
         const normalizedRecords = this.driver.serializeForDbf(this.records, this.schema);
-        const fields = this.schema.fields.map(f => new DBFFieldDescriptor(f.name, f.type, f.length, f.decimal));
-        const buf = WebDBFEngine.writeDBF(fields, normalizedRecords, encoding);
+        const fieldsMeta = this.schema.fields.map(f => ({
+            name: f.name, type: f.type, length: f.length, decimal: f.decimal
+        }));
+
+        if (normalizedRecords.length > 3000) {
+            this._showToast(`⏳ Сборка DBF (${normalizedRecords.length} строк) в фоне...`);
+        }
+
+        let buf;
+        try {
+            buf = await this._exportDbfInWorker(fieldsMeta, normalizedRecords, encoding);
+        } catch (err) {
+            const fields = fieldsMeta.map(f => new DBFFieldDescriptor(f.name, f.type, f.length, f.decimal));
+            buf = WebDBFEngine.writeDBF(fields, normalizedRecords, encoding);
+        }
         const blob = new Blob([buf], { type: 'application/x-dbf' });
 
         if (this.crossPlatform) {
-            this.crossPlatform.saveNativeFileDialog(this.activeFileName, blob);
+            await this.crossPlatform.saveNativeFileDialog(fileName, blob);
         } else {
-            WebDBFEngine.downloadAsFile(buf, this.activeFileName);
+            WebDBFEngine.downloadAsFile(buf, fileName);
         }
-        this._showToast(`💾 Файл DBF '${this.activeFileName}' сохранен (${encoding.toUpperCase()})!`);
+        this._isDirtySinceSnapshot = false;
+        this._showToast(`💾 Файл DBF '${fileName}' сохранен (${encoding.toUpperCase()})!`);
     }
 
     downloadDbf() {
