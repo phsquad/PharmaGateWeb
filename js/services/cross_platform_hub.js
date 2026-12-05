@@ -104,7 +104,7 @@ export class CrossPlatformHub {
         this._updateUiShortcutsBadges();
         this._renderSystemIndicators();
         this._initDesktopCustomization();
-        this._initDesktopContextMenu();
+        // Контекстное меню управляется ContextMenuEngine в app.js
         this._initThemeAndAccentControls();
         this._initLiteMode();
         this._initScaleAndDpiControls();
@@ -2955,6 +2955,22 @@ export class CrossPlatformHub {
 
     _initDesktopGadgets() {
         const gadgets = ['clock', 'pulse', 'pharma', 'notes'];
+        const rightX = Math.max(360, window.innerWidth - 310);
+        const gadgetDefaults = {
+            clock: { left: rightX - 300, top: 20 },
+            pulse: { left: rightX - 30, top: 20 },
+            pharma: { left: rightX, top: 180 },
+            notes: { left: rightX - 300, top: 180 }
+        };
+        gadgets.forEach(gName => {
+            if (localStorage.getItem(`pharmagate_gadget_pos_${gName}`)) return;
+            const el = document.getElementById(`desktopGadget${gName.charAt(0).toUpperCase() + gName.slice(1)}`);
+            const pos = gadgetDefaults[gName];
+            if (el && pos) {
+                el.style.left = `${pos.left}px`;
+                el.style.top = `${pos.top}px`;
+            }
+        });
 
         // Восстановление позиций и видимости
         gadgets.forEach(gName => {

@@ -46,6 +46,7 @@ import { KB_ARTICLES, KB_CATEGORIES } from './domain/knowledge_base_data.js';
 import { GridController } from './ui/grid_controller.js';
 import { CrossPlatformHub } from './services/cross_platform_hub.js';
 import { GuideService } from './services/guide_service.js';
+import { ContextMenuEngine } from './ui/context_menu.js';
 
 export class PharmaGateWebOS {
     constructor() {
@@ -140,6 +141,7 @@ export class PharmaGateWebOS {
         await this._initErpDatabase();
 
         // 8. Инициализация кроссплатформенного концентратора (macOS / Windows / Linux)
+        this._applyLiquidGlassLayout();
         this.crossPlatform = new CrossPlatformHub(this);
         this.crossPlatform.init();
 
@@ -165,6 +167,76 @@ export class PharmaGateWebOS {
 
         // 12. Инициализация универсальных дескриптивных тултипов (Smart OS Tooltips)
         this._initGlobalTooltips();
+        this.contextMenu = new ContextMenuEngine(this);
+        this.contextMenu.init();
+    }
+
+    _applyLiquidGlassLayout() {
+        const tray = document.getElementById('systemTrayFlyout');
+        if (tray && tray.parentElement !== document.body) document.body.appendChild(tray);
+        if (!tray) {
+            const newTray = document.createElement('div');
+            newTray.id = 'systemTrayFlyout';
+            newTray.className = 'hidden w-80 p-3.5 text-xs space-y-3 text-white';
+            newTray.innerHTML = `
+                <div class="flex items-center justify-between pb-2 border-b border-white/10">
+                    <span class="font-bold text-white">🎛️ Среда и Шлюз</span>
+                    <span class="text-[10px] text-slate-400 font-mono">PharmaGate OS</span>
+                </div>
+                <div class="flex items-center justify-between bg-slate-950/60 px-2.5 py-1.5 rounded-xl border border-white/10">
+                    <span class="text-slate-300 text-[11px]">🎯 Аптечная сеть:</span>
+                    <select id="profileSelect" class="bg-transparent text-emerald-400 font-bold text-xs focus:outline-none cursor-pointer">
+                        <option value="neofarm">НЕО-ФАРМ</option>
+                        <option value="rigla">Ригла</option>
+                        <option value="katren">Катрен</option>
+                        <option value="pharm366">36.6</option>
+                        <option value="april">Апрель</option>
+                        <option value="universal_1251">Win-1251</option>
+                    </select>
+                </div>
+                <div class="grid grid-cols-3 gap-1.5 text-[11px]">
+                    <button id="hudOsBadge" class="py-1.5 px-2 rounded-lg bg-slate-950/60 text-blue-300 border border-white/10">🪟 Win</button>
+                    <button id="hudLineEndingBadge" class="py-1.5 px-2 rounded-lg bg-slate-950/60 text-amber-300 border border-white/10 font-mono">CRLF</button>
+                    <button id="hudEncBadge" class="py-1.5 px-2 rounded-lg bg-slate-950/60 text-emerald-300 border border-white/10 font-mono">CP866</button>
+                </div>
+                <div class="relative flex items-center justify-between bg-slate-950/60 px-2.5 py-1.5 rounded-xl border border-white/10">
+                    <span class="text-slate-300 text-[11px]">🔍 Масштаб:</span>
+                    <div class="flex items-center gap-1">
+                        <button id="btnZoomMinus" class="w-6 h-6 rounded bg-slate-800 text-slate-200">-</button>
+                        <button id="btnScaleMenuTrigger" class="px-2 py-0.5 text-blue-400 font-mono text-xs"><span id="hudZoomVal">100%</span></button>
+                        <button id="btnZoomPlus" class="w-6 h-6 rounded bg-slate-800 text-slate-200">+</button>
+                    </div>
+                </div>
+                <div class="grid grid-cols-4 gap-1.5 text-[11px]">
+                    <button id="btnTaskbarLiteMode" class="py-1.5 rounded-lg bg-slate-950/60 text-slate-300 border border-white/10"><span id="taskbarLiteIcon">💎</span></button>
+                    <button id="btnToggleFullscreen" class="py-1.5 rounded-lg bg-slate-950/60 text-slate-300 border border-white/10">⛶</button>
+                    <button id="btnToggleSound" class="py-1.5 rounded-lg bg-slate-950/60 text-slate-300 border border-white/10">🔔</button>
+                    <button id="btnTaskbarGuide" class="py-1.5 rounded-lg bg-slate-950/60 text-slate-300 border border-white/10">📖</button>
+                </div>`;
+            document.body.appendChild(newTray);
+        }
+
+        const quickWidget = document.getElementById('desktopQuickWidget');
+        if (quickWidget && quickWidget.parentElement !== document.body) document.body.appendChild(quickWidget);
+
+        const footer = document.getElementById('taskbar');
+        if (footer) {
+            footer.innerHTML = `
+                <button id="btnStartMenu" onclick="window.PharmaGate.toggleStartMenu()" class="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 text-white flex items-center justify-center text-base shadow-lg cursor-pointer shrink-0">🪟</button>
+                <button id="btnOpenSpotlight" class="h-9 px-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 flex items-center gap-1.5 text-xs cursor-pointer transition-all shrink-0">
+                    <span>🔍</span><span id="kbdSpotlightHint" class="text-[10px] font-mono text-blue-300 hidden md:inline">⌘K</span>
+                </button>
+                <div class="h-6 w-px bg-white/10 mx-0.5 shrink-0"></div>
+                <div id="taskbarAppsContainer" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-[68vw]"></div>
+                <div class="h-6 w-px bg-white/10 mx-0.5 shrink-0"></div>
+                <select id="strategySelect" class="h-9 bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 rounded-xl px-2 text-xs font-semibold focus:outline-none cursor-pointer shrink-0 hidden sm:block">
+                    <option value="cascade" class="bg-slate-900">🪟 Каскад</option>
+                    <option value="split_lr" class="bg-slate-900">◫ 50/50</option>
+                    <option value="grid_2x2" class="bg-slate-900">⊞ 2×2</option>
+                    <option value="focus" class="bg-slate-900">⛶ Фокус</option>
+                </select>
+                <button onclick="document.querySelectorAll('.os-window:not(.minimized)').forEach(w => window.PharmaGate.minimizeApp(w.id))" class="w-9 h-9 rounded-xl bg-white/5 hover:bg-white/12 border border-white/10 flex items-center justify-center text-sm text-slate-300 hover:text-white cursor-pointer transition-all shrink-0">🖥️</button>`;
+        }
 
         // 13. Проверка автосохраненного черновика из IndexedDB
         this._checkCrashRecoveryBanner();
@@ -483,13 +555,13 @@ export class PharmaGateWebOS {
             winReconcile: { x: 20, y: 314 },
             winDb: { x: 20, y: 412 },
             winSchema: { x: 20, y: 510 },
-            winInspector: { x: 124, y: 20 },
-            winKb: { x: 124, y: 118 },
-            winGuide: { x: 124, y: 216 },
-            winSettings: { x: 124, y: 314 },
-            winPersonalization: { x: 124, y: 412 },
-            winLiteMode: { x: 124, y: 510 },
-            winScale: { x: 228, y: 20 }
+            winInspector: { x: 120, y: 20 },
+            winKb: { x: 120, y: 118 },
+            winGuide: { x: 120, y: 216 },
+            winSettings: { x: 120, y: 314 },
+            winPersonalization: { x: 120, y: 412 },
+            winLiteMode: { x: 120, y: 510 },
+            winScale: { x: 220, y: 20 }
         };
 
         icons.forEach((icon) => {
@@ -1007,27 +1079,25 @@ export class PharmaGateWebOS {
             const win = document.getElementById(app.id);
             const isOpen = win && !win.classList.contains('minimized');
             const isFront = isOpen && (parseInt(win.style.zIndex || '10', 10) >= (this.topZIndex - 1));
-            const statusHint = isOpen ? (isFront ? '● Активно' : '○ Открыто') : '— Нажмите для запуска';
-            const btnClass = isOpen
-                ? (isFront
-                    ? 'relative px-2.5 py-1 bg-blue-600/25 text-white border-blue-500/70 shadow-sm'
-                    : 'relative px-2.5 py-1 bg-slate-800/90 text-slate-200 border-slate-700')
-                : 'w-8 h-8 justify-center bg-transparent hover:bg-slate-800/70 text-slate-400 hover:text-white border-transparent';
+            const statusHint = isOpen ? (isFront ? '● Активно' : '○ Открыто') : '— Запустить';
+            const stateCls = isOpen
+                ? (isFront ? 'dock-open dock-focused text-white' : 'dock-open text-slate-200')
+                : 'dock-minimized text-slate-300';
             const activeDot = isOpen
-                ? `<span class="absolute bottom-0.5 left-1/2 -translate-x-1/2 ${isFront ? 'w-4 bg-blue-400' : 'w-1.5 bg-slate-400'} h-0.5 rounded-full"></span>`
+                ? `<span class="absolute bottom-0.5 left-1/2 -translate-x-1/2 ${isFront ? 'w-3.5 bg-blue-400' : 'w-1.5 bg-slate-400'} h-0.5 rounded-full"></span>`
                 : '';
 
             return `
                 <button onclick="window.PharmaGate.toggleApp('${app.id}')" 
-                        class="rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition-all cursor-pointer shrink-0 whitespace-nowrap ${btnClass}"
+                        class="dock-app-btn ${stateCls} text-xs font-semibold"
                         data-tooltip-title="${app.icon} ${app.title}"
                         data-tooltip-desc="${app.desc}"
                         data-tooltip-badge="${app.badge}"
                         data-tooltip-hint="${statusHint}"
                         data-tooltip-pos="top"
                         aria-label="${app.title}">
-                    <span class="text-sm">${app.icon}</span>
-                    ${isOpen ? `<span class="hidden sm:inline text-[11px]">${app.title}</span>` : ''}
+                    <span class="text-base leading-none">${app.icon}</span>
+                    ${isOpen ? `<span class="hidden md:inline text-[11px] whitespace-nowrap">${app.title}</span>` : ''}
                     ${activeDot}
                 </button>
             `;
@@ -1453,6 +1523,8 @@ export class PharmaGateWebOS {
      */
     _updateDocumentSummary() {
         const summary = this.driver.computeSummary(this.records, this.issues);
+        const topBarDoc = document.getElementById('topBarDocName');
+        if (topBarDoc) topBarDoc.innerText = this.activeFileName || this.driver.defaultFileName;
 
         const hudSum = document.getElementById('hudTotalSum');
         const hudCount = document.getElementById('hudItemsCount');

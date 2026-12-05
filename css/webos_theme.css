@@ -1,0 +1,184 @@
+:root {
+    --os-glass-bg: rgba(12, 17, 29, 0.72);
+    --os-glass-elevated: rgba(15, 23, 42, 0.86);
+    --os-glass-border: rgba(255, 255, 255, 0.11);
+    --os-accent: #3b82f6;
+}
+
+#osTopBar {
+    height: 36px;
+    background: rgba(6, 10, 19, 0.78);
+    backdrop-filter: blur(28px) saturate(180%);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    box-shadow: 0 4px 24px rgba(0,0,0,0.35);
+    z-index: 90;
+    flex-shrink: 0;
+}
+.topbar-menu-btn {
+    padding: 3px 9px;
+    border-radius: 7px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #cbd5e1;
+    cursor: pointer;
+}
+.topbar-menu-btn:hover { background: rgba(255,255,255,0.10); color: #fff; }
+
+#topBarDynamicIsland {
+    background: rgba(15,23,42,0.82);
+    border: 1px solid rgba(255,255,255,0.10);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 4px 16px rgba(0,0,0,0.35);
+    border-radius: 9999px;
+    padding: 3px 14px;
+}
+
+footer#taskbar {
+    position: relative;
+    width: fit-content !important;
+    max-width: calc(100vw - 24px) !important;
+    height: auto !important;
+    margin: 0 auto 10px auto !important;
+    padding: 6px 12px !important;
+    border-radius: 20px !important;
+    background: rgba(10,15,28,0.74) !important;
+    backdrop-filter: blur(32px) saturate(180%) !important;
+    -webkit-backdrop-filter: blur(32px) saturate(180%) !important;
+    border: 1px solid rgba(255,255,255,0.14) !important;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.18) !important;
+    flex-wrap: nowrap !important;
+    gap: 8px !important;
+    overflow: visible !important;
+}
+html.density-compact footer#taskbar {
+    height: auto !important;
+    padding: 4px 10px !important;
+    margin-bottom: 6px !important;
+    border-radius: 16px !important;
+}
+
+.dock-app-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 38px;
+    border-radius: 12px;
+    transition: transform 0.18s cubic-bezier(0.34,1.56,0.64,1), background-color 0.15s ease;
+    flex-shrink: 0;
+    cursor: pointer;
+}
+.dock-app-btn:hover { transform: translateY(-4px) scale(1.1); background: rgba(255,255,255,0.12) !important; }
+.dock-app-btn:active { transform: translateY(-1px) scale(0.96); }
+.dock-app-btn.dock-minimized {
+    width: 38px;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.06);
+}
+.dock-app-btn.dock-open {
+    padding: 0 11px;
+    gap: 6px;
+    background: rgba(255,255,255,0.09);
+    border: 1px solid rgba(255,255,255,0.14);
+}
+.dock-app-btn.dock-focused {
+    background: rgba(59,130,246,0.24) !important;
+    border: 1px solid rgba(96,165,250,0.55) !important;
+    box-shadow: 0 4px 18px rgba(37,99,235,0.28);
+}
+
+.desktop-icon {
+    width: 90px !important;
+    padding: 8px 6px !important;
+    border-radius: 16px !important;
+    border: 1px solid transparent !important;
+    transition: all 0.2s cubic-bezier(0.16,1,0.3,1) !important;
+}
+.desktop-icon:hover {
+    background: rgba(255,255,255,0.09) !important;
+    border-color: rgba(255,255,255,0.16) !important;
+    backdrop-filter: blur(14px);
+    transform: translateY(-2px);
+    box-shadow: 0 12px 28px rgba(0,0,0,0.35);
+}
+.desktop-icon > div:first-child {
+    width: 48px !important;
+    height: 48px !important;
+    border-radius: 15px !important;
+    border: 1px solid rgba(255,255,255,0.22);
+    box-shadow: inset 0 1px 1px rgba(255,255,255,0.35), 0 8px 20px rgba(0,0,0,0.42) !important;
+    font-size: 22px !important;
+}
+.desktop-icon span {
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    color: #f8fafc !important;
+    text-shadow: 0 1px 4px rgba(0,0,0,0.9);
+    line-height: 1.25;
+}
+
+.os-window {
+    border-radius: 16px !important;
+    background: rgba(11,15,25,0.88) !important;
+    backdrop-filter: blur(32px) saturate(160%);
+    border: 1px solid rgba(255,255,255,0.13) !important;
+    box-shadow: 0 28px 64px -12px rgba(0,0,0,0.82), inset 0 1px 0 rgba(255,255,255,0.14) !important;
+}
+.os-window.active-window {
+    border-color: rgba(96,165,250,0.55) !important;
+    box-shadow: 0 30px 75px -10px rgba(0,0,0,0.9), 0 0 32px rgba(59,130,246,0.22) !important;
+}
+
+#systemTrayFlyout,
+#timeFlyoutModal,
+#desktopQuickWidget {
+    position: fixed !important;
+    top: 44px !important;
+    bottom: auto !important;
+    right: 12px !important;
+    background: rgba(12,18,32,0.92) !important;
+    backdrop-filter: blur(32px) saturate(180%);
+    border: 1px solid rgba(255,255,255,0.15) !important;
+    box-shadow: 0 24px 64px rgba(0,0,0,0.8) !important;
+    border-radius: 18px !important;
+    z-index: 99995 !important;
+}
+
+#startMenu {
+    bottom: 72px !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    border-radius: 22px !important;
+    background: rgba(11,16,29,0.92) !important;
+    backdrop-filter: blur(36px) saturate(180%);
+    border: 1px solid rgba(255,255,255,0.15) !important;
+}
+
+#desktopContextMenu {
+    position: fixed !important;
+    z-index: 100005 !important;
+    background: rgba(13,19,34,0.94) !important;
+    backdrop-filter: blur(28px) saturate(180%);
+    border: 1px solid rgba(255,255,255,0.16) !important;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.8) !important;
+    border-radius: 14px !important;
+    padding: 6px !important;
+    min-width: 245px !important;
+}
+.ctx-menu-item {
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+    color: #e2e8f0;
+    cursor: pointer;
+}
+.ctx-menu-item:hover { background: rgba(59,130,246,0.25); color: #fff; }
+.ctx-menu-item.ctx-danger:hover { background: rgba(239,68,68,0.25); color: #fca5a5; }
+.ctx-menu-sep { height: 1px; background: rgba(255,255,255,0.08); margin: 5px 4px; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
