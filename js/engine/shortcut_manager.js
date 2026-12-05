@@ -163,8 +163,9 @@ export class ShortcutManager {
                 return;
             }
 
-            if (!isTextField && (e.ctrlKey || e.metaKey) && e.shiftKey &&
-                ShortcutManager.extractNormalizedKey(e) === 'z') {
+            if ((e.ctrlKey || e.metaKey) && e.shiftKey &&
+                ShortcutManager.extractNormalizedKey(e) === 'z' &&
+                (!isTextField || e.target.closest?.('#tabulatorGridContainer'))) {
                 e.preventDefault();
                 e.stopPropagation();
                 handlers.redo?.();

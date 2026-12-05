@@ -1707,13 +1707,6 @@ export class CrossPlatformHub {
             if (!ctxMenu.contains(e.target)) hideMenu();
         });
 
-        // Закрытие при нажатии Escape
-        window.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && !ctxMenu.classList.contains('hidden')) {
-                hideMenu();
-            }
-        });
-
         // Привязка обработчиков пунктов меню
         document.getElementById('ctxRefreshDesktop')?.addEventListener('click', () => {
             hideMenu();
