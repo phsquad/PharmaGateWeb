@@ -161,7 +161,8 @@ export class GridController {
     _handleCellEdit(cell) {
         const row = cell.getRow();
         const currentRef = row.getData();
-        const rowIndex = this.records.indexOf(currentRef);
+        const tabData = this.tabulator ? this.tabulator.getData() : this.records;
+        const rowIndex = tabData.indexOf(currentRef);
         const fieldName = cell.getField();
         const beforeData = { ...currentRef, [fieldName]: cell.getOldValue() };
 
@@ -218,9 +219,10 @@ export class GridController {
         const selected = this.tabulator.getSelectedRows();
         if (selected.length === 0) return 0;
 
+        const tabData = this.tabulator.getData();
         const deletedItems = selected.map(row => {
-            const data = row.getData();
-            return { index: this.records.indexOf(data), row: { ...data } };
+            const dataRef = row.getData();
+            return { index: tabData.indexOf(dataRef), row: { ...dataRef } };
         }).filter(item => item.index !== -1);
 
         this.tabulator.deleteRow(selected);
@@ -311,10 +313,11 @@ export class GridController {
         const selectedRows = this.tabulator.getSelectedRows();
         if (selectedRows.length === 0) return;
 
+        const tabData = this.tabulator.getData();
         const diffs = [];
         selectedRows.forEach(row => {
             const ref = row.getData();
-            const index = this.records.indexOf(ref);
+            const index = tabData.indexOf(ref);
             const before = { ...ref };
             const d = { ...ref, NDS: vatPercent };
 

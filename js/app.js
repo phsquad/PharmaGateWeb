@@ -48,6 +48,7 @@ import { CrossPlatformHub } from './services/cross_platform_hub.js';
 import { GuideService } from './services/guide_service.js';
 import { ContextMenuEngine } from './ui/context_menu.js';
 import { ColumnMapperModal } from './ui/column_mapper_modal.js';
+import { ShortcutManager } from './engine/shortcut_manager.js';
 
 export class PharmaGateWebOS {
     constructor() {
@@ -74,6 +75,7 @@ export class PharmaGateWebOS {
 
         // Интерактивный гид и руководство пользователя (Bilingual RU / EN)
         this.guideService = new GuideService(this);
+        this.shortcuts = new ShortcutManager(this);
         this.maxStackDepth = 50;
 
         // Оконный менеджер и слои z-index
@@ -1672,6 +1674,8 @@ export class PharmaGateWebOS {
     // =========================================================================
 
     _bindEditorActions() {
+        document.getElementById('btnEditorUndo')?.addEventListener('click', () => this.undo());
+        document.getElementById('btnEditorRedo')?.addEventListener('click', () => this.redo());
         document.getElementById('profileSelect')?.addEventListener('change', (e) => {
             this.activeProfileKey = e.target.value;
             this._revalidateDocument();
@@ -2664,9 +2668,88 @@ export class PharmaGateWebOS {
     // 11. ЦЕНТР НАСТРОЕК (SETTINGS CENTER)
     // =========================================================================
 
+    _renderShortcutsSettings() {
+        const container = document.getElementById('shortcutsSettingsContainer');
+        if (!container || !this.shortcuts) return;
+
+        container.innerHTML = this.shortcuts.getAll().map(item => `
+            <div class="p-2.5 rounded-xl bg-[#040711] border border-slate-800/90 flex items-center justify-between gap-3">
+                <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-2">
+                        <span class="font-bold text-white text-xs">${item.title}</span>
+                        <span class="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">${item.category}</span>
+                        ${item.isCustom ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-blue-600/20 text-blue-300 border border-blue-500/30">Своя</span>' : ''}
+                    </div>
+                    <p class="text-[11px] text-slate-400 mt-0.5 leading-snug">${item.why}</p>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button data-rebind-id="${item.id}" class="btn-rebind-shortcut px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-blue-600/20 border border-slate-700 hover:border-blue-500 text-blue-400 font-mono text-[11px] font-bold cursor-pointer min-w-[92px] text-center">${item.formatted}</button>
+                    ${item.isCustom ? `<button data-reset-id="${item.id}" class="btn-reset-shortcut px-1.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white text-[10px] cursor-pointer" title="Вернуть стандартную">↺</button>` : ''}
+                </div>
+            </div>
+        `).join('');
+
+        container.querySelectorAll('.btn-rebind-shortcut').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const actionId = btn.dataset.rebindId;
+                this.shortcuts.isCapturing = true;
+                btn.innerText = 'Нажмите...';
+                btn.className = 'btn-rebind-shortcut px-2.5 py-1.5 rounded-lg bg-amber-500/20 border border-amber-500 text-amber-300 font-mono text-[11px] font-bold min-w-[92px] text-center';
+
+                const onCapture = e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+                    window.removeEventListener('keydown', onCapture, true);
+                    this.shortcuts.isCapturing = false;
+                    if (e.key === 'Escape') {
+                        this._renderShortcutsSettings();
+                        return;
+                    }
+
+                    const key = ShortcutManager.extractNormalizedKey(e);
+                    const isCtrl = e.ctrlKey || e.metaKey;
+                    const isFn = /^f\d{1,2}$/.test(key);
+                    if (!isCtrl && !e.altKey && !isFn) {
+                        this._showToast('⚠️ Используйте Ctrl/Alt или функциональную клавишу F1–F12');
+                        this._renderShortcutsSettings();
+                        return;
+                    }
+                    const result = this.shortcuts.setCombo(actionId, {
+                        ctrl: isCtrl,
+                        shift: e.shiftKey,
+                        alt: e.altKey,
+                        key
+                    });
+                    if (!result.ok) {
+                        this._showToast(`⚠️ Комбинация занята: «${result.conflictTitle}»`);
+                    } else {
+                        this._showToast('✅ Новая горячая клавиша сохранена');
+                    }
+                    this._renderShortcutsSettings();
+                };
+                window.addEventListener('keydown', onCapture, true);
+            });
+        });
+
+        container.querySelectorAll('.btn-reset-shortcut').forEach(btn => {
+            btn.addEventListener('click', () => {
+                this.shortcuts.resetCombo(btn.dataset.resetId);
+                this._renderShortcutsSettings();
+            });
+        });
+    }
+
     _bindSettingsCenter() {
         const tabBtns = document.querySelectorAll('.settings-tab-btn');
         const panels = document.querySelectorAll('.settings-panel');
+
+        document.getElementById('btnResetAllShortcuts')?.addEventListener('click', () => {
+            this.shortcuts.resetAll();
+            this._renderShortcutsSettings();
+            this._showToast('🔄 Горячие клавиши сброшены по умолчанию');
+        });
+        this._renderShortcutsSettings();
 
         const switchTab = (tabId) => {
             tabBtns.forEach(btn => {
@@ -2864,70 +2947,32 @@ export class PharmaGateWebOS {
     // =========================================================================
 
     _bindKeyboardShortcuts() {
-        window.addEventListener('keydown', (e) => {
-            const isCtrl = e.ctrlKey || e.metaKey;
-
-            if (isCtrl && e.key.toLowerCase() === 'k') {
-                e.preventDefault();
-                this.crossPlatform?.openCommandPalette();
-            } else if (isCtrl && e.key.toLowerCase() === 'o') {
-                e.preventDefault();
-                if (this.crossPlatform) {
-                    this.crossPlatform.openNativeFileDialog();
-                } else {
-                    document.getElementById('fileInput')?.click();
-                }
-            } else if (isCtrl && e.key.toLowerCase() === 's') {
-                e.preventDefault();
-                this.saveDocumentFile();
-            } else if (isCtrl && e.key.toLowerCase() === 'f') {
-                e.preventDefault();
+        this.shortcuts.bindGlobalListener({
+            undo: () => this.undo(),
+            redo: () => this.redo(),
+            auto_repair: () => document.getElementById('btnAutoRepair')?.click(),
+            open_file: () => this.crossPlatform?.openNativeFileDialog() || document.getElementById('fileInput')?.click(),
+            save_file: () => this.saveDocumentFile(),
+            new_wizard: () => this.openApp('winWizard'),
+            create_price: () => this.createPriceList(),
+            search_grid: () => {
                 const search = document.getElementById('gridSearchInput');
                 if (search) {
                     this.openApp('winEditor');
                     search.focus();
                     search.select();
                 }
-            } else if (isCtrl && e.key.toLowerCase() === 'w') {
-                e.preventDefault();
+            },
+            spotlight: () => this.crossPlatform?.openCommandPalette(),
+            open_guide: () => this.openApp('winGuide'),
+            fullscreen: () => this.crossPlatform?.toggleFullscreen(),
+            minimize_window: () => {
                 const activeWin = document.querySelector('.os-window.active-window:not(.minimized)');
-                if (activeWin) {
-                    this.closeApp(activeWin.id);
-                }
-            } else if (isCtrl && e.key.toLowerCase() === 'm') {
-                e.preventDefault();
+                if (activeWin) this.minimizeApp(activeWin.id);
+            },
+            close_window: () => {
                 const activeWin = document.querySelector('.os-window.active-window:not(.minimized)');
-                if (activeWin) {
-                    this.minimizeApp(activeWin.id);
-                }
-            } else if (isCtrl && e.key.toLowerCase() === 'n') {
-                e.preventDefault();
-                this.openApp('winWizard');
-            } else if (e.key === 'F5') {
-                e.preventDefault();
-                this._revalidateDocument(true);
-            } else if (e.key === 'F1') {
-                e.preventDefault();
-                this.openApp('winGuide');
-            } else if (e.key === 'F11') {
-                e.preventDefault();
-                this.crossPlatform?.toggleFullscreen();
-            } else if (e.key === 'Escape') {
-                const palette = document.getElementById('commandPaletteModal');
-                if (palette && !palette.classList.contains('hidden')) {
-                    this.crossPlatform?.closeCommandPalette();
-                } else {
-                    const startMenu = document.getElementById('startMenu');
-                    if (startMenu && startMenu.style.display === 'flex') {
-                        this.toggleStartMenu();
-                    }
-                }
-            } else if (isCtrl && !e.shiftKey && e.key.toLowerCase() === 'z') {
-                e.preventDefault();
-                this.undo();
-            } else if ((isCtrl && e.key.toLowerCase() === 'y') || (isCtrl && e.shiftKey && e.key.toLowerCase() === 'z')) {
-                e.preventDefault();
-                this.redo();
+                if (activeWin) this.closeApp(activeWin.id);
             }
         });
     }

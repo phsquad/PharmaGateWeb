@@ -900,6 +900,61 @@ export class GuideService {
                     ru: '💡 Совет: Нажмите на часы в правом нижнем углу панели задач, чтобы открыть интерактивный календарь и фармацевтический таймер регламентов.',
                     en: '💡 Pro Tip: Click the taskbar clock to open the interactive calendar flyout and pharmaceutical EDI regulatory countdown timer.'
                 }
+            },
+            {
+                id: 'step_shortcuts',
+                category: 'settings',
+                time: '2 мин / 2 min',
+                icon: '⌨️',
+                title: {
+                    ru: '11. Горячие клавиши и Undo/Redo',
+                    en: '11. Hotkeys and Undo/Redo'
+                },
+                subtitle: {
+                    ru: 'Как отменять ошибки, экономить время и переназначать комбинации',
+                    en: 'Undo mistakes, work faster, and customize key combinations'
+                },
+                content: {
+                    ru: `
+                        <div class="space-y-4">
+                            <p class="text-sm leading-relaxed text-slate-300">
+                                Горячие клавиши позволяют работать с накладной без постоянных переходов мышкой по экрану.
+                                В PharmaGate сочетания работают независимо от раскладки — EN, RU или DE.
+                            </p>
+                            <div class="p-3.5 bg-slate-900 rounded-xl border border-slate-800 space-y-2.5 text-xs text-slate-300">
+                                <div class="p-2 rounded-lg bg-slate-950 border border-slate-800"><b class="text-blue-400">Ctrl+Z</b> — отменяет удаление строки, сбитую цену или другую правку.</div>
+                                <div class="p-2 rounded-lg bg-slate-950 border border-slate-800"><b class="text-blue-400">Ctrl+Y</b> — повторяет отменённое действие.</div>
+                                <div class="p-2 rounded-lg bg-slate-950 border border-slate-800"><b class="text-emerald-400">F5</b> — запускает Авто-Ремонт ФЛК.</div>
+                                <div class="p-2 rounded-lg bg-slate-950 border border-slate-800"><b class="text-purple-400">Ctrl+K</b> — открывает командную палитру Spotlight.</div>
+                                <div class="p-2 rounded-lg bg-slate-950 border border-slate-800"><b class="text-amber-400">Ctrl+O / Ctrl+S</b> — открывает файл и сохраняет готовый DBF.</div>
+                            </div>
+                            <div class="p-3 bg-blue-950/30 rounded-xl border border-blue-500/40 text-xs text-slate-200">
+                                Зайдите в <b>Настройки → Горячие клавиши</b>, нажмите на нужную комбинацию и выполните новое сочетание клавиш.
+                            </div>
+                        </div>
+                    `,
+                    en: `
+                        <div class="space-y-4">
+                            <p class="text-sm leading-relaxed text-slate-300">
+                                Hotkeys reduce mouse travel and make invoice review faster. PharmaGate shortcuts work independently of keyboard layout.
+                            </p>
+                            <div class="p-3 bg-blue-950/30 rounded-xl border border-blue-500/40 text-xs text-slate-200">
+                                Open <b>Settings → Hotkeys</b> to rebind any command.
+                            </div>
+                        </div>
+                    `
+                },
+                action: {
+                    btnText: {
+                        ru: '⌨️ Настроить горячие клавиши',
+                        en: '⌨️ Customize Hotkeys'
+                    },
+                    handler: app => app.openSettingsTab('tabShortcuts')
+                },
+                proTip: {
+                    ru: '💡 Вкладка «Шпаргалка» всегда показывает актуальные комбинации.',
+                    en: '💡 The Cheat Sheet tab always shows your current keybindings.'
+                }
             }
         ];
 
@@ -1593,42 +1648,22 @@ export class GuideService {
                     </div>
                 </div>
 
-                <!-- 3. Горячие клавиши системы -->
-                <div class="p-4 bg-[#090d16] rounded-xl border border-slate-800 space-y-2">
-                    <div class="font-bold text-xs text-white">⌨️ Горячие клавиши PharmaGate WebOS:</div>
-                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                        <div class="p-2 bg-[#030712] rounded border border-slate-800">
-                            <span class="text-slate-400 block text-[10px]">Командная палитра:</span>
-                            <span class="font-mono text-blue-400 font-bold">⌘K / Ctrl+K</span>
-                        </div>
-                        <div class="p-2 bg-[#030712] rounded border border-slate-800">
-                            <span class="text-slate-400 block text-[10px]">Открыть файл:</span>
-                            <span class="font-mono text-blue-400 font-bold">⌘O / Ctrl+O</span>
-                        </div>
-                        <div class="p-2 bg-[#030712] rounded border border-slate-800">
-                            <span class="text-slate-400 block text-[10px]">Сохранить DBF:</span>
-                            <span class="font-mono text-blue-400 font-bold">⌘S / Ctrl+S</span>
-                        </div>
-                        <div class="p-2 bg-[#030712] rounded border border-slate-800">
-                            <span class="text-slate-400 block text-[10px]">Авто-Ремонт ФЛК:</span>
-                            <span class="font-mono text-emerald-400 font-bold">F5</span>
-                        </div>
-                        <div class="p-2 bg-[#030712] rounded border border-slate-800">
-                            <span class="text-slate-400 block text-[10px]">Этот Гид / Справка:</span>
-                            <span class="font-mono text-cyan-400 font-bold">F1</span>
-                        </div>
-                        <div class="p-2 bg-[#030712] rounded border border-slate-800">
-                            <span class="text-slate-400 block text-[10px]">Создать (Мастер):</span>
-                            <span class="font-mono text-blue-400 font-bold">⌘N / Ctrl+N</span>
-                        </div>
-                        <div class="p-2 bg-[#030712] rounded border border-slate-800">
-                            <span class="text-slate-400 block text-[10px]">Откат правки (Undo):</span>
-                            <span class="font-mono text-purple-400 font-bold">⌘Z / Ctrl+Z</span>
-                        </div>
-                        <div class="p-2 bg-[#030712] rounded border border-slate-800">
-                            <span class="text-slate-400 block text-[10px]">На весь экран:</span>
-                            <span class="font-mono text-amber-400 font-bold">F11</span>
-                        </div>
+                <!-- 3. Живые горячие клавиши системы -->
+                <div class="p-4 bg-[#090d16] rounded-xl border border-slate-800 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <div class="font-bold text-xs text-white">${isRu ? '⌨️ Актуальные горячие клавиши:' : '⌨️ Active System Hotkeys:'}</div>
+                        <button onclick="window.PharmaGate.openSettingsTab('tabShortcuts')" class="text-[11px] text-blue-400 hover:text-blue-300 underline cursor-pointer">${isRu ? 'Настроить →' : 'Customize →'}</button>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                        ${(this.app.shortcuts ? this.app.shortcuts.getAll() : []).map(sc => `
+                            <div class="p-2.5 bg-[#030712] rounded-lg border border-slate-800 flex items-start justify-between gap-2.5">
+                                <div class="min-w-0">
+                                    <div class="font-semibold text-slate-200 text-[11px]">${sc.title}</div>
+                                    <div class="text-[10px] text-slate-400 mt-0.5 leading-snug">${sc.why}</div>
+                                </div>
+                                <span class="font-mono text-blue-400 font-bold text-[10px] px-2 py-1 rounded bg-slate-900 border border-slate-700 shrink-0">${sc.formatted}</span>
+                            </div>
+                        `).join('')}
                     </div>
                 </div>
             </div>
