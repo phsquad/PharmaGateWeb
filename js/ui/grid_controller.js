@@ -30,6 +30,7 @@ export class GridController {
         this.issuesMap = new Map();
         this.isBuilt = false;
         this.pendingData = null;
+        this._editingBefore = null;
 
         this.onDataChanged = options.onDataChanged || (() => {});
         this.onSelectionChanged = options.onSelectionChanged || (() => {});
@@ -108,11 +109,30 @@ export class GridController {
             selectableRows: true,
             columns: columns,
             placeholder: placeholderText,
-            cellEdited: (cell) => this._handleCellEdit(cell),
             rowSelectionChanged: () => {
                 const selectedRows = this.tabulator ? this.tabulator.getSelectedData() : [];
                 this.onSelectionChanged(selectedRows);
             }
+        });
+
+        this.tabulator.on("cellEditing", (cell) => {
+            try {
+                const row = cell.getRow();
+                const field = cell.getField();
+                const rowData = row.getData();
+                this._editingBefore = {
+                    rowIndex: this._getRowIndex(row, this.tabulator.getData()),
+                    field,
+                    data: { ...rowData, [field]: cell.getValue() }
+                };
+            } catch (e) {}
+        });
+
+        this.tabulator.on("cellEdited", (cell) => {
+            this._handleCellEdit(cell);
+        });
+        this.tabulator.on("cellEditCancelled", () => {
+            this._editingBefore = null;
         });
 
         this.tabulator.on("tableBuilt", () => {
@@ -192,7 +212,12 @@ export class GridController {
         const tabData = this.tabulator ? this.tabulator.getData() : this.records;
         const rowIndex = this._getRowIndex(row, tabData);
         const fieldName = cell.getField();
-        const beforeData = { ...currentRef, [fieldName]: cell.getOldValue() };
+        const beforeData = this._editingBefore &&
+            this._editingBefore.rowIndex === rowIndex &&
+            this._editingBefore.field === fieldName
+            ? { ...this._editingBefore.data }
+            : { ...currentRef, [fieldName]: cell.getOldValue() };
+        this._editingBefore = null;
 
         const updatedRowData = this.driver.onCellEdit(cell, { ...currentRef }, this.schema);
         row.update(updatedRowData);
