@@ -154,6 +154,34 @@ export class GridController {
         });
     }
 
+    _getRowIndex(row, tabData = null) {
+        const data = tabData || (this.tabulator ? this.tabulator.getData() : this.records);
+        const ref = row.getData();
+        const identityIndex = data.indexOf(ref);
+        if (identityIndex !== -1) return identityIndex;
+
+        try {
+            if (typeof row.getPosition === 'function') {
+                const position = row.getPosition();
+                if (typeof position === 'number' && position >= 0 && position < data.length) {
+                    return position;
+                }
+                const oneBasedPosition = row.getPosition(true);
+                if (typeof oneBasedPosition === 'number' &&
+                    oneBasedPosition >= 1 &&
+                    oneBasedPosition <= data.length) {
+                    return oneBasedPosition - 1;
+                }
+            }
+        } catch (e) {}
+        const deepIndex = data.findIndex(item => {
+            if (!item || typeof item !== 'object') return false;
+            return Object.keys(ref).every(key => item[key] === ref[key]);
+        });
+        if (deepIndex !== -1) return deepIndex;
+        return -1;
+    }
+
     /**
      * Обработка редактирования ячейки — полностью делегируется активному драйверу
      * @private
@@ -162,13 +190,7 @@ export class GridController {
         const row = cell.getRow();
         const currentRef = row.getData();
         const tabData = this.tabulator ? this.tabulator.getData() : this.records;
-        let rowIndex = tabData.indexOf(currentRef);
-        if (rowIndex === -1) {
-            try {
-                const position = row.getPosition();
-                if (typeof position === 'number' && position >= 0) rowIndex = position;
-            } catch (e) {}
-        }
+        const rowIndex = this._getRowIndex(row, tabData);
         const fieldName = cell.getField();
         const beforeData = { ...currentRef, [fieldName]: cell.getOldValue() };
 
@@ -228,7 +250,7 @@ export class GridController {
         const tabData = this.tabulator.getData();
         const deletedItems = selected.map(row => {
             const dataRef = row.getData();
-            return { index: tabData.indexOf(dataRef), row: { ...dataRef } };
+            return { index: this._getRowIndex(row, tabData), row: { ...dataRef } };
         }).filter(item => item.index !== -1);
 
         this.tabulator.deleteRow(selected);
@@ -323,7 +345,7 @@ export class GridController {
         const diffs = [];
         selectedRows.forEach(row => {
             const ref = row.getData();
-            const index = tabData.indexOf(ref);
+            const index = this._getRowIndex(row, tabData);
             const before = { ...ref };
             const d = { ...ref, NDS: vatPercent };
 
