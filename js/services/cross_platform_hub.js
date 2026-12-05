@@ -1414,6 +1414,17 @@ export class CrossPlatformHub {
         this.wallpaperBlur = blur !== undefined ? parseInt(blur, 10) : parseInt(localStorage.getItem('pharmagate_wp_blur') || '0', 10);
         this.wallpaperDim = dim !== undefined ? parseInt(dim, 10) : parseInt(localStorage.getItem('pharmagate_wp_dim') || '100', 10);
 
+        const wpCanvas = document.getElementById('desktopWallpaperCanvas');
+        if (wpCanvas) {
+            if (this.wallpaperBlur === 0 && this.wallpaperDim === 100) {
+                wpCanvas.style.backdropFilter = 'none';
+                wpCanvas.style.webkitBackdropFilter = 'none';
+            } else {
+                wpCanvas.style.backdropFilter = '';
+                wpCanvas.style.webkitBackdropFilter = '';
+            }
+        }
+
         document.documentElement.style.setProperty('--wp-blur', `${this.wallpaperBlur}px`);
         document.documentElement.style.setProperty('--wp-dim', `${this.wallpaperDim}%`);
 
@@ -1964,14 +1975,7 @@ export class CrossPlatformHub {
             }
         }
 
-        // Тюнинг буфера таблицы при активном Lite режиме
-        if (this.app?.mainGrid?.tabulatorInstance) {
-            try {
-                if (this.liteModeEnabled) {
-                    this.app.mainGrid.tabulatorInstance.setRenderMode('virtual');
-                }
-            } catch (err) {}
-        }
+        this._syncHardwarePulse?.();
 
         if (showToast) {
             this.playSound(this.liteModeEnabled ? 'warning' : 'success');
@@ -2481,7 +2485,9 @@ export class CrossPlatformHub {
         // Запуск тикающего интервала времени
         this._renderFlyoutCalendar(this.calCurrentYear, this.calCurrentMonth);
         this._updateClockTick();
-        setInterval(() => this._updateClockTick(), 1000);
+        setInterval(() => {
+            if (!document.hidden) this._updateClockTick();
+        }, 1000);
     }
 
     _getTimeForTimezone(tz) {
@@ -2509,6 +2515,7 @@ export class CrossPlatformHub {
     }
 
     _updateClockTick() {
+        if (document.hidden) return;
         const d = this._getTimeForTimezone(this.timeZone);
 
         let hours = d.getHours();
@@ -2903,50 +2910,91 @@ export class CrossPlatformHub {
             this.playSound('click');
             this.app?._showToast?.(`🚀 Профиль оптимизации: ${profileNames[this.optimizationProfile] || this.optimizationProfile}`);
         }
+        this._syncHardwarePulse?.();
     }
 
     _startHardwarePulse() {
-        let frameCount = 0;
-        let lastTime = performance.now();
-        const fpsLabel = document.getElementById('gadgetFpsVal');
-        const ramLabel = document.getElementById('gadgetRamVal');
-        const netLabel = document.getElementById('gadgetNetStatus');
+        this._pulseRafId = null;
+        this._pulseIntervalId = null;
 
-        const pulseLoop = () => {
-            frameCount++;
-            const now = performance.now();
-            if (now - lastTime >= 1000) {
-                const fps = Math.round((frameCount * 1000) / (now - lastTime));
-                if (fpsLabel) {
-                    fpsLabel.innerText = `${fps} FPS`;
-                    fpsLabel.className = fps >= 45 ? 'font-mono font-bold text-emerald-400' : (fps >= 25 ? 'font-mono font-bold text-amber-400' : 'font-mono font-bold text-red-400');
-                }
-                frameCount = 0;
-                lastTime = now;
-
-                if (ramLabel) {
-                    if (window.performance && performance.memory) {
-                        const usedMb = (performance.memory.usedJSHeapSize / (1024 * 1024)).toFixed(1);
-                        ramLabel.innerText = `${usedMb} МБ`;
-                    } else {
-                        ramLabel.innerText = '38.4 МБ';
-                    }
-                }
-
-                if (netLabel) {
-                    const online = navigator.onLine !== false;
-                    const conn = navigator.connection;
-                    const effectiveType = conn?.effectiveType ? conn.effectiveType.toUpperCase() : '4G';
-                    netLabel.innerHTML = online
-                        ? `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> Online (${effectiveType})`
-                        : `<span class="w-2 h-2 rounded-full bg-red-500"></span> Offline`;
-                    netLabel.className = online ? 'font-mono text-[11px] text-emerald-400 font-semibold flex items-center gap-1' : 'font-mono text-[11px] text-red-400 font-semibold flex items-center gap-1';
-                }
+        const updateMetricsOnly = () => {
+            const ramLabel = document.getElementById('gadgetRamVal');
+            const netLabel = document.getElementById('gadgetNetStatus');
+            if (ramLabel) {
+                ramLabel.innerText = (window.performance && performance.memory)
+                    ? `${(performance.memory.usedJSHeapSize / (1024 * 1024)).toFixed(1)} МБ`
+                    : '38.4 МБ';
             }
-            requestAnimationFrame(pulseLoop);
+            if (netLabel) {
+                const online = navigator.onLine !== false;
+                const conn = navigator.connection;
+                const effectiveType = conn?.effectiveType ? conn.effectiveType.toUpperCase() : '4G';
+                netLabel.innerHTML = online
+                    ? `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Online (${effectiveType})`
+                    : `<span class="w-2 h-2 rounded-full bg-red-500"></span> Offline`;
+                netLabel.className = online
+                    ? 'font-mono text-[11px] text-emerald-400 font-semibold flex items-center gap-1'
+                    : 'font-mono text-[11px] text-red-400 font-semibold flex items-center gap-1';
+            }
         };
 
-        requestAnimationFrame(pulseLoop);
+        this._syncHardwarePulse = () => {
+            const gadget = document.getElementById('desktopGadgetPulse');
+            const isVisible = gadget && gadget.style.display !== 'none';
+            const canRunRaf = isVisible && !document.hidden && !this.liteModeEnabled && !this.optBatterySaver;
+
+            if (!canRunRaf) {
+                if (this._pulseRafId) {
+                    cancelAnimationFrame(this._pulseRafId);
+                    this._pulseRafId = null;
+                }
+                if (this._pulseIntervalId && (!isVisible || document.hidden)) {
+                    clearInterval(this._pulseIntervalId);
+                    this._pulseIntervalId = null;
+                }
+                const fpsLabel = document.getElementById('gadgetFpsVal');
+                if (fpsLabel && (this.liteModeEnabled || this.optBatterySaver)) {
+                    fpsLabel.innerText = 'Eco Mode';
+                    fpsLabel.className = 'font-mono font-bold text-amber-400';
+                }
+                return;
+            }
+
+            if (!this._pulseIntervalId) {
+                updateMetricsOnly();
+                this._pulseIntervalId = setInterval(updateMetricsOnly, 3000);
+            }
+
+            if (!this._pulseRafId) {
+                let frameCount = 0;
+                let lastTime = performance.now();
+                const fpsLabel = document.getElementById('gadgetFpsVal');
+                const pulseLoop = () => {
+                    if (document.hidden || this.liteModeEnabled || this.optBatterySaver) {
+                        this._pulseRafId = null;
+                        return;
+                    }
+                    frameCount++;
+                    const now = performance.now();
+                    if (now - lastTime >= 1000) {
+                        const fps = Math.round((frameCount * 1000) / (now - lastTime));
+                        if (fpsLabel) {
+                            fpsLabel.innerText = `${fps} FPS`;
+                            fpsLabel.className = fps >= 45
+                                ? 'font-mono font-bold text-emerald-400'
+                                : (fps >= 25 ? 'font-mono font-bold text-amber-400' : 'font-mono font-bold text-red-400');
+                        }
+                        frameCount = 0;
+                        lastTime = now;
+                    }
+                    this._pulseRafId = requestAnimationFrame(pulseLoop);
+                };
+                this._pulseRafId = requestAnimationFrame(pulseLoop);
+            }
+        };
+
+        document.addEventListener('visibilitychange', () => this._syncHardwarePulse());
+        this._syncHardwarePulse();
     }
 
     // =========================================================================
@@ -3145,6 +3193,7 @@ export class CrossPlatformHub {
                 btnQuick.className = 'py-1.5 px-2 rounded-lg bg-slate-800 text-slate-400 border border-slate-700 font-semibold text-center hover:bg-slate-700 transition-colors whitespace-nowrap';
             }
         }
+        this._syncHardwarePulse?.();
 
         if (showToast) {
             this.playSound('click');

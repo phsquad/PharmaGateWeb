@@ -118,10 +118,10 @@ export class EncodingGuard {
 
     static fixHomoglyphs(text) {
         if (!text) return "";
-        const words = String(text).split(' ');
-        return words.map(word => {
-            const hasCyr = /[а-яА-ЯёЁ]/.test(word);
-            if (hasCyr) {
+        const s = String(text);
+        if (!(/[a-zA-Z]/.test(s) && /[а-яА-ЯёЁ]/.test(s))) return s;
+        return s.split(' ').map(word => {
+            if (/[а-яА-ЯёЁ]/.test(word) && /[a-zA-Z]/.test(word)) {
                 return word.split('').map(ch => this.HOMOGLYPH_MAP[ch] || ch).join('');
             }
             return word;
@@ -132,18 +132,20 @@ export class EncodingGuard {
         if (!text) return "";
         let s = String(text);
 
-        // Санация типографики для DOS CP866
-        s = s.replace(/[«»“”„‟]/g, '"')
-             .replace(/[—–−‒]/g, '-')
-             .replace(/№/g, 'N')
-             .replace(/°/g, ' град.')
-             .replace(/±/g, '+/-')
-             .replace(/[µμ]/g, 'мк')
-             .replace(/[\xa0\u200b\ufeff]/g, ' ')
-             .replace(/""/g, '"');
+        if (/[«»“”„‟—–−‒№°±µμ\xa0\u200b\ufeff\x00-\x1f\x7f]|""/.test(s)) {
+            s = s.replace(/[«»“”„‟]/g, '"')
+                 .replace(/[—–−‒]/g, '-')
+                 .replace(/№/g, 'N')
+                 .replace(/°/g, ' град.')
+                 .replace(/±/g, '+/-')
+                 .replace(/[µμ]/g, 'мк')
+                 .replace(/[\xa0\u200b\ufeff]/g, ' ')
+                 .replace(/""/g, '"')
+                 .replace(/[\x00-\x1f\x7f]/g, ' ');
+        }
 
         s = this.fixHomoglyphs(s);
-        s = s.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ');
+        if (/\s{2,}/.test(s)) s = s.replace(/\s+/g, ' ');
         return s.trim();
     }
 

@@ -46,6 +46,27 @@ const CP866_SAFE_REPLACEMENTS = {
     '\ufeff': '', '°': ' град.', '±': '+/-', 'µ': 'мк', 'μ': 'мк', 'Ø': 'диам.', '×': 'x'
 };
 
+const CP866_REPLACEMENT_BYTES = new Map();
+for (const [ch, repl] of Object.entries(CP866_SAFE_REPLACEMENTS)) {
+    const arr = [];
+    for (let i = 0; i < repl.length; i++) {
+        const b = UNICODE_TO_CP866.get(repl.charCodeAt(i));
+        arr.push(b !== undefined ? b : 0x3F);
+    }
+    CP866_REPLACEMENT_BYTES.set(ch.charCodeAt(0), arr);
+}
+
+const UNICODE_TO_CP1251 = new Map();
+for (let b = 0; b < 128; b++) UNICODE_TO_CP1251.set(b, b);
+UNICODE_TO_CP1251.set(0x0401, 0xA8);
+UNICODE_TO_CP1251.set(0x0451, 0xB8);
+for (let i = 0; i < 32; i++) {
+    UNICODE_TO_CP1251.set(0x0410 + i, 0xC0 + i);
+    UNICODE_TO_CP1251.set(0x0430 + i, 0xE0 + i);
+}
+UNICODE_TO_CP1251.set(0x2116, 0xB9);
+UNICODE_TO_CP1251.set(0xA0, 0xA0);
+
 export class DBFFieldDescriptor {
     constructor(name, type = 'C', length = 10, decimal = 0, offset = 0) {
         this.name = String(name || '').trim().toUpperCase().slice(0, 10);
@@ -90,15 +111,37 @@ export class WebDBFEngine {
 
     static encodeCP866(str) {
         if (!str) return new Uint8Array(0);
-        let s = String(str);
-        for (const [badCh, repl] of Object.entries(CP866_SAFE_REPLACEMENTS)) {
-            s = s.replaceAll(badCh, repl);
+        const s = String(str);
+        let out = new Uint8Array(s.length);
+        let outIdx = 0;
+
+        for (let i = 0; i < s.length; i++) {
+            const code = s.charCodeAt(i);
+            const repl = CP866_REPLACEMENT_BYTES.get(code);
+            if (repl !== undefined) {
+                if (repl.length > 0) {
+                    if (outIdx + repl.length > out.length) {
+                        const grown = new Uint8Array(outIdx + repl.length + 16);
+                        grown.set(out.subarray(0, outIdx));
+                        out = grown;
+                    }
+                    for (let j = 0; j < repl.length; j++) out[outIdx++] = repl[j];
+                }
+            } else {
+                const cpByte = UNICODE_TO_CP866.get(code);
+                out[outIdx++] = cpByte !== undefined ? cpByte : 0x3F;
+            }
         }
+        return outIdx === out.length ? out : out.subarray(0, outIdx);
+    }
+
+    static encodeCP1251(str) {
+        if (!str) return new Uint8Array(0);
+        const s = String(str);
         const out = new Uint8Array(s.length);
         for (let i = 0; i < s.length; i++) {
             const code = s.charCodeAt(i);
-            const cpByte = UNICODE_TO_CP866.get(code);
-            out[i] = (cpByte !== undefined) ? cpByte : 0x3F;
+            out[i] = UNICODE_TO_CP1251.get(code) ?? 0x3F;
         }
         return out;
     }
@@ -250,7 +293,7 @@ export class WebDBFEngine {
 
                 if (f.type === 'C') {
                     const strVal = String(val !== null && val !== undefined ? val : '').trim();
-                    const encoded = is866 ? this.encodeCP866(strVal) : asciiEncoder.encode(strVal);
+                    const encoded = is866 ? this.encodeCP866(strVal) : this.encodeCP1251(strVal);
                     fieldSlice.set(encoded.subarray(0, Math.min(encoded.length, f.length)));
                 } else if (f.type === 'N' || f.type === 'F') {
                     if (val !== null && val !== undefined && String(val).trim() !== '') {

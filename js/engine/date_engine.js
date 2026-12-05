@@ -13,6 +13,8 @@
 
 export class DateEngine {
     static EXCEL_BASE_EPOCH = new Date(1899, 11, 30); // 1899-12-30
+    static _cachedMidnightMs = 0;
+    static _cachedMidnightCheckedAt = 0;
 
     static DUMMY_DATE_STRINGS = new Set([
         '1990-01-01', '19900101', '01.01.1990', '01/01/1990',
@@ -119,8 +121,18 @@ export class DateEngine {
     static getDaysLeft(expiryDate) {
         const iso = this.parseAnyDate(expiryDate);
         if (!iso) return 0;
-        const exp = new Date(iso).getTime();
-        const now = new Date().setHours(0, 0, 0, 0);
-        return Math.floor((exp - now) / 86400000);
+
+        const y = parseInt(iso.slice(0, 4), 10);
+        const m = parseInt(iso.slice(5, 7), 10);
+        const d = parseInt(iso.slice(8, 10), 10);
+        const exp = Date.UTC(y, m - 1, d);
+
+        const ts = Date.now();
+        if (ts - this._cachedMidnightCheckedAt > 10000) {
+            const now = new Date(ts);
+            this._cachedMidnightMs = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+            this._cachedMidnightCheckedAt = ts;
+        }
+        return Math.floor((exp - this._cachedMidnightMs) / 86400000);
     }
 }
