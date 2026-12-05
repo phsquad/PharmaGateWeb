@@ -1,16 +1,27 @@
 /**
- * js/ui/grid_controller.js - Виртуальный табличный контроллер Tabulator.js со стилизацией ФЛК.
+ * js/ui/grid_controller.js - Универсальный виртуальный табличный контроллер Tabulator.js.
+ * 
+ * Архитектура: Strategy / Plugin Host.
+ * Контроллер полностью независим от конкретных форматов DBF (накладные, прайсы, отказы).
+ * Вся специфичная логика колонок, редакторов, подсветки ФЛК и обработки ячеек
+ * делегируется активному драйверу формата (FormatDriver).
  * 
  * Developed by Alexander Talents Agency
  * Support: phsquad@internet.ru
  * © 2026 Alexander Talents Agency. All Rights Reserved.
  */
 
+import { FormatRegistry } from '../domain/formats/format_registry.js';
 import { PharmaMath } from '../engine/pharma_math.js';
-import { DateEngine } from '../engine/date_engine.js';
-import { EncodingGuard } from '../engine/text_engine.js';
 
 export class GridController {
+    /**
+     * @param {HTMLElement|string} container - Контейнер DOM для таблицы Tabulator
+     * @param {Object} options
+     * @param {Function} [options.onDataChanged] - Колбэк при изменении массива записей и патче истории
+     * @param {Function} [options.onSelectionChanged] - Колбэк при смене выделения строк
+     * @param {Object} [options.driver] - Начальный драйвер формата (по умолчанию NaklFormatDriver)
+     */
     constructor(container, options = {}) {
         this.container = typeof container === 'string' ? document.querySelector(container) : container;
         this.tabulator = null;
@@ -19,103 +30,74 @@ export class GridController {
         this.issuesMap = new Map();
         this.isBuilt = false;
         this.pendingData = null;
-        
+
         this.onDataChanged = options.onDataChanged || (() => {});
         this.onSelectionChanged = options.onSelectionChanged || (() => {});
-        this.mode = "nakl"; // 'nakl' | 'price'
+        
+        // Установка активного драйвера формата (Strategy Pattern)
+        this.driver = options.driver || FormatRegistry.getById('nakl');
     }
 
     /**
-     * Режим «Прайс-лист»: те же данные, но без ФЛК-подсветки и без автопересчёта
-     * сумм/НДС. Числовые по смыслу поля прайса (QNT/PRICE/RATEPACK) в PRICE.DBF
-     * хранятся как текст C(254), поэтому редактор для них — числовой, но значение
-     * остаётся строкой и пишется обратно в DBF как текст.
+     * Смена активного драйвера формата
+     * @param {Object|string} driverOrId - Экземпляр драйвера или его строковый ID ('nakl', 'price' и др.)
+     */
+    setDriver(driverOrId) {
+        this.driver = typeof driverOrId === 'string' 
+            ? FormatRegistry.getById(driverOrId) 
+            : (driverOrId || FormatRegistry.getById('nakl'));
+    }
+
+    /**
+     * Обратная совместимость для старого кода
+     * @deprecated Используйте setDriver(driverOrId)
+     */
+    setMode(mode) {
+        this.setDriver(mode);
+    }
+
+    /**
+     * Обратная совместимость для вызова инициализации прайса
+     * @deprecated Используйте initGrid(schema, records, issues, driver)
      */
     initPriceGrid(schema, records = [], issues = []) {
-        this.mode = "price";
+        this.setDriver(FormatRegistry.getById('price'));
         this.initGrid(schema, records, issues || []);
     }
 
-    setMode(mode) {
-        this.mode = mode === "price" ? "price" : "nakl";
-    }
+    /**
+     * Главная точка сборки и инициализации виртуальной таблицы Tabulator
+     * @param {Object} schema - Схема документа (DocumentSchema)
+     * @param {Array<Object>} [records=[]] - Массив записей документа
+     * @param {Array<Object>} [issues=[]] - Список замечаний ФЛК
+     * @param {Object|string} [driver=null] - Драйвер формата (опционально)
+     */
+    initGrid(schema, records = [], issues = [], driver = null) {
+        if (driver) {
+            this.setDriver(driver);
+        }
 
-    /** Единственный редактор даты: нативный <input type="date"> (YYYY-MM-DD). */
-    _priceDateEditor(cell, onRendered, success, cancel) {
-        const input = document.createElement("input");
-        input.type = "date";
-        input.value = DateEngine.parseAnyDate(cell.getValue()) || "";
-        input.className = "w-full bg-[#030712] text-white text-xs px-1 py-0.5 outline-none";
-        onRendered(() => input.focus());
-        const commit = () => success(DateEngine.parseAnyDate(input.value) || "");
-        input.addEventListener("change", commit);
-        input.addEventListener("blur", commit);
-        input.addEventListener("keydown", (e) => {
-            if (e.key === "Enter") { e.preventDefault(); commit(); }
-            if (e.key === "Escape") cancel();
-        });
-        return input;
-    }
+        this.schema = schema || this.driver.getSchema();
+        this.records = records || [];
+        this._buildIssuesMap(issues);
 
-    _createPriceColumnDefinitions(schema) {
-        const columns = [
-            {
-                title: "#",
-                formatter: "rownum",
-                hozAlign: "center",
-                width: 45,
-                headerSort: false,
-                frozen: true,
-                resizable: false
-            }
-        ];
-
-        const WIDE_TEXT = new Set(["NAME", "FIRM", "CNTR"]);
-        const NUM_TEXT = new Set(["QNT", "PRICE", "RATEPACK", "QNTPACK"]);
-
-        schema.fields.forEach(f => {
-            const key = f.name.toUpperCase();
-            const isDate = f.type === "D";
-
-            let width = 130;
-            if (WIDE_TEXT.has(key)) width = 260;
-            else if (["CODEPST", "EAN13", "GTIN"].includes(key)) width = 150;
-            else if (NUM_TEXT.has(key)) width = 110;
-
-            columns.push({
-                title: f.userName || f.name,
-                field: key,
-                width,
-                minWidth: 70,
-                hozAlign: (NUM_TEXT.has(key) || ["N", "F"].includes(f.type)) ? "right" : (isDate ? "center" : "left"),
-                headerSort: true,
-                editor: isDate ? (cell, onRendered, success, cancel) => this._priceDateEditor(cell, onRendered, success, cancel)
-                    : (NUM_TEXT.has(key) ? "number" : "input"),
-                editorParams: NUM_TEXT.has(key) ? { min: 0, step: "any" } : undefined,
-                formatter: (cell) => {
-                    const val = cell.getValue();
-                    let el = null;
-                    try { el = cell.getElement(); } catch (e) {}
-                    if (el) el.title = val !== null && val !== undefined ? String(val) : "";
-                    if (isDate) return DateEngine.formatForUI(val, "");
-                    return val !== null && val !== undefined ? String(val) : "";
-                }
-            });
-        });
-
-        return columns;
-    }
-
-    _initPriceTabulator(schema, records) {
         if (!this.container) return;
 
+        // Корректное уничтожение предыдущего экземпляра таблицы перед пересборкой
         if (this.tabulator) {
-            try { this.tabulator.destroy(); } catch (err) {}
+            try {
+                this.tabulator.destroy();
+            } catch (err) {
+                console.warn('[GridController] Ошибка при сбросе Tabulator:', err);
+            }
             this.tabulator = null;
         }
+
         this.isBuilt = false;
-        this.schema = schema;
-        this.records = records;
+
+        // Генерация колонок делегируется активному драйверу
+        const columns = this.driver.getColumnDefinitions(this.schema, this.issuesMap);
+        const placeholderText = `<div class='text-slate-400 py-12 text-center text-sm font-semibold'>${this.driver.title || 'Документ'} пуст. Загрузите или создайте документ.</div>`;
 
         this.tabulator = new window.Tabulator(this.container, {
             data: this.records,
@@ -124,99 +106,8 @@ export class GridController {
             virtualDomBuffer: 300,
             height: "100%",
             selectableRows: true,
-            columns: this._createPriceColumnDefinitions(schema),
-            placeholder: "<div class='text-slate-400 py-12 text-center text-sm font-semibold'>Прайс-лист пуст. Нажмите «Создать PRICE.DBF» или откройте файл прайса.</div>",
-            cellEdited: (cell) => this._handlePriceCellEdit(cell),
-            rowSelectionChanged: () => {
-                const selectedRows = this.tabulator ? this.tabulator.getSelectedData() : [];
-                this.onSelectionChanged(selectedRows);
-            }
-        });
-
-        this.tabulator.on("tableBuilt", () => { this.isBuilt = true; });
-    }
-
-    _handlePriceCellEdit(cell) {
-        const fieldName = cell.getField().toUpperCase();
-        const row = cell.getRow();
-        const rowData = row.getData();
-        const field = this.schema ? this.schema.fields.find(f => f.name.toUpperCase() === fieldName) : null;
-        let rawVal = cell.getValue();
-
-        if (field && field.type === "D") {
-            rowData[fieldName] = DateEngine.parseAnyDate(rawVal) || "";
-            row.update(rowData);
-        } else {
-            // В PRICE.DBF все текстовые поля C(254): храним строкой, без ФЛК-санации.
-            rowData[fieldName] = rawVal === null || rawVal === undefined ? "" : String(rawVal).trim();
-            row.update(rowData);
-        }
-
-        this.records = this.tabulator.getData();
-        this.onDataChanged(this.records);
-    }
-
-    /** Добавляет пустую строку прайса и возвращает её данные. */
-    addRow(seed = {}) {
-        if (!this.tabulator || !this.schema) return null;
-        const rowData = {};
-        this.schema.fields.forEach(f => {
-            rowData[f.name.toUpperCase()] = seed[f.name.toUpperCase()] !== undefined
-                ? seed[f.name.toUpperCase()]
-                : (f.type === "D" ? "" : "");
-        });
-
-        const added = this.tabulator.addRow(rowData, false);
-        try { this.tabulator.scrollToRow(added, "bottom", true); } catch (e) {}
-        this.records = this.tabulator.getData();
-        this.onDataChanged(this.records);
-        return added ? added.getData() : null;
-    }
-
-    /** Удаляет выделенные строки. Возвращает количество удалённых. */
-    deleteSelectedRows() {
-        if (!this.tabulator) return 0;
-        const selected = this.tabulator.getSelectedRows();
-        if (selected.length === 0) return 0;
-        this.tabulator.deleteRow(selected);
-        this.records = this.tabulator.getData();
-        this.onDataChanged(this.records);
-        return selected.length;
-    }
-
-    getRecords() {
-        if (this.tabulator) this.records = this.tabulator.getData();
-        return this.records;
-    }
-
-    initGrid(schema, records = [], issues = []) {
-        if (this.mode === "price") {
-            this._initPriceTabulator(schema, records);
-            return;
-        }
-        this.schema = schema;
-        this.records = records;
-        this._buildIssuesMap(issues);
-
-        if (!this.container) return;
-
-        if (this.tabulator) {
-            try { this.tabulator.destroy(); } catch (err) {}
-            this.tabulator = null;
-        }
-
-        this.isBuilt = false;
-        const columns = this._createColumnDefinitions(schema);
-
-        this.tabulator = new window.Tabulator(this.container, {
-            data: this.records,
-            layout: "fitDataFill",
-            virtualDom: true,
-            virtualDomBuffer: 300,
-            height: "100%",
-            selectable: true,
             columns: columns,
-            placeholder: "<div class='text-slate-400 py-12 text-center text-sm font-semibold'>Накладная пуста. Откройте файл (Ctrl+O) или создайте документ (Ctrl+N).</div>",
+            placeholder: placeholderText,
             cellEdited: (cell) => this._handleCellEdit(cell),
             rowSelectionChanged: () => {
                 const selectedRows = this.tabulator ? this.tabulator.getSelectedData() : [];
@@ -236,8 +127,14 @@ export class GridController {
         });
     }
 
+    /**
+     * Построение O(1) хэш-карты критичности ошибок ФЛК
+     * @private
+     */
     _buildIssuesMap(issues = []) {
         this.issuesMap.clear();
+        if (!this.driver?.enableFlk || !Array.isArray(issues)) return;
+
         const severityWeights = { 'CRITICAL': 3, 'WARNING': 2, 'INFO': 1 };
 
         issues.forEach(issue => {
@@ -257,148 +154,101 @@ export class GridController {
         });
     }
 
-    _createColumnDefinitions(schema) {
-        const columns = [
-            {
-                title: "#",
-                formatter: "rownum",
-                hozAlign: "center",
-                width: 45,
-                headerSort: false,
-                frozen: true,
-                resizable: false
+    /**
+     * Обработка редактирования ячейки — полностью делегируется активному драйверу
+     * @private
+     */
+    _handleCellEdit(cell) {
+        const row = cell.getRow();
+        const currentRef = row.getData();
+        const rowIndex = this.records.indexOf(currentRef);
+        const fieldName = cell.getField();
+        const beforeData = { ...currentRef, [fieldName]: cell.getOldValue() };
+
+        const updatedRowData = this.driver.onCellEdit(cell, { ...currentRef }, this.schema);
+        row.update(updatedRowData);
+
+        this.records = this.tabulator.getData();
+        const patch = rowIndex !== -1
+            ? { type: 'ROW_PATCH', index: rowIndex, before: beforeData, after: { ...updatedRowData } }
+            : null;
+        this.onDataChanged(this.records, patch);
+    }
+
+    /**
+     * Добавление новой строки в таблицу в соответствии со схемой драйвера
+     * @param {Object} [seed={}] - Начальные данные
+     * @returns {Object|null} Данные созданной строки
+     */
+    addRow(seed = {}) {
+        if (!this.tabulator || !this.schema) return null;
+
+        const rowData = {};
+        this.schema.fields.forEach(f => {
+            const key = f.name.toUpperCase();
+            if (seed[key] !== undefined) {
+                rowData[key] = seed[key];
+            } else if (seed[f.name] !== undefined) {
+                rowData[key] = seed[f.name];
+            } else {
+                rowData[key] = f.defaultValue !== null && f.defaultValue !== undefined 
+                    ? f.defaultValue 
+                    : (f.type === 'D' ? '' : '');
             }
-        ];
-
-        schema.fields.forEach(f => {
-            const fieldKey = f.name.toUpperCase();
-            const isNumeric = ['N', 'F'].includes(f.type);
-            const isDate = f.type === 'D';
-            const isLogical = f.type === 'L';
-
-            let colWidth = 120;
-            if (['NAME', 'FIRM', 'SERTIF'].includes(fieldKey)) colWidth = 240;
-            else if (['CODEPST', 'EAN13', 'GTIN', 'SER', 'SUBJID'].includes(fieldKey)) colWidth = 140;
-            else if (['QNT', 'PRICE1', 'PRICE2', 'PRICE2N', 'SUMSTR', 'SUMSNDS', 'REGPRC', 'NDS'].includes(fieldKey)) colWidth = 110;
-            else if (['DATEDOC', 'GDATE', 'DATEMADE', 'BILLDT', 'DATEZ', 'SERTDATE', 'PAYDATE'].includes(fieldKey)) colWidth = 105;
-
-            let align = "left";
-            if (isNumeric) align = "right";
-            else if (isDate || isLogical || ['CODEPST', 'EAN13', 'GTIN', 'SER', 'NDOC', 'BILLNUM', 'NUMZ', 'PODRCD', 'NUMGTD'].includes(fieldKey)) align = "center";
-
-            columns.push({
-                title: f.userName || f.name,
-                field: fieldKey,
-                editor: "input",
-                width: colWidth,
-                hozAlign: align,
-                headerSort: true,
-                formatter: (cell) => {
-                    let rowIdx = null;
-                    try {
-                        const row = cell.getRow();
-                        rowIdx = (row && typeof row.getPosition === 'function') ? row.getPosition() : null;
-                    } catch (e) {}
-                    const val = cell.getValue();
-                    let el = null;
-                    try { el = cell.getElement(); } catch (e) {}
-                    const issueKey = rowIdx !== null ? `${rowIdx}_${fieldKey}` : null;
-                    const issue = issueKey ? this.issuesMap.get(issueKey) : null;
-
-                    if (el) {
-                        el.classList.remove('flk-critical', 'flk-warning', 'flk-info');
-
-                        if (issue) {
-                            if (issue.severity === 'CRITICAL') el.classList.add('flk-critical');
-                            else if (issue.severity === 'WARNING') el.classList.add('flk-warning');
-                            else el.classList.add('flk-info');
-                            el.title = `[${issue.severity}] ${issue.userText}`;
-                        } else {
-                            el.title = `${f.userName || f.name} (${fieldKey})`;
-                        }
-                    }
-
-                    if (isDate) {
-                        return DateEngine.formatForUI(val);
-                    }
-
-                    if (isNumeric) {
-                        if (val !== null && val !== undefined && String(val).trim() !== '') {
-                            const num = parseFloat(val);
-                            if (isNaN(num)) return '';
-                            return f.decimal > 0 ? num.toFixed(f.decimal) : String(Math.round(num));
-                        }
-                        return '';
-                    }
-
-                    if (isLogical) {
-                        return val ? 'Да' : 'Нет';
-                    }
-
-                    return val !== null && val !== undefined ? String(val) : '';
-                }
-            });
         });
 
-        return columns;
-    }
+        const insertIndex = this.records.length;
+        const addedRow = this.tabulator.addRow(rowData, false);
+        try {
+            this.tabulator.scrollToRow(addedRow, "bottom", true);
+        } catch (e) {}
 
-    _handleCellEdit(cell) {
-        const fieldName = cell.getField().toUpperCase();
-        const row = cell.getRow();
-        const rowData = row.getData();
-        let rawVal = cell.getValue();
-
-        const fieldRule = this.schema ? this.schema.fields.find(f => f.name.toUpperCase() === fieldName) : null;
-
-        if (fieldRule) {
-            if (['N', 'F'].includes(fieldRule.type)) {
-                rowData[fieldName] = PharmaMath.cleanDecimal(rawVal, 0.0);
-            } else if (fieldRule.type === 'D') {
-                rowData[fieldName] = DateEngine.parseAnyDate(rawVal);
-            } else if (fieldRule.type === 'C') {
-                if (['CODEPST', 'EAN13', 'GTIN', 'SER', 'NDOC', 'PODRCD'].includes(fieldName)) {
-                    rowData[fieldName] = EncodingGuard.sanitizeCodepstProtek(String(rawVal || ''));
-                } else {
-                    rowData[fieldName] = EncodingGuard.sanitizeText366(String(rawVal || ''));
-                }
-            }
-        }
-
-        // Реактивный перерасчет сумм
-        if (['QNT', 'PRICE2', 'PRICE2N', 'NDS'].includes(fieldName)) {
-            const qnt = PharmaMath.cleanDecimal(rowData.QNT, 1.0);
-            let p2 = PharmaMath.cleanDecimal(rowData.PRICE2, 0.0);
-            let p2n = PharmaMath.cleanDecimal(rowData.PRICE2N, 0.0);
-            const ndsRaw = rowData.NDS;
-
-            let nds = 10;
-            if ((p2 > 0 && Math.abs(p2 - p2n) < 0.01) || String(ndsRaw) === '0') {
-                nds = 0;
-            } else if (ndsRaw !== undefined && ndsRaw !== null && String(ndsRaw).trim() !== '') {
-                nds = parseInt(ndsRaw, 10) || 10;
-            }
-
-            if (fieldName === 'PRICE2N' && p2n > 0) {
-                const ndsRate = 1.0 + (nds / 100.0);
-                p2 = PharmaMath.roundMoney(p2n * ndsRate);
-                rowData.PRICE2 = p2;
-            }
-
-            if (p2 > 0) {
-                const fin = PharmaMath.calculateLine(qnt, p2, nds);
-                rowData.PRICE2N = fin.price2n;
-                rowData.SUMSTR = fin.sumstr;
-                rowData.SUMSNDS = fin.sumsnds;
-                rowData.NDS = nds;
-            }
-        }
-
-        row.update(rowData);
         this.records = this.tabulator.getData();
-        this.onDataChanged(this.records);
+        const created = addedRow ? { ...addedRow.getData() } : { ...rowData };
+        this.onDataChanged(this.records, { type: 'ROWS_ADD', index: insertIndex, rows: [created] });
+        return created;
     }
 
+    /**
+     * Удаление выделенных строк
+     * @returns {number} Количество удаленных строк
+     */
+    deleteSelectedRows() {
+        if (!this.tabulator) return 0;
+        const selected = this.tabulator.getSelectedRows();
+        if (selected.length === 0) return 0;
+
+        const deletedItems = selected.map(row => {
+            const data = row.getData();
+            return { index: this.records.indexOf(data), row: { ...data } };
+        }).filter(item => item.index !== -1);
+
+        this.tabulator.deleteRow(selected);
+        this.records = this.tabulator.getData();
+        const patch = deletedItems.length > 0
+            ? { type: 'ROWS_DELETE', items: deletedItems }
+            : null;
+        this.onDataChanged(this.records, patch);
+        return selected.length;
+    }
+
+    /**
+     * Получение актуального массива записей из таблицы
+     * @returns {Array<Object>}
+     */
+    getRecords() {
+        if (this.tabulator && this.isBuilt) {
+            this.records = this.tabulator.getData();
+        }
+        return this.records;
+    }
+
+    /**
+     * Обновление данных таблицы без полной пересборки Tabulator
+     * @param {Array<Object>} records 
+     * @param {Object} [schema=null] 
+     * @param {Array<Object>} [issues=null] 
+     */
     updateData(records, schema = null, issues = null) {
         if (schema) this.schema = schema;
         this.records = records || [];
@@ -409,16 +259,40 @@ export class GridController {
                 this.tabulator.setData(this.records).then(() => {
                     try { this.tabulator.redraw(true); } catch (e) {}
                 }).catch(err => {
-                    console.warn("[Tabulator] setData deferred:", err);
+                    console.warn('[Tabulator] Ошибка отложенного обновления setData:', err);
                 });
             } else {
                 this.pendingData = this.records;
             }
         } else if (this.schema) {
-            this.initGrid(this.schema, this.records, issues || []);
+            this.initGrid(this.schema, this.records, issues || [], this.driver);
         }
     }
 
+    /**
+     * Быстрое применение патча истории без полного сброса таблицы.
+     */
+    applyHistoryPatchToView(patch, updatedRecords) {
+        this.records = updatedRecords;
+        if (!this.tabulator || !this.isBuilt) return;
+
+        if (patch?.type === 'ROW_PATCH') {
+            const row = this.tabulator.getRows(false)[patch.index];
+            if (row && this.records[patch.index]) {
+                row.update(this.records[patch.index]);
+                this.records[patch.index] = row.getData();
+                try { this.tabulator.redraw(); } catch (e) {}
+                return;
+            }
+        }
+
+        this.updateData(this.records, this.schema, []);
+    }
+
+    /**
+     * Обновление карты ошибок ФЛК и быстрая перерисовка подсветки
+     * @param {Array<Object>} issues 
+     */
     updateIssues(issues = []) {
         this._buildIssuesMap(issues);
         if (this.tabulator && this.isBuilt) {
@@ -428,32 +302,66 @@ export class GridController {
         }
     }
 
+    /**
+     * Пакетное применение ставки НДС к выделенным строкам
+     * @param {number} vatPercent - 0, 10 или 20
+     */
     applyVatToSelection(vatPercent) {
         if (!this.tabulator) return;
         const selectedRows = this.tabulator.getSelectedRows();
         if (selectedRows.length === 0) return;
 
+        const diffs = [];
         selectedRows.forEach(row => {
-            const d = { ...row.getData() };
-            d.NDS = vatPercent;
+            const ref = row.getData();
+            const index = this.records.indexOf(ref);
+            const before = { ...ref };
+            const d = { ...ref, NDS: vatPercent };
 
-            const qnt = PharmaMath.cleanDecimal(d.QNT, 1.0);
-            const p2 = PharmaMath.cleanDecimal(d.PRICE2, 0.0);
+            // Если драйвер поддерживает расчет сумм накладной — балансируем финансовые итоги
+            if (this.driver?.enableTotals) {
+                const qnt = PharmaMath.cleanDecimal(d.QNT, 1.0);
+                const p2 = PharmaMath.cleanDecimal(d.PRICE2, 0.0);
 
-            if (p2 > 0) {
-                const fin = PharmaMath.calculateLine(qnt, p2, vatPercent);
-                d.PRICE2N = fin.price2n;
-                d.SUMSTR = fin.sumstr;
-                d.SUMSNDS = fin.sumsnds;
+                if (p2 > 0) {
+                    const fin = PharmaMath.calculateLine(qnt, p2, vatPercent);
+                    d.PRICE2N = fin.price2n;
+                    d.SUMSTR = fin.sumstr;
+                    d.SUMSNDS = fin.sumsnds;
+                }
             }
 
             row.update(d);
+            if (index !== -1) {
+                diffs.push({
+                    index,
+                    oldFields: {
+                        NDS: before.NDS,
+                        PRICE2N: before.PRICE2N,
+                        SUMSTR: before.SUMSTR,
+                        SUMSNDS: before.SUMSNDS
+                    },
+                    newFields: {
+                        NDS: d.NDS,
+                        PRICE2N: d.PRICE2N,
+                        SUMSTR: d.SUMSTR,
+                        SUMSNDS: d.SUMSNDS
+                    }
+                });
+            }
         });
 
         this.records = this.tabulator.getData();
-        this.onDataChanged(this.records);
+        const patch = diffs.length > 0
+            ? { type: 'BATCH_DIFF', label: `НДС ${vatPercent}%`, diffs }
+            : null;
+        this.onDataChanged(this.records, patch);
     }
 
+    /**
+     * Копирование выделенных (или всех) строк в буфер обмена в формате TSV (для Excel / Calc)
+     * @returns {Promise<boolean>}
+     */
     async copySelectionToClipboard() {
         if (!this.tabulator || !this.schema) return false;
 
@@ -483,9 +391,10 @@ export class GridController {
                 return true;
             }
         } catch (e) {
-            console.warn(e);
+            console.warn('[GridController] Ошибка доступа к Clipboard API:', e);
         }
 
+        // Fallback: копирование через временный textarea
         const textArea = document.createElement("textarea");
         textArea.value = tsvText;
         document.body.appendChild(textArea);
@@ -495,6 +404,18 @@ export class GridController {
         return true;
     }
 
+    /**
+     * Алиас для удобного вызова из горячих клавиш и командной палитры
+     */
+    async exportToClipboardTSV() {
+        return this.copySelectionToClipboard();
+    }
+
+    /**
+     * Быстрый поиск по ключевым полям и фокусировка на строке
+     * @param {string} query 
+     * @returns {boolean} Найдена ли строка
+     */
     searchAndSelect(query) {
         if (!this.tabulator || !query) return false;
         const cleanQuery = String(query).trim().toLowerCase();

@@ -10,6 +10,7 @@ import { PharmaMath } from '../engine/pharma_math.js';
 import { DateEngine } from '../engine/date_engine.js';
 import { EncodingGuard } from '../engine/text_engine.js';
 import { WebDBFEngine, DBFFieldDescriptor } from '../engine/dbf_engine.js';
+import { OtkazFormatDriver } from '../domain/formats/otkaz_format.js';
 
 export class ReconcilerService {
     static reconcile(orderRecords, naklRecords, priceTolerance = 0.01) {
@@ -163,16 +164,9 @@ export class ReconcilerService {
     }
 
     static saveOtkazDBF(otkazRecords) {
-        const fields = [
-            new DBFFieldDescriptor("NUMZ", "N", 15, 0),
-            new DBFFieldDescriptor("DATEZ", "D", 8, 0),
-            new DBFFieldDescriptor("CODEPST", "C", 36, 0),
-            new DBFFieldDescriptor("DATEEXP", "D", 8, 0),
-            new DBFFieldDescriptor("PODR", "C", 50, 0),
-            new DBFFieldDescriptor("QNT", "N", 10, 2),
-            new DBFFieldDescriptor("PRICE", "N", 10, 2),
-            new DBFFieldDescriptor("PODRCD", "C", 25, 0)
-        ];
-        return WebDBFEngine.writeDBF(fields, otkazRecords, 'cp866');
+        const schema = OtkazFormatDriver.getSchema();
+        const normalized = OtkazFormatDriver.serializeForDbf(otkazRecords, schema);
+        const fields = schema.fields.map(f => new DBFFieldDescriptor(f.name, f.type, f.length, f.decimal));
+        return WebDBFEngine.writeDBF(fields, normalized, OtkazFormatDriver.defaultEncoding);
     }
 }

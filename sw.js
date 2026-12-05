@@ -13,6 +13,7 @@ const ASSETS_TO_CACHE = [
     './css/tabulator_custom.css',
     './js/app.js',
     './js/engine/app_config.js',
+    './js/engine/history_manager.js',
     './js/engine/dbf_engine.js',
     './js/engine/date_engine.js',
     './js/engine/pharma_math.js',
@@ -20,13 +21,21 @@ const ASSETS_TO_CACHE = [
     './js/engine/pipeline_sanitizers.js',
     './js/domain/models.js',
     './js/domain/network_profiles.js',
+    './js/domain/formats/format_registry.js',
+    './js/domain/formats/nakl_format.js',
+    './js/domain/formats/price_format.js',
     './js/domain/flk_engine.js',
     './js/domain/commercial_guard.js',
     './js/domain/pharma_vocab.js',
     './js/services/universal_importer.js',
+    './js/workers/import_worker.js',
     './js/services/reconciler_service.js',
     './js/services/export_service.js',
-    './js/ui/grid_controller.js'
+    './js/ui/grid_controller.js',
+    './js/domain/formats/format_registry.js',
+    './js/domain/formats/nakl_format.js',
+    './js/domain/formats/price_format.js',
+    './js/domain/formats/otkaz_format.js',
 ];
 
 self.addEventListener('install', event => {

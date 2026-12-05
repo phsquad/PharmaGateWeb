@@ -1,0 +1,257 @@
+/**
+ * js/workers/import_worker.js - Web Worker для неблокирующего парсинга тяжелых файлов.
+ * 
+ * Поддерживает: DBF (накладные, прайсы, отказы), Excel (.xlsx/.xls), 1C JSON, CSV/TSV.
+ * Работает в изолированном потоке без заморозки UI, часов и анимаций.
+ * 
+ * Developed by Alexander Talents Agency
+ */
+
+// Полифилл window -> self для совместимости UMD-библиотек (SheetJS)
+if (typeof self !== 'undefined' && typeof self.window === 'undefined') {
+    self.window = self;
+}
+
+import { WebDBFEngine } from '../engine/dbf_engine.js';
+import { DateEngine } from '../engine/date_engine.js';
+import { PharmaMath } from '../engine/pharma_math.js';
+import { EncodingGuard } from '../engine/text_engine.js';
+import { PipelineSanitizers } from '../engine/pipeline_sanitizers.js';
+import { FormatRegistry } from '../domain/formats/format_registry.js';
+import { MAPPING_1C_TO_SENTINEL } from '../services/universal_importer.js';
+
+const XLSX_CDN_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+
+async function ensureXlsxInWorker() {
+    if (self.XLSX) return self.XLSX;
+    try {
+        const resp = await fetch(XLSX_CDN_URL);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const code = await resp.text();
+        (0, eval)(code); // Исполняем UMD в глобальной области воркера (self.XLSX)
+        return self.XLSX || null;
+    } catch (err) {
+        return null;
+    }
+}
+
+function reportProgress(taskId, percent, stage) {
+    self.postMessage({ type: 'progress', taskId, percent, stage });
+}
+
+function mapNaklRecords(cleanedRecords, metaHeader, schema) {
+    const defaultDocDate = metaHeader.DATEDOC ? DateEngine.parseAnyDate(metaHeader.DATEDOC) : new Date().toISOString().split('T')[0];
+    const defaultNdoc = String(metaHeader.NDOC || '1').trim();
+    const defaultPodrcd = String(metaHeader.PODRCD || '001').trim();
+
+    // Индексируем поля схемы для O(1) поиска вместо .find() на каждой ячейке 50k строк
+    const fieldMap = new Map();
+    if (schema?.fields) {
+        for (const f of schema.fields) {
+            fieldMap.set(f.name.toUpperCase(), f);
+        }
+    }
+
+    const total = cleanedRecords.length;
+    const mapped = new Array(total);
+
+    for (let i = 0; i < total; i++) {
+        const r = cleanedRecords[i];
+        const rowDict = {};
+
+        for (const [k, v] of Object.entries(r)) {
+            const kClean = String(k).trim().toUpperCase().replace(/[\s.-]/g, '_');
+            const targetKey = MAPPING_1C_TO_SENTINEL[kClean] || kClean;
+            const fieldRule = fieldMap.get(targetKey);
+
+            if (!fieldRule) {
+                rowDict[targetKey] = v;
+                continue;
+            }
+
+            if (fieldRule.type === 'N' || fieldRule.type === 'F') {
+                rowDict[targetKey] = PharmaMath.cleanDecimal(v);
+            } else if (fieldRule.type === 'D') {
+                rowDict[targetKey] = DateEngine.parseAnyDate(v);
+            } else if (fieldRule.type === 'C') {
+                if (['CODEPST', 'EAN13', 'GTIN', 'SER'].includes(targetKey)) {
+                    rowDict[targetKey] = EncodingGuard.sanitizeCodepstProtek(String(v || ''));
+                } else {
+                    rowDict[targetKey] = EncodingGuard.sanitizeText366(String(v || ''));
+                }
+            } else {
+                rowDict[targetKey] = v;
+            }
+        }
+
+        if (!rowDict.NDOC) rowDict.NDOC = defaultNdoc;
+        if (!rowDict.DATEDOC) rowDict.DATEDOC = defaultDocDate;
+        if (!rowDict.PODRCD) rowDict.PODRCD = defaultPodrcd;
+        if (!rowDict.BILLNUM) rowDict.BILLNUM = rowDict.NDOC;
+        if (!rowDict.BILLDT) rowDict.BILLDT = rowDict.DATEDOC;
+        if (!rowDict.NUMZ) rowDict.NUMZ = parseInt(rowDict.NDOC, 10) || 1;
+        if (!rowDict.DATEZ) rowDict.DATEZ = rowDict.DATEDOC;
+
+        mapped[i] = rowDict;
+    }
+
+    return mapped;
+}
+
+self.onmessage = async (event) => {
+    const { taskId, action, payload } = event.data || {};
+    if (action !== 'IMPORT_FILE') return;
+
+    const { buffer, fileName, defaultNaklSchema } = payload;
+    const ext = (fileName || '').split('.').pop().toLowerCase();
+
+    try {
+        reportProgress(taskId, 15, `Чтение бинарного потока (${ext.toUpperCase()})...`);
+
+        // 1. Ветка DBF: авто-детекция формата (Накладная / Прайс / Отказ) прямо в воркере
+        if (ext === 'dbf') {
+            let parsed = WebDBFEngine.readDBF(buffer);
+            reportProgress(taskId, 55, 'Определение формата DBF...');
+
+            const detectedDriver = FormatRegistry.detectByFields(parsed.fields);
+
+            if (detectedDriver.id === 'price' || detectedDriver.id === 'otkaz') {
+                const forcedEncoding = (parsed.languageByte === 0x00 || parsed.languageByte === undefined)
+                    ? detectedDriver.defaultEncoding
+                    : parsed.activeEncoding;
+
+                if (forcedEncoding === 'cp866' && parsed.activeEncoding !== 'cp866') {
+                    try { parsed = WebDBFEngine.readDBF(buffer, 'cp866'); } catch (e) {}
+                }
+
+                reportProgress(taskId, 80, `Нормализация (${detectedDriver.badgeText})...`);
+                const customSchemaFields = parsed.fields.map(f => ({
+                    name: f.name, type: f.type, length: f.length, decimal: f.decimal
+                }));
+                const driverSchema = detectedDriver.getSchema(parsed.fields);
+                const records = parsed.records.map(r => detectedDriver.normalizeRecord(r, driverSchema));
+
+                reportProgress(taskId, 100, 'Готово');
+                self.postMessage({
+                    type: 'done',
+                    taskId,
+                    result: {
+                        driverId: detectedDriver.id,
+                        customSchemaFields,
+                        encoding: forcedEncoding,
+                        records,
+                        metaHeader: {},
+                        canonicalHeaders: driverSchema.fields.map(f => f.name)
+                    }
+                });
+                return;
+            }
+
+            // Обычная DBF-накладная
+            reportProgress(taskId, 75, 'Санитайзинг и маппинг строк накладной...');
+            const { records: cleanedRecords } = PipelineSanitizers.cleanBatch(parsed.records);
+            const mappedRecords = mapNaklRecords(cleanedRecords, {}, defaultNaklSchema);
+
+            reportProgress(taskId, 100, 'Готово');
+            self.postMessage({
+                type: 'done',
+                taskId,
+                result: {
+                    driverId: 'nakl',
+                    encoding: parsed.activeEncoding,
+                    records: mappedRecords,
+                    metaHeader: {},
+                    canonicalHeaders: defaultNaklSchema.fields.map(f => f.name)
+                }
+            });
+            return;
+        }
+
+        // 2. Ветка Excel / JSON / CSV
+        let rawHeaders = [];
+        let rawRecords = [];
+        let metaHeader = {};
+
+        if (ext === 'xlsx' || ext === 'xls') {
+            reportProgress(taskId, 30, 'Распаковка Excel OpenXML...');
+            const XLSX = await ensureXlsxInWorker();
+            if (!XLSX) {
+                self.postMessage({ type: 'fallback', taskId, reason: 'NO_XLSX_IN_WORKER' });
+                return;
+            }
+
+            const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
+            const firstSheetName = workbook.SheetNames[0];
+            const worksheet = workbook.Sheets[firstSheetName];
+            reportProgress(taskId, 55, 'Конвертация ячеек листа...');
+            const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "" });
+
+            if (jsonData.length > 0) {
+                let headerRowIdx = 0;
+                for (let i = 0; i < Math.min(jsonData.length, 20); i++) {
+                    const rowStr = jsonData[i].join(' ').toUpperCase();
+                    if (rowStr.includes('НАИМЕНОВАНИЕ') || rowStr.includes('ТОВАР') || rowStr.includes('ЦЕНА') || rowStr.includes('CODEPST')) {
+                        headerRowIdx = i;
+                        break;
+                    }
+                }
+                rawHeaders = jsonData[headerRowIdx].map(h => String(h || '').trim());
+                rawRecords = jsonData.slice(headerRowIdx + 1).map(row => {
+                    const obj = {};
+                    for (let cIdx = 0; cIdx < rawHeaders.length; cIdx++) {
+                        const h = rawHeaders[cIdx];
+                        if (h) obj[h] = row[cIdx] !== undefined ? row[cIdx] : "";
+                    }
+                    return obj;
+                });
+            }
+        } else if (ext === 'json') {
+            reportProgress(taskId, 45, 'Разбор 1C JSON...');
+            const text = new TextDecoder('utf-8').decode(buffer);
+            const parsed = JSON.parse(text);
+            if (Array.isArray(parsed)) {
+                rawRecords = parsed;
+            } else if (parsed && typeof parsed === 'object') {
+                metaHeader = { ...parsed };
+                delete metaHeader.LINES;
+                delete metaHeader.ITEMS;
+                rawRecords = parsed.LINES || parsed.ITEMS || parsed.PRODUCTS || [];
+            }
+        } else {
+            reportProgress(taskId, 45, 'Разбор CSV/TSV...');
+            const text = new TextDecoder('windows-1251').decode(buffer);
+            const lines = text.split(/\r?\n/).filter(l => l.trim());
+            if (lines.length > 0) {
+                const delimiter = lines[0].includes(';') ? ';' : (lines[0].includes('\t') ? '\t' : ',');
+                rawHeaders = lines[0].split(delimiter).map(h => h.trim().replace(/^"|"$/g, ''));
+                rawRecords = lines.slice(1).map(l => {
+                    const parts = l.split(delimiter);
+                    const obj = {};
+                    rawHeaders.forEach((h, idx) => {
+                        obj[h] = parts[idx] ? parts[idx].trim().replace(/^"|"$/g, '') : "";
+                    });
+                    return obj;
+                });
+            }
+        }
+
+        reportProgress(taskId, 75, `Очистка и маппинг (${rawRecords.length} строк)...`);
+        const { records: cleanedRecords } = PipelineSanitizers.cleanBatch(rawRecords);
+        const mappedRecords = mapNaklRecords(cleanedRecords, metaHeader, defaultNaklSchema);
+
+        reportProgress(taskId, 100, 'Готово');
+        self.postMessage({
+            type: 'done',
+            taskId,
+            result: {
+                driverId: 'nakl',
+                encoding: 'cp866',
+                records: mappedRecords,
+                metaHeader,
+                canonicalHeaders: defaultNaklSchema.fields.map(f => f.name)
+            }
+        });
+    } catch (error) {
+        self.postMessage({ type: 'error', taskId, message: error.message || 'Ошибка парсинга в Worker' });
+    }
+};

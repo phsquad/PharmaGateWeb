@@ -335,8 +335,6 @@ export class CrossPlatformHub {
             );
             if (!confirmed) return;
 
-            this.app._saveSnapshot();
-
             const newRecords = [];
             dataRows.forEach(line => {
                 const cols = line.split('\t');
@@ -356,7 +354,14 @@ export class CrossPlatformHub {
                 newRecords.push(rec);
             });
 
+            const insertIndex = this.app.records.length;
             this.app.records = [...this.app.records, ...newRecords];
+            this.app.history.pushPatch({
+                type: 'ROWS_ADD',
+                index: insertIndex,
+                rows: newRecords.map(record => ({ ...record }))
+            });
+            this.app._updateUndoCounter?.();
             this.app.mainGrid.updateData(this.app.records, this.app.schema, []);
             this.app._revalidateDocument();
             this.playSound('success');
@@ -790,7 +795,8 @@ export class CrossPlatformHub {
             { name: "Дексаметазон амп 4мг/мл 1мл №25", firm: "KRKA", cntr: "Словения", nds: 10, price: 210.00, isZh: true }
         ];
 
-        this.app._saveSnapshot();
+        this.app.history.clear();
+        this.app._updateUndoCounter?.();
         const records = [];
         const today = new Date().toISOString().slice(0, 10);
 
