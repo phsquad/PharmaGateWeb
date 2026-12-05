@@ -162,7 +162,13 @@ export class GridController {
         const row = cell.getRow();
         const currentRef = row.getData();
         const tabData = this.tabulator ? this.tabulator.getData() : this.records;
-        const rowIndex = tabData.indexOf(currentRef);
+        let rowIndex = tabData.indexOf(currentRef);
+        if (rowIndex === -1) {
+            try {
+                const position = row.getPosition();
+                if (typeof position === 'number' && position >= 0) rowIndex = position;
+            } catch (e) {}
+        }
         const fieldName = cell.getField();
         const beforeData = { ...currentRef, [fieldName]: cell.getOldValue() };
 

@@ -2099,7 +2099,10 @@ export class PharmaGateWebOS {
 
     undo() {
         const result = this.history.undo(this.records);
-        if (!result) return;
+        if (!result) {
+            this._showToast('↩️ Нет действий для отмены');
+            return;
+        }
         this.records = result.records;
         this._isDirtySinceSnapshot = true;
         this.mainGrid.applyHistoryPatchToView(result.patch, this.records);
@@ -2110,7 +2113,10 @@ export class PharmaGateWebOS {
 
     redo() {
         const result = this.history.redo(this.records);
-        if (!result) return;
+        if (!result) {
+            this._showToast('↪️ Нет отменённых действий для повтора');
+            return;
+        }
         this.records = result.records;
         this._isDirtySinceSnapshot = true;
         this.mainGrid.applyHistoryPatchToView(result.patch, this.records);

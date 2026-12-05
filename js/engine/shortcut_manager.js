@@ -155,7 +155,8 @@ export class ShortcutManager {
             for (const item of DEFAULT_SHORTCUTS) {
                 const combo = this.getCombo(item.id);
                 if (!this._matchesEvent(e, combo)) continue;
-                if (isTextField && (item.id === 'undo' || item.id === 'redo')) return;
+                if (isTextField && (item.id === 'undo' || item.id === 'redo') &&
+                    !e.target.closest?.('#tabulatorGridContainer')) return;
                 e.preventDefault();
                 e.stopPropagation();
                 handlers[item.id]?.();
