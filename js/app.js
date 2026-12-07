@@ -3241,7 +3241,7 @@ export class PharmaGateWebOS {
                 NDOC: "407",
                 DATEDOC: "2026-08-23",
                 CODEPST: "000012",
-                EAN13: "4607003560014",
+                EAN13: "4607003560010",
                 PRICE1: 120.00,
                 PRICE2: 150.00,
                 PRICE2N: 136.36,
@@ -3272,6 +3272,7 @@ export class PharmaGateWebOS {
         this.metaHeader = {
             NDOC: "407",
             DATEDOC: "2026-08-23",
+            REGION_CODE: "77",
             SENDER_NAME: "ООО «АтрианМГ»",
             SENDER_INN: "7700123456",
             SENDER_KPP: "770101001",

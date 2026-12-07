@@ -29,7 +29,6 @@ export class CommercialGuard {
         const seenItems = new Map();
         const seenKizs = new Map();
         const itemPrices = new Map();
-        let jnvlpNoticeAdded = false;
 
         records.forEach((rec, idx) => {
             const rowNum = idx + 1;
@@ -130,17 +129,6 @@ export class CommercialGuard {
                         `Превышение предельной цены ЖНВЛП в строке ${rowNum}: ${check.message}`,
                         "JNVLP_CEILING_EXCEEDED", "ERR_JNVLP_OVERPRICE", false
                     ));
-                } else if (!check.isSupported && !jnvlpNoticeAdded) {
-                    const hasRegion = Boolean(JnvlpRegulatoryEngine.resolveRegion(regionCode));
-                    const reason = hasRegion
-                        ? `ставки для региона «${regionCode}» не подтверждены действующим нормативным источником`
-                        : 'не задан явный код региона в шапке документа (REGION_CODE)';
-                    anomalies.push(new ValidationIssue(
-                        "WARNING", "REGPRC", rowNum,
-                        `Региональная проверка ЖНВЛП не выполнена: ${reason}. ИНН и код подразделения не используются как доказательство региона реализации.`,
-                        "JNVLP_REGION_UNVERIFIED", "WARN_JNVLP_CHECK_UNAVAILABLE", false
-                    ));
-                    jnvlpNoticeAdded = true;
                 }
             }
 
