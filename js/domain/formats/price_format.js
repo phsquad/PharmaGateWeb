@@ -19,8 +19,8 @@ export const PriceFormatDriver = {
     detect(fieldNames) {
         if (!Array.isArray(fieldNames) || fieldNames.length === 0) return false;
         const set = new Set(fieldNames.map(f => String(f).trim().toUpperCase()));
-        const hasCore = set.has('NAME') && set.has('PRICE') && set.has('QNT');
-        const isNotNakl = !set.has('NDOC') && !set.has('SUMSTR') && !set.has('DATEDOC');
+        const hasCore = set.has('NAME') && set.has('PRICE');
+        const isNotNakl = !set.has('NDOC') && !set.has('SUMSTR') && !set.has('DATEDOC') && !set.has('BILLNUM') && !set.has('DATEEXP');
         return hasCore && isNotNakl;
     },
 

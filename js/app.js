@@ -1,22 +1,15 @@
 /**
- * js/app.js - Главный промышленный координатор и оконный менеджер PharmaGate AccessForge WebOS 2026.
+ * js/app.js - Главный координатор и оконный менеджер PharmaGate AccessForge WebOS 2026.
  * 
- * ПОЛНОЦЕННЫЙ ЭНТЕРПРАЙЗ-РЕЛИЗ v2026.2.0 (Zero-Omission Build):
- * - Архитектура Strategy / Plugin Registry: поддержка форматов (Накладные, PRICE.DBF, Отказы) через независимые драйверы;
- * - 100% Client-Side WebAssembly / PWA Offline-First архитектура без серверного бэкенда;
- * - W3C Pointer Capture оконный менеджер: перетаскивание окон без срывов, 8-позиционный ресайзинг (N, S, E, W, NW, NE, SW, SE), Aero Snap силуэты;
- * - Рабочий стол Windows 11: перетаскивание ярлыков мышью и пальцем (Touch) с сохранением координат в localStorage;
- * - 5 оконных стратегий компоновки: Каскад, Сплит 50/50, Сетка 2x2, Полноэкранный фокус, Свернуть всё;
- * - Меню «Пуск» (Fluent Acrylic) с поиском, закрепленными приложениями и системной диагностикой;
- * - Редактор Накладной и Прайсов (EDI Grid View): виртуальная таблица 100k+ строк, O(1) подсветка ошибок ФЛК, быстрый поиск, пакетный НДС;
- * - Конструктор Схемы dBase / MS Access Table Designer с живым аудитом байтовой утилизации DBF Doctor;
- * - СУБД Mini-ERP на SQLite WASM (sql.js): реляционный проводник, O(1) поиск по EAN-13, синхронизация с накладной, экспорт в Excel;
- * - Студия Каскадной Сверки: 5-уровневый каскад (Артикул ➔ EAN13 ➔ GTIN ➔ Имя ➔ Fuzzy 80%), генерация otkaz.dbf (DOS CP866) и Акта Excel;
- * - Интерактивная База Знаний (25+ регламентов РФ: МДЛП, Честный ЗНАК, ФНС 970@, ЖНВЛП, ФЛК) с кнопками 1-Click Fix;
- * - Мастер создания накладной 2.0: терминал 2D-сканера DataMatrix (Base62), калькулятор наценок, валидатор ЖНВЛП;
- * - Инспектор Исправлений (Action Inspector): чеклист 10 задач, фильтры риска, таблица предпросмотра Было ➔ Станет;
- * - Центр Настроек: параметры авторемонта, кодировок, тест FTP-шлюза;
- * - Машина Времени (Undo/Redo стек на 25 состояний), глобальные горячие клавиши и автосохранение сессий в IndexedDB (Gzip pako.js).
+ * ПОЛНОЦЕННЫЙ ЭНТЕРПРАЙЗ-РЕЛИЗ v2026.2.15 (Enterprise Core):
+ * - Strategy / Plugin Registry: Накладные, Прайсы (PRICE.DBF), Отказы с полуавтоматическим переключением;
+ * - 100% Client-Side WebAssembly / PWA Offline-First архитектура без внешних бэкендов;
+ * - W3C Pointer Capture оконный менеджер: 8-позиционный ресайзинг, Aero Snap, 5 стратегий окон;
+ * - Рабочий стол Fluent / Sonoma: перетаскивание ярлыков с сохранением координат в localStorage;
+ * - Меню «Пуск» и macOS Finder с живым поиском и управлением DPI;
+ * - EDI Grid View: виртуальная таблица Tabulator, O(1) аудит ФЛК, пакетный НДС и расчет ЖНВЛП;
+ * - СУБД Mini-ERP на базе SQLite WASM и Студия каскадной сверки заказов;
+ * - Инспектор изменений (Undo/Redo на разреженных дельта-патчах) и автосохранение IndexedDB (Gzip).
  * 
  * Developed by Alexander Talents Agency
  * Support: phsquad@internet.ru
@@ -69,14 +62,14 @@ export class PharmaGateWebOS {
         this.orderRecords = [];
         this.currentReconciliation = null;
 
-        // Машина времени на патчах, без копирования всей таблицы.
-        this.history = new HistoryManager(50);
+        // Машина времени на разреженных патчах
+        this.maxStackDepth = 50;
+        this.history = new HistoryManager(this.maxStackDepth);
         this.importWorker = null;
 
-        // Интерактивный гид и руководство пользователя (Bilingual RU / EN)
+        // Интерактивный гид и управление шорткатами
         this.guideService = new GuideService(this);
         this.shortcuts = new ShortcutManager(this);
-        this.maxStackDepth = 50;
 
         // Оконный менеджер и слои z-index
         this.topZIndex = 30;
@@ -93,9 +86,8 @@ export class PharmaGateWebOS {
         this.erpGrid = null;
         this.reconcilerGrid = null;
 
-        // Настройки и темы
+        // Настройки и аудит ФЛК ('realtime' | 'debounce' | 'manual')
         this.currentTheme = "dark";
-        // Режим аудита ФЛК ('realtime' | 'debounce' | 'manual')
         this.flkAuditMode = localStorage.getItem('pharmagate_opt_flk_mode') || 'debounce';
         this._flkDebounceTimer = null;
         this._isDirtySinceSnapshot = false;
@@ -110,7 +102,6 @@ export class PharmaGateWebOS {
      */
     async init() {
         console.log(`%c[PharmaGate WebOS 2026] Запуск ${APP_CONFIG.DISPLAY_NAME} v${APP_CONFIG.VERSION}`, "color: #38bdf8; font-weight: bold; font-size: 14px;");
-        console.log(`%c${APP_CONFIG.COPYRIGHT}`, "color: #94a3b8; font-size: 11px;");
 
         // 1. Инициализация Service Worker (PWA Offline-First)
         this._initServiceWorker();
@@ -149,12 +140,12 @@ export class PharmaGateWebOS {
         // 7. Инициализация СУБД Mini-ERP на базе SQLite WASM
         await this._initErpDatabase(false);
 
-        // 8. Инициализация кроссплатформенного концентратора (macOS / Windows / Linux)
+        // 8. Кроссплатформенный концентратор (Стили / DPI / Звук)
         this._applyLiquidGlassLayout();
         this.crossPlatform = new CrossPlatformHub(this);
         this.crossPlatform.init();
 
-        // 9. Привязка всех рабочих окон и диалоговых модулей
+        // 9. Привязка рабочих окон и диалоговых модулей
         this._bindEditorActions();
         this._bindPriceMode();
         this._bindSchemaDesigner();
@@ -171,13 +162,16 @@ export class PharmaGateWebOS {
         this._bindDragAndDrop();
         this._startSessionAutoSaver();
 
-        // 11. Загрузка демонстрационного набора данных ГРЛС/МДЛП
+        // 11. Загрузка демонстрационного набора данных (Москва, чистый EAN-13)
         this._loadDemoData();
 
-        // 12. Инициализация универсальных дескриптивных тултипов (Smart OS Tooltips)
+        // 12. Инициализация универсальных подсказок и контекстных меню
         this._initGlobalTooltips();
         this.contextMenu = new ContextMenuEngine(this);
         this.contextMenu.init();
+
+        // 13. Проверка сохраненных аварийных снимков IndexedDB
+        this._checkCrashRecoveryBanner();
     }
 
     _applyLiquidGlassLayout() {
@@ -186,10 +180,10 @@ export class PharmaGateWebOS {
         if (!tray) {
             const newTray = document.createElement('div');
             newTray.id = 'systemTrayFlyout';
-            newTray.className = 'hidden w-80 p-3.5 text-xs space-y-3 text-white';
+            newTray.className = 'hidden w-80 p-3.5 text-xs space-y-3 text-white shadow-2xl backdrop-blur-2xl bg-slate-900/90 rounded-2xl border border-white/10';
             newTray.innerHTML = `
                 <div class="flex items-center justify-between pb-2 border-b border-white/10">
-                    <span class="font-bold text-white">🎛️ Среда и Шлюз</span>
+                    <span class="font-bold text-white flex items-center gap-1.5">🎛️ Среда и Шлюз</span>
                     <span class="text-[10px] text-slate-400 font-mono">PharmaGate OS</span>
                 </div>
                 <div class="flex items-center justify-between bg-slate-950/60 px-2.5 py-1.5 rounded-xl border border-white/10">
@@ -206,23 +200,23 @@ export class PharmaGateWebOS {
                     </select>
                 </div>
                 <div class="grid grid-cols-3 gap-1.5 text-[11px]">
-                    <button id="hudOsBadge" class="py-1.5 px-2 rounded-lg bg-slate-950/60 text-blue-300 border border-white/10">🪟 Win</button>
+                    <button id="hudOsBadge" class="py-1.5 px-2 rounded-lg bg-slate-950/60 text-blue-300 border border-white/10 font-semibold">🪟 Win</button>
                     <button id="hudLineEndingBadge" class="py-1.5 px-2 rounded-lg bg-slate-950/60 text-amber-300 border border-white/10 font-mono">CRLF</button>
                     <button id="hudEncBadge" class="py-1.5 px-2 rounded-lg bg-slate-950/60 text-emerald-300 border border-white/10 font-mono">CP866</button>
                 </div>
                 <div class="relative flex items-center justify-between bg-slate-950/60 px-2.5 py-1.5 rounded-xl border border-white/10">
                     <span class="text-slate-300 text-[11px]">🔍 Масштаб:</span>
                     <div class="flex items-center gap-1">
-                        <button id="btnZoomMinus" class="w-6 h-6 rounded bg-slate-800 text-slate-200">-</button>
+                        <button id="btnZoomMinus" class="w-6 h-6 rounded bg-slate-800 text-slate-200 hover:bg-slate-700">-</button>
                         <button id="btnScaleMenuTrigger" class="px-2 py-0.5 text-blue-400 font-mono text-xs"><span id="hudZoomVal">100%</span></button>
-                        <button id="btnZoomPlus" class="w-6 h-6 rounded bg-slate-800 text-slate-200">+</button>
+                        <button id="btnZoomPlus" class="w-6 h-6 rounded bg-slate-800 text-slate-200 hover:bg-slate-700">+</button>
                     </div>
                 </div>
                 <div class="grid grid-cols-4 gap-1.5 text-[11px]">
-                    <button id="btnTaskbarLiteMode" class="py-1.5 rounded-lg bg-slate-950/60 text-slate-300 border border-white/10"><span id="taskbarLiteIcon">💎</span></button>
-                    <button id="btnToggleFullscreen" class="py-1.5 rounded-lg bg-slate-950/60 text-slate-300 border border-white/10">⛶</button>
-                    <button id="btnToggleSound" class="py-1.5 rounded-lg bg-slate-950/60 text-slate-300 border border-white/10">🔔</button>
-                    <button id="btnTaskbarGuide" class="py-1.5 rounded-lg bg-slate-950/60 text-slate-300 border border-white/10">📖</button>
+                    <button id="btnTaskbarLiteMode" class="py-1.5 rounded-lg bg-slate-950/60 text-slate-300 border border-white/10 hover:text-white"><span id="taskbarLiteIcon">💎</span></button>
+                    <button id="btnToggleFullscreen" class="py-1.5 rounded-lg bg-slate-950/60 text-slate-300 border border-white/10 hover:text-white">⛶</button>
+                    <button id="btnToggleSound" class="py-1.5 rounded-lg bg-slate-950/60 text-slate-300 border border-white/10 hover:text-white">🔔</button>
+                    <button id="btnTaskbarGuide" class="py-1.5 rounded-lg bg-slate-950/60 text-slate-300 border border-white/10 hover:text-white">📖</button>
                 </div>`;
             document.body.appendChild(newTray);
         }
@@ -233,7 +227,7 @@ export class PharmaGateWebOS {
         const footer = document.getElementById('taskbar');
         if (footer) {
             footer.innerHTML = `
-                <button id="btnStartMenu" onclick="window.PharmaGate.toggleStartMenu()" class="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 text-white flex items-center justify-center text-base shadow-lg cursor-pointer shrink-0">🪟</button>
+                <button id="btnStartMenu" onclick="window.PharmaGate.toggleStartMenu()" class="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 text-white flex items-center justify-center text-base shadow-lg cursor-pointer shrink-0 hover:brightness-110 active:scale-95 transition-all">🪟</button>
                 <button id="btnOpenSpotlight" class="h-9 px-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 flex items-center gap-1.5 text-xs cursor-pointer transition-all shrink-0">
                     <span>🔍</span><span id="kbdSpotlightHint" class="text-[10px] font-mono text-blue-300 hidden md:inline">⌘K</span>
                 </button>
@@ -251,16 +245,9 @@ export class PharmaGateWebOS {
                     <span class="text-slate-300"><b id="hudItemsCount">0</b> поз.</span><span class="text-slate-600">·</span>
                     <span id="hudReadinessBadge" class="text-emerald-400 font-bold">100%</span>
                 </div>
-                <button onclick="document.querySelectorAll('.os-window:not(.minimized)').forEach(w => window.PharmaGate.minimizeApp(w.id))" class="w-9 h-9 rounded-xl bg-white/5 hover:bg-white/12 border border-white/10 flex items-center justify-center text-sm text-slate-300 hover:text-white cursor-pointer transition-all shrink-0">🖥️</button>`;
+                <button onclick="document.querySelectorAll('.os-window:not(.minimized)').forEach(w => window.PharmaGate.minimizeApp(w.id))" class="w-9 h-9 rounded-xl bg-white/5 hover:bg-white/12 border border-white/10 flex items-center justify-center text-sm text-slate-300 hover:text-white cursor-pointer transition-all shrink-0" title="Свернуть все окна">🖥️</button>`;
         }
-
-        // 13. Проверка автосохраненного черновика из IndexedDB
-        this._checkCrashRecoveryBanner();
     }
-
-    // =========================================================================
-    // 1. СИСТЕМНЫЕ СЛУЖБЫ: PWA SERVICE WORKER И ЧАСЫ
-    // =========================================================================
 
     _initServiceWorker() {
         if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
@@ -282,10 +269,6 @@ export class PharmaGateWebOS {
         }
     }
 
-    /**
-     * Универсальная система адаптивных дескриптивных подсказок (OS Tooltip Engine)
-     * Обслуживает все ярлыки рабочего стола, панель задач, виджеты и системные контролы
-     */
     _initGlobalTooltips() {
         const tooltipEl = document.getElementById('osGlobalTooltip');
         if (!tooltipEl) return;
@@ -331,17 +314,11 @@ export class PharmaGateWebOS {
 
             let pos = preferredPos;
             if (pos === 'auto') {
-                if (rect.bottom > winH - 75) {
-                    pos = 'top';
-                } else if (rect.left < 160) {
-                    pos = 'right';
-                } else if (rect.right > winW - 160) {
-                    pos = 'left';
-                } else if (rect.top < 120) {
-                    pos = 'bottom';
-                } else {
-                    pos = 'top';
-                }
+                if (rect.bottom > winH - 75) pos = 'top';
+                else if (rect.left < 160) pos = 'right';
+                else if (rect.right > winW - 160) pos = 'left';
+                else if (rect.top < 120) pos = 'bottom';
+                else pos = 'top';
             }
 
             tooltipEl.setAttribute('data-pos', pos);
@@ -354,71 +331,51 @@ export class PharmaGateWebOS {
             if (pos === 'top') {
                 top = rect.top - tipH - margin;
                 left = rect.left + rect.width / 2 - tipW / 2;
-
                 if (top < 8) {
                     top = rect.bottom + margin;
                     pos = 'bottom';
                     tooltipEl.setAttribute('data-pos', 'bottom');
                 }
-
                 left = Math.max(8, Math.min(winW - tipW - 8, left));
                 const diffX = (rect.left + rect.width / 2) - left;
                 arrowLeft = `${Math.max(14, Math.min(tipW - 14, diffX))}px`;
-                if (arrowEl) {
-                    arrowEl.style.left = arrowLeft;
-                    arrowEl.style.top = '';
-                }
+                if (arrowEl) { arrowEl.style.left = arrowLeft; arrowEl.style.top = ''; }
             } else if (pos === 'bottom') {
                 top = rect.bottom + margin;
                 left = rect.left + rect.width / 2 - tipW / 2;
-
                 if (top + tipH > winH - 8) {
                     top = rect.top - tipH - margin;
                     pos = 'top';
                     tooltipEl.setAttribute('data-pos', 'top');
                 }
-
                 left = Math.max(8, Math.min(winW - tipW - 8, left));
                 const diffX = (rect.left + rect.width / 2) - left;
                 arrowLeft = `${Math.max(14, Math.min(tipW - 14, diffX))}px`;
-                if (arrowEl) {
-                    arrowEl.style.left = arrowLeft;
-                    arrowEl.style.top = '';
-                }
+                if (arrowEl) { arrowEl.style.left = arrowLeft; arrowEl.style.top = ''; }
             } else if (pos === 'right') {
                 left = rect.right + margin;
                 top = rect.top + rect.height / 2 - tipH / 2;
-
                 if (left + tipW > winW - 8) {
                     left = rect.left - tipW - margin;
                     pos = 'left';
                     tooltipEl.setAttribute('data-pos', 'left');
                 }
-
                 top = Math.max(8, Math.min(winH - tipH - 8, top));
                 const diffY = (rect.top + rect.height / 2) - top;
                 arrowTop = `${Math.max(14, Math.min(tipH - 14, diffY))}px`;
-                if (arrowEl) {
-                    arrowEl.style.top = arrowTop;
-                    arrowEl.style.left = '';
-                }
+                if (arrowEl) { arrowEl.style.top = arrowTop; arrowEl.style.left = ''; }
             } else if (pos === 'left') {
                 left = rect.left - tipW - margin;
                 top = rect.top + rect.height / 2 - tipH / 2;
-
                 if (left < 8) {
                     left = rect.right + margin;
                     pos = 'right';
                     tooltipEl.setAttribute('data-pos', 'right');
                 }
-
                 top = Math.max(8, Math.min(winH - tipH - 8, top));
                 const diffY = (rect.top + rect.height / 2) - top;
                 arrowTop = `${Math.max(14, Math.min(tipH - 14, diffY))}px`;
-                if (arrowEl) {
-                    arrowEl.style.top = arrowTop;
-                    arrowEl.style.left = '';
-                }
+                if (arrowEl) { arrowEl.style.top = arrowTop; arrowEl.style.left = ''; }
             }
 
             tooltipEl.style.left = `${Math.round(left)}px`;
@@ -437,45 +394,21 @@ export class PharmaGateWebOS {
             const preferredPos = target.getAttribute('data-tooltip-pos') || 'auto';
 
             if (titleEl) titleEl.textContent = title;
-
             if (descEl) {
-                if (desc) {
-                    descEl.textContent = desc;
-                    descEl.classList.remove('hidden');
-                } else {
-                    descEl.textContent = '';
-                    descEl.classList.add('hidden');
-                }
+                descEl.textContent = desc;
+                descEl.classList.toggle('hidden', !desc);
             }
-
             if (badgeEl) {
-                if (badge) {
-                    badgeEl.textContent = badge;
-                    badgeEl.classList.remove('hidden');
-                } else {
-                    badgeEl.textContent = '';
-                    badgeEl.classList.add('hidden');
-                }
+                badgeEl.textContent = badge;
+                badgeEl.classList.toggle('hidden', !badge);
             }
-
             if (shortcutEl) {
-                if (shortcut) {
-                    shortcutEl.textContent = shortcut;
-                    shortcutEl.classList.remove('hidden');
-                } else {
-                    shortcutEl.textContent = '';
-                    shortcutEl.classList.add('hidden');
-                }
+                shortcutEl.textContent = shortcut;
+                shortcutEl.classList.toggle('hidden', !shortcut);
             }
-
             if (hintEl) {
-                if (hint) {
-                    hintEl.textContent = hint;
-                    hintEl.classList.remove('hidden');
-                } else {
-                    hintEl.textContent = '';
-                    hintEl.classList.add('hidden');
-                }
+                hintEl.textContent = hint;
+                hintEl.classList.toggle('hidden', !hint);
             }
 
             activeTarget = target;
@@ -484,12 +417,6 @@ export class PharmaGateWebOS {
             tooltipEl.classList.add('os-tooltip-visible');
             tooltipEl.style.opacity = '1';
             tooltipEl.setAttribute('aria-hidden', 'false');
-
-            requestAnimationFrame(() => {
-                if (activeTarget === target) {
-                    updatePosition(target, preferredPos);
-                }
-            });
         };
 
         const findTarget = (node) => {
@@ -499,15 +426,10 @@ export class PharmaGateWebOS {
 
         document.addEventListener('pointerover', (e) => {
             const target = findTarget(e.target);
-            if (!target) return;
-            if (target === activeTarget) return;
+            if (!target || target === activeTarget) return;
 
-            if (hideTimer) {
-                clearTimeout(hideTimer);
-                hideTimer = null;
-            }
+            if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
 
-            // Устранение конфликта со стандартным title браузера
             if (target.hasAttribute('title')) {
                 const nativeTitle = target.getAttribute('title');
                 target.setAttribute('data-stored-title', nativeTitle);
@@ -521,9 +443,7 @@ export class PharmaGateWebOS {
             const delay = isRecent ? 0 : 120;
 
             if (showTimer) clearTimeout(showTimer);
-            showTimer = setTimeout(() => {
-                showTooltip(target);
-            }, delay);
+            showTimer = setTimeout(() => showTooltip(target), delay);
         });
 
         document.addEventListener('pointerout', (e) => {
@@ -531,29 +451,21 @@ export class PharmaGateWebOS {
             if (!target) return;
             if (e.relatedTarget && target.contains(e.relatedTarget)) return;
 
-            // Восстановление нативного title при уходе
             if (target.hasAttribute('data-stored-title')) {
                 target.setAttribute('title', target.getAttribute('data-stored-title'));
                 target.removeAttribute('data-stored-title');
             }
 
-            if (showTimer) {
-                clearTimeout(showTimer);
-                showTimer = null;
-            }
-
-            hideTimer = setTimeout(() => {
-                hideTooltip();
-            }, 60);
+            if (showTimer) { clearTimeout(showTimer); showTimer = null; }
+            hideTimer = setTimeout(() => hideTooltip(), 60);
         });
 
-        // Скрываем при клике, перетаскивании или нажатии клавиш
         ['pointerdown', 'click', 'scroll', 'keydown'].forEach(evt => {
             window.addEventListener(evt, () => hideTooltip(), { passive: true });
         });
     }
     // =========================================================================
-    // 2. ИНТЕРАКТИВНЫЙ РАБОЧИЙ СТОЛ: ПЕРЕТАСКИВАНИЕ ЯРЛЫКОВ С СОХРАНЕНИЕМ
+    // 2. ИНТЕРАКТИВНЫЙ РАБОЧИЙ СТОЛ: ЯРЛЫКИ И ПЕРЕТАСКИВАНИЕ
     // =========================================================================
 
     _initDraggableDesktopIcons() {
@@ -563,7 +475,7 @@ export class PharmaGateWebOS {
         const icons = document.querySelectorAll('.desktop-icon');
         const savedPositions = JSON.parse(localStorage.getItem('pharmagate_icons_pos_v2') || '{}');
 
-        // Гарантированные координаты по умолчанию для всех иконок
+        // Фиксированные координаты сетки по умолчанию (2 колонки)
         const defaultPositions = {
             winEditor: { x: 20, y: 20 },
             winPrice: { x: 20, y: 118 },
@@ -595,7 +507,7 @@ export class PharmaGateWebOS {
                 isDrag = true;
                 moved = false;
                 this.hideTooltip?.();
-                icon.setPointerCapture(e.pointerId);
+                try { icon.setPointerCapture(e.pointerId); } catch (_) {}
                 startX = e.clientX;
                 startY = e.clientY;
                 initL = icon.offsetLeft;
@@ -607,6 +519,7 @@ export class PharmaGateWebOS {
                 const zoom = this.crossPlatform?.zoomFactor || 1;
                 const dx = (e.clientX - startX) / zoom;
                 const dy = (e.clientY - startY) / zoom;
+
                 if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
                     moved = true;
                     this.hideTooltip?.();
@@ -625,7 +538,7 @@ export class PharmaGateWebOS {
                 if (!isDrag) return;
                 isDrag = false;
                 this.hideTooltip?.();
-                try { icon.releasePointerCapture(e.pointerId); } catch (err) {}
+                try { icon.releasePointerCapture(e.pointerId); } catch (_) {}
 
                 if (!moved) {
                     this.openApp(appTarget);
@@ -644,38 +557,45 @@ export class PharmaGateWebOS {
 
         if (!localStorage.getItem('pharmagate_icons_pos_v2') &&
             localStorage.getItem('pharmagate_icons_custom') !== 'true') {
-            requestAnimationFrame(() => this.crossPlatform?.arrangeIconsGrid(false));
+            requestAnimationFrame(() => this.crossPlatform?.arrangeIconsGrid?.(false));
         }
     }
 
     // =========================================================================
-    // 3. ОКОННЫЙ МЕНЕДЖЕР WEB-OS (W3C POINTER CAPTURE + 8-WAY RESIZE + AERO SNAP)
+    // 3. ОКОННЫЙ МЕНЕДЖЕР (W3C POINTER CAPTURE + 8-WAY RESIZE + AERO SNAP)
     // =========================================================================
 
     _initWindowManager() {
         const snapGhost = document.getElementById('snapGhost');
 
         document.querySelectorAll('.os-window').forEach(win => {
-            // Внедрение 8 ручек изменения размера
             this._injectResizeHandles(win);
 
-            // Кнопки управления в шапке окна
-            win.querySelector('.win-btn-min')?.addEventListener('click', (e) => { e.stopPropagation(); this.minimizeApp(win.id); });
-            win.querySelector('.win-btn-max')?.addEventListener('click', (e) => { e.stopPropagation(); this.maximizeApp(win.id); });
-            win.querySelector('.win-btn-close')?.addEventListener('click', (e) => { e.stopPropagation(); this.closeApp(win.id); });
+            win.querySelector('.win-btn-min')?.addEventListener('click', (e) => { 
+                e.stopPropagation(); 
+                this.minimizeApp(win.id); 
+            });
+            win.querySelector('.win-btn-max')?.addEventListener('click', (e) => { 
+                e.stopPropagation(); 
+                this.maximizeApp(win.id); 
+            });
+            win.querySelector('.win-btn-close')?.addEventListener('click', (e) => { 
+                e.stopPropagation(); 
+                this.closeApp(win.id); 
+            });
 
-            // Перетаскивание через W3C Pointer Capture
+            // Захват заголовка окна с компенсацией системного масштабирования
             const header = win.querySelector('.win-header');
             if (header) {
                 let isDragging = false;
                 let startX = 0, startY = 0;
                 let initLeft = 0, initTop = 0;
-                let snapAction = null; // 'max', 'left', 'right'
+                let snapAction = null; // 'max' | 'left' | 'right'
 
                 header.addEventListener('pointerdown', (e) => {
                     if (e.target.closest('button, input, select, textarea')) return;
                     isDragging = true;
-                    header.setPointerCapture(e.pointerId);
+                    try { header.setPointerCapture(e.pointerId); } catch (_) {}
                     this.focusWindow(win.id);
 
                     startX = e.clientX;
@@ -733,7 +653,7 @@ export class PharmaGateWebOS {
                 const onDragEnd = (e) => {
                     if (!isDragging) return;
                     isDragging = false;
-                    try { header.releasePointerCapture(e.pointerId); } catch (err) {}
+                    try { header.releasePointerCapture(e.pointerId); } catch (_) {}
 
                     if (snapGhost) snapGhost.style.display = 'none';
 
@@ -793,7 +713,7 @@ export class PharmaGateWebOS {
             handle.addEventListener('pointerdown', (e) => {
                 if (!win) return;
                 isResizing = true;
-                try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+                try { handle.setPointerCapture(e.pointerId); } catch (_) {}
                 this.focusWindow(win.id);
 
                 startX = e.clientX;
@@ -837,7 +757,7 @@ export class PharmaGateWebOS {
             const onEnd = (e) => {
                 if (!isResizing) return;
                 isResizing = false;
-                try { handle.releasePointerCapture(e.pointerId); } catch (err) {}
+                try { handle.releasePointerCapture(e.pointerId); } catch (_) {}
                 if (win) this._redrawWindowContents(win.id);
             };
 
@@ -851,7 +771,7 @@ export class PharmaGateWebOS {
             if (this._resizeDebounceTimer) clearTimeout(this._resizeDebounceTimer);
             this._resizeDebounceTimer = setTimeout(() => {
                 if (localStorage.getItem('pharmagate_icons_custom') !== 'true') {
-                    this.crossPlatform?.arrangeIconsGrid(false);
+                    this.crossPlatform?.arrangeIconsGrid?.(false);
                 }
                 const isMobile = window.innerWidth < 768;
                 document.querySelectorAll('.os-window:not(.minimized)').forEach(win => {
@@ -867,14 +787,15 @@ export class PharmaGateWebOS {
                         if (win.offsetTop > maxT && maxT > 0) win.style.top = `${Math.max(10, maxT)}px`;
                     }
                 });
+
                 if (!document.getElementById('winEditor')?.classList.contains('minimized') && this.mainGrid?.isBuilt) {
-                    try { this.mainGrid.tabulator?.redraw(); } catch (e) {}
+                    try { this.mainGrid.tabulator?.redraw(); } catch (_) {}
                 }
                 if (!document.getElementById('winDb')?.classList.contains('minimized') && this.erpGrid) {
-                    try { this.erpGrid.redraw(); } catch (e) {}
+                    try { this.erpGrid.redraw(); } catch (_) {}
                 }
                 if (!document.getElementById('winReconcile')?.classList.contains('minimized') && this.reconcilerGrid) {
-                    try { this.reconcilerGrid.redraw(); } catch (e) {}
+                    try { this.reconcilerGrid.redraw(); } catch (_) {}
                 }
             }, 150);
         });
@@ -887,8 +808,8 @@ export class PharmaGateWebOS {
     }
 
     /**
-     * Применяет выбранную стратегию расположения окон
-     * @param {'cascade'|'split_lr'|'grid_2x2'|'focus'|'reset'} strategy 
+     * Компоновка окон по выбранной стратегии (Каскад / Сплит / Сетка / Фокус)
+     * @param {'cascade'|'split_lr'|'grid_2x2'|'focus'} strategy 
      */
     applyWindowStrategy(strategy) {
         this.activeWindowStrategy = strategy;
@@ -1019,7 +940,7 @@ export class PharmaGateWebOS {
 
     async _redrawWindowContents(winId) {
         if (winId === 'winEditor' && this.mainGrid?.isBuilt) {
-            try { this.mainGrid.tabulator?.redraw(); } catch (e) {}
+            try { this.mainGrid.tabulator?.redraw(); } catch (_) {}
         }
         if (winId === 'winDb') {
             await this._ensureErpReady();
@@ -1043,10 +964,11 @@ export class PharmaGateWebOS {
         if (winId === 'winReconcile') {
             await this._ensureErpReady();
             if (this.reconcilerGrid) {
-                try { this.reconcilerGrid.redraw(); } catch (e) {}
+                try { this.reconcilerGrid.redraw(); } catch (_) {}
             }
         }
     }
+
     _updateTaskbar() {
         const container = document.getElementById('taskbarAppsContainer');
         if (!container) return;
@@ -1145,6 +1067,9 @@ export class PharmaGateWebOS {
             `;
         }).join('');
     }
+    // =========================================================================
+    // 3.1. МЕНЮ «ПУСК» И СИСТЕМНЫЙ ПОИСК SPOTLIGHT
+    // =========================================================================
 
     _bindStartMenu() {
         const btnStart = document.getElementById('btnStartMenu');
@@ -1157,7 +1082,6 @@ export class PharmaGateWebOS {
         const btnMin = document.getElementById('btnStartMenuMinimize');
         const btnMax = document.getElementById('btnStartMenuMaximize');
 
-        // Синхронизация бейджей и состояния персонализации внутри меню Пуск
         const syncStartMenuState = () => {
             const currentTheme = localStorage.getItem('pharmagate_theme') || 'fluent-dark';
             const themeNames = {
@@ -1171,7 +1095,7 @@ export class PharmaGateWebOS {
             const themeBadge = document.getElementById('startMenuThemeCurrentBadge');
             if (themeBadge) themeBadge.textContent = themeNames[currentTheme] || currentTheme;
 
-            // Масштаб
+            // Синхронизация масштаба
             const currentZoom = Math.round((parseFloat(localStorage.getItem('pharmagate_zoom_level') || localStorage.getItem('pharmagate_zoom') || '1.0')) * 100);
             const scaleBadge = document.getElementById('startMenuScaleValueBadge');
             if (scaleBadge) scaleBadge.textContent = `${currentZoom}%`;
@@ -1207,9 +1131,8 @@ export class PharmaGateWebOS {
             }
             if (autoDpiChk) autoDpiChk.checked = autoDpi;
 
-            // Синхронизация плотности UI
-            this.crossPlatform?._syncDensityUi();
-            this.crossPlatform?._syncStartMenuCompactUi(this.crossPlatform.startMenuCompact);
+            this.crossPlatform?._syncDensityUi?.();
+            this.crossPlatform?._syncStartMenuCompactUi?.(this.crossPlatform.startMenuCompact);
         };
 
         this.toggleStartMenu = () => {
@@ -1220,7 +1143,7 @@ export class PharmaGateWebOS {
             } else {
                 startMenu.style.display = 'flex';
                 syncStartMenuState();
-                this.crossPlatform?.playSound('click');
+                this.crossPlatform?.playSound?.('click');
                 setTimeout(() => searchInput?.focus(), 50);
             }
         };
@@ -1230,7 +1153,6 @@ export class PharmaGateWebOS {
             this.toggleStartMenu();
         });
 
-        // Кнопки заголовка macOS / Windows Mini-Window
         btnClose?.addEventListener('click', (e) => {
             e.stopPropagation();
             if (startMenu) startMenu.style.display = 'none';
@@ -1249,21 +1171,19 @@ export class PharmaGateWebOS {
             btnMax.textContent = isMax ? '❐' : '⛶';
         });
 
-        const btnCompact = document.getElementById('btnStartMenuCompact');
-        btnCompact?.addEventListener('click', (e) => {
+        document.getElementById('btnStartMenuCompact')?.addEventListener('click', (e) => {
             e.stopPropagation();
-            this.crossPlatform?.toggleStartMenuCompact();
+            this.crossPlatform?.toggleStartMenuCompact?.();
             syncStartMenuState();
         });
 
-        const btnDensityToggle = document.getElementById('btnStartMenuDensityToggle');
-        btnDensityToggle?.addEventListener('click', (e) => {
+        document.getElementById('btnStartMenuDensityToggle')?.addEventListener('click', (e) => {
             e.stopPropagation();
-            this.crossPlatform?.toggleUiDensity(true);
+            this.crossPlatform?.toggleUiDensity?.(true);
             syncStartMenuState();
         });
 
-        // Перетаскивание мини-окна за заголовок (Draggable Windows Mini-Window)
+        // Перетаскивание мини-окна меню Пуск
         if (startMenuHeader && startMenu) {
             let isDraggingMenu = false;
             let startX = 0, startY = 0, initLeft = 0, initTop = 0;
@@ -1279,7 +1199,7 @@ export class PharmaGateWebOS {
                 startMenu.style.bottom = 'auto';
                 startMenu.style.left = `${initLeft}px`;
                 startMenu.style.top = `${initTop}px`;
-                startMenuHeader.setPointerCapture(e.pointerId);
+                try { startMenuHeader.setPointerCapture(e.pointerId); } catch (_) {}
             });
 
             startMenuHeader.addEventListener('pointermove', (e) => {
@@ -1290,7 +1210,11 @@ export class PharmaGateWebOS {
                 startMenu.style.top = `${Math.max(8, Math.min(window.innerHeight - 150, initTop + dy))}px`;
             });
 
-            const stopDrag = () => { isDraggingMenu = false; };
+            const stopDrag = (e) => {
+                if (!isDraggingMenu) return;
+                isDraggingMenu = false;
+                try { startMenuHeader.releasePointerCapture(e.pointerId); } catch (_) {}
+            };
             startMenuHeader.addEventListener('pointerup', stopDrag);
             startMenuHeader.addEventListener('pointercancel', stopDrag);
         }
@@ -1301,7 +1225,7 @@ export class PharmaGateWebOS {
             }
         });
 
-        // 1. Вкладки macOS Finder Sidebar
+        // Вкладки бокового меню Finder
         const tabPinned = document.getElementById('startTabPinned');
         const tabFinder = document.getElementById('startTabFinder');
         const tabThemes = document.getElementById('startTabThemes');
@@ -1334,14 +1258,14 @@ export class PharmaGateWebOS {
                     : 'start-sidebar-btn w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/5 transition-all text-left';
                 item.view.classList.toggle('hidden', !isActive);
             });
-            this.crossPlatform?.playSound('click');
+            this.crossPlatform?.playSound?.('click');
         };
 
         allTabs.forEach(item => {
             item.btn?.addEventListener('click', () => switchStartTab(item.btn, item.view));
         });
 
-        // 2. Загрузка файла через macOS Finder в меню Пуск
+        // Загрузка через Finder
         const finderFileInput = document.getElementById('startFinderFileInput');
         finderFileInput?.addEventListener('change', async (e) => {
             const file = e.target.files?.[0];
@@ -1352,7 +1276,7 @@ export class PharmaGateWebOS {
             finderFileInput.value = '';
         });
 
-        // 3. Быстрая персонализация и темы внутри меню Пуск
+        // Персонализация и темы
         document.querySelectorAll('.btn-start-theme').forEach(btn => {
             btn.addEventListener('click', () => {
                 const theme = btn.getAttribute('data-theme');
@@ -1373,26 +1297,26 @@ export class PharmaGateWebOS {
             });
         });
 
-        // 4. Масштабирование внутри меню Пуск
+        // Масштабирование
         const startScaleSlider = document.getElementById('startScaleSlider');
         startScaleSlider?.addEventListener('input', (e) => {
             const val = parseFloat(e.target.value) / 100;
-            this.crossPlatform?.applyZoom(val, false);
+            this.crossPlatform?.applyZoom?.(val, false);
             syncStartMenuState();
         });
         startScaleSlider?.addEventListener('change', (e) => {
             const val = parseFloat(e.target.value) / 100;
-            this.crossPlatform?.applyZoom(val, true);
+            this.crossPlatform?.applyZoom?.(val, true);
             syncStartMenuState();
         });
 
         document.getElementById('btnStartScaleMinus')?.addEventListener('click', () => {
-            this.crossPlatform?.zoomOut();
+            this.crossPlatform?.zoomOut?.();
             syncStartMenuState();
         });
 
         document.getElementById('btnStartScalePlus')?.addEventListener('click', () => {
-            this.crossPlatform?.zoomIn();
+            this.crossPlatform?.zoomIn?.();
             syncStartMenuState();
         });
 
@@ -1407,24 +1331,23 @@ export class PharmaGateWebOS {
         });
 
         document.getElementById('btnStartResetZoom')?.addEventListener('click', () => {
-            this.crossPlatform?.applyZoom(1.0, true);
+            this.crossPlatform?.applyZoom?.(1.0, true);
             syncStartMenuState();
         });
 
         const chkStartAutoDpi = document.getElementById('chkStartAutoDpi');
         chkStartAutoDpi?.addEventListener('change', (e) => {
-            this.crossPlatform?.setAutoDpi(e.target.checked);
+            this.crossPlatform?.setAutoDpi?.(e.target.checked);
             syncStartMenuState();
         });
 
-        // 5. Lite Speed переключатель в меню Пуск
         document.getElementById('btnStartToggleLite')?.addEventListener('click', () => {
             const currentLite = this.crossPlatform?.liteModeEnabled || false;
-            this.crossPlatform?.setLiteMode(!currentLite, true);
+            this.crossPlatform?.setLiteMode?.(!currentLite, true);
             syncStartMenuState();
         });
 
-        // 6. Живой поиск Spotlight по всем разделам
+        // Живой поиск
         searchInput?.addEventListener('input', (e) => {
             const query = e.target.value.trim().toLowerCase();
             if (clearBtn) clearBtn.classList.toggle('hidden', query.length === 0);
@@ -1433,13 +1356,11 @@ export class PharmaGateWebOS {
                 switchStartTab(tabPinned, viewPinned);
             }
 
-            // Фильтрация ярлыков приложений
             document.querySelectorAll('#startAppsGrid .start-app-item').forEach(item => {
                 const text = item.innerText.toLowerCase();
                 item.style.display = (!query || text.includes(query)) ? 'flex' : 'none';
             });
 
-            // Фильтрация списка файлов Finder
             document.querySelectorAll('#startRecentList > div').forEach(item => {
                 const text = item.innerText.toLowerCase();
                 item.style.display = (!query || text.includes(query)) ? 'flex' : 'none';
@@ -1457,70 +1378,194 @@ export class PharmaGateWebOS {
             }
         });
     }
+
     // =========================================================================
-    // 4. УПРАВЛЕНИЕ ФОРМАТАМИ (STRATEGY DISPATCHER) И РЕДАКТОР ДОКУМЕНТОВ
+    // 4. УПРАВЛЕНИЕ ФОРМАТАМИ (STRATEGY DISPATCHER & ПОЛУАВТОМАТ)
     // =========================================================================
+
+    static MODE_BTN_ACTIVE_CLS =
+        'format-mode-btn px-2 py-1 rounded-md text-[11px] font-bold bg-blue-600 text-white cursor-pointer transition-colors';
+    static MODE_BTN_IDLE_CLS =
+        'format-mode-btn px-2 py-1 rounded-md text-[11px] font-semibold text-slate-400 hover:text-white cursor-pointer transition-colors';
 
     /**
      * Переключение активного драйвера формата (Накладная, Прайс-лист, Отказы)
-     * @param {Object|string} driverOrId - Драйвер или строковый ID ('nakl', 'price' и др.)
-     * @param {Object} [customSchema=null] - Пользовательская схема колонок (если извлечена из файла)
+     * @param {Object|string} driverOrId - Драйвер или строковый ID ('nakl', 'price', 'otkaz')
+     * @param {Object|null} [customSchema=null] - Пользовательская схема колонок
      */
     setFormatDriver(driverOrId, customSchema = null) {
-        this.driver = typeof driverOrId === 'string' ? FormatRegistry.getById(driverOrId) : driverOrId;
+        const nextDriver = typeof driverOrId === 'string'
+            ? FormatRegistry.getById(driverOrId)
+            : (driverOrId || FormatRegistry.getById('nakl'));
+
+        this.driver = nextDriver;
         this.schema = customSchema || this.driver.getSchema();
         this.activeEncoding = this.driver.defaultEncoding || 'cp866';
 
+        if (!this.driver.enableFlk) {
+            this.issues = [];
+        }
+
         this._applyDriverUi();
 
-        // Пересобираем грид под колонки и редакторы активного формата
         if (this.mainGrid) {
             this.mainGrid.initGrid(this.schema, this.records, this.issues, this.driver);
         }
 
-        this._revalidateDocument();
+        this._revalidateDocument(true);
     }
 
     /**
-     * Адаптация видимости кнопок тулбара и сайдбаров под текущий формат
-     * @private
+     * Безопасное переключение режима уже открытого документа без потери строк и данных
+     * @param {'nakl'|'price'|'otkaz'} targetDriverId
      */
+    switchFormatMode(targetDriverId) {
+        const prevDriverId = this.driver?.id;
+        if (!targetDriverId || prevDriverId === targetDriverId) return;
+
+        const targetDriver = FormatRegistry.getById(targetDriverId);
+        const targetSchema = targetDriver.getSchema();
+        const todayIso = new Date().toISOString().split('T')[0];
+
+        if (Array.isArray(this.records) && this.records.length > 0) {
+            this.records = this.records.map(rec => {
+                const draft = { ...rec };
+
+                if (targetDriverId === 'price' || targetDriverId === 'otkaz') {
+                    if (prevDriverId === 'nakl' && draft.PRICE2 !== undefined && draft.PRICE2 !== '') {
+                        draft.PRICE = targetDriverId === 'price'
+                            ? String(draft.PRICE2)
+                            : PharmaMath.cleanDecimal(draft.PRICE2, 0);
+                    }
+                    const normalized = targetDriver.normalizeRecord(draft, targetSchema);
+                    return { ...draft, ...normalized };
+                }
+
+                // Переход в 'nakl': восстанавливаем цену, суммы и обязательные реквизиты шапки
+                const sourcePrice = prevDriverId === 'price' || prevDriverId === 'otkaz'
+                    ? (draft.PRICE ?? draft.PRICE2)
+                    : (draft.PRICE2 ?? draft.PRICE);
+                const priceNum = PharmaMath.cleanDecimal(sourcePrice, 0);
+                const qntNum = PharmaMath.cleanDecimal(draft.QNT, 1);
+
+                if (priceNum > 0 && (prevDriverId === 'price' || !draft.PRICE2)) {
+                    draft.PRICE2 = priceNum;
+                }
+                if (draft.QNT === undefined || draft.QNT === '') {
+                    draft.QNT = qntNum;
+                }
+                if (priceNum > 0 && qntNum > 0 && (prevDriverId === 'price' || !draft.SUMSTR)) {
+                    const nds = parseInt(draft.NDS, 10);
+                    const fin = PharmaMath.calculateLine(qntNum, priceNum, Number.isInteger(nds) ? nds : 10);
+                    draft.PRICE2N = fin.price2n;
+                    draft.SUMSTR = fin.sumstr;
+                    draft.SUMSNDS = fin.sumsnds;
+                    if (draft.NDS === undefined || draft.NDS === '') draft.NDS = 10;
+                }
+
+                if (!draft.NDOC) draft.NDOC = String(this.metaHeader?.NDOC || '1');
+                if (!draft.DATEDOC) draft.DATEDOC = this.metaHeader?.DATEDOC || todayIso;
+                if (!draft.PODRCD) draft.PODRCD = String(this.metaHeader?.PODRCD || '001');
+                if (!draft.BILLNUM) draft.BILLNUM = draft.NDOC;
+                if (!draft.BILLDT) draft.BILLDT = draft.DATEDOC;
+
+                return draft;
+            });
+        }
+
+        this._hideFormatHint();
+        this.setFormatDriver(targetDriver);
+        this.crossPlatform?.playSound?.('click');
+        this._showToast(`🔄 Режим документа: ${targetDriver.badgeText}`);
+    }
+
+    _showFormatHint(suggestedDriverId, reason = '') {
+        const banner = document.getElementById('formatHintBanner');
+        const textEl = document.getElementById('formatHintText');
+        const btnAccept = document.getElementById('btnFormatHintAccept');
+        if (!banner || !textEl || !btnAccept) return;
+
+        const targetDriver = FormatRegistry.getById(suggestedDriverId);
+        const modeTitles = { price: 'Прайс', otkaz: 'Отказы', nakl: 'Накладную' };
+        const label = modeTitles[targetDriver.id] || targetDriver.badgeText;
+
+        textEl.innerText = reason
+            ? `Похоже, это ${targetDriver.badgeText} (${reason}). Переключить режим?`
+            : `Похоже, это ${targetDriver.badgeText}. Переключить режим?`;
+        btnAccept.innerText = `Переключить в ${label}`;
+        btnAccept.onclick = () => this.switchFormatMode(suggestedDriverId);
+        banner.classList.remove('hidden');
+    }
+
+    _hideFormatHint() {
+        document.getElementById('formatHintBanner')?.classList.add('hidden');
+    }
+
     _applyDriverUi() {
-        const isPrice = this.driver.id === 'price';
+        const driverId = this.driver.id;
+        const isNakl = driverId === 'nakl';
+        const isPrice = driverId === 'price';
+
         const title = document.getElementById('winEditorTitle');
         if (title) title.innerText = this.driver.title;
 
-        // Переключение видимости специфичных кнопок тулбара
-        document.querySelectorAll('.nakl-only').forEach(el => el.classList.toggle('hidden', this.driver.id !== 'nakl'));
+        document.querySelectorAll('.nakl-only').forEach(el => el.classList.toggle('hidden', !isNakl));
         document.querySelectorAll('.price-only').forEach(el => el.classList.toggle('hidden', !isPrice));
         document.querySelectorAll('.dbf-save-only').forEach(el => el.classList.toggle('hidden', isPrice));
 
-        // Сайдбар советника ФЛК нужен только для документов с поддержкой ФЛК
         const advisor = document.getElementById('advisorSidebar');
         if (advisor) advisor.classList.toggle('hidden', !this.driver.enableFlk);
 
+        document.querySelectorAll('#formatModeSwitcher .format-mode-btn').forEach(btn => {
+            const isActive = btn.dataset.format === driverId;
+            btn.className = isActive
+                ? PharmaGateWebOS.MODE_BTN_ACTIVE_CLS
+                : PharmaGateWebOS.MODE_BTN_IDLE_CLS;
+            btn.setAttribute('aria-pressed', String(isActive));
+        });
+
         const badge = document.getElementById('winEditorFileBadge');
-        if (badge && isPrice) {
-            badge.innerText = `${this.activeFileName || this.driver.defaultFileName} · (${this.activeEncoding.toUpperCase()})`;
+        if (badge) {
+            const displayName = this.activeFileName || this.driver.defaultFileName;
+            badge.innerText = isNakl
+                ? displayName
+                : `${displayName} · (${this.activeEncoding.toUpperCase()})`;
         }
     }
 
     runAutoRepair() {
+        if (!this.driver?.enableFlk) {
+            this._showToast(`ℹ️ Режим «${this.driver?.badgeText || 'Текущий'}» работает без правил ФЛК.`);
+            return;
+        }
+        if (!Array.isArray(this.records) || this.records.length === 0) {
+            this._showToast('⚠️ Документ пуст: нечего исправлять.');
+            return;
+        }
+
         const oldRecords = this.records.map(record => ({ ...record }));
-        const { repairedRecords, fixedCount } = FLKEngine.autoRepairRecords(this.schema, this.records, this.activeProfileKey);
+        const { repairedRecords, fixedCount } = FLKEngine.autoRepairRecords(
+            this.schema,
+            this.records,
+            this.activeProfileKey
+        );
+
+        if (fixedCount === 0) {
+            this._revalidateDocument(true);
+            this._showToast('✅ Ошибок для авто-ремонта не обнаружено.');
+            return;
+        }
+
         this._saveBatchDiff(oldRecords, repairedRecords, `Авто-Ремонт (${fixedCount})`);
         this.records = repairedRecords;
-        this.mainGrid.updateData(this.records, this.schema, []);
-        this._revalidateDocument();
-        this._showToast(`🎉 Супер Авто-Ремонт 99% завершен: устранено ${fixedCount} замечаний!`);
+        this._isDirtySinceSnapshot = true;
+        this.mainGrid?.updateData(this.records, this.schema, []);
+        this._revalidateDocument(true);
+        this.crossPlatform?.playSound?.('success');
+        this._showToast(`🎉 Супер Авто-Ремонт 99% завершён: устранено ${fixedCount} замечаний!`);
     }
 
-    /**
-     * Валидация документа и обновление сводки (HUD / Гаджеты / Прогресс-бар)
-     * @private
-     */
     _revalidateDocument(force = false) {
-        // Если у драйвера отключен ФЛК (например, в PRICE.DBF), сбрасываем замечания
         if (!this.driver.enableFlk) {
             this.issues = [];
             if (this.mainGrid) this.mainGrid.updateIssues([]);
@@ -1587,10 +1632,6 @@ export class PharmaGateWebOS {
         this._flkDebounceTimer = setTimeout(runFullAudit, 800);
     }
 
-    /**
-     * Расчет и отображение финансовых итогов и готовности через метод драйвера
-     * @private
-     */
     _updateDocumentSummary() {
         const summary = this.driver.computeSummary(this.records, this.issues);
         const topBarDoc = document.getElementById('topBarDocName');
@@ -1614,7 +1655,7 @@ export class PharmaGateWebOS {
         }
         if (pct) pct.innerText = summary.readinessPercent;
 
-        // Синхронизация с плавающим гаджетом на рабочем столе
+        // Синхронизация с виджетом рабочего стола
         const gDocName = document.getElementById('gadgetDocName');
         const gDocCount = document.getElementById('gadgetDocCount');
         const gDocSum = document.getElementById('gadgetDocSum');
@@ -1630,12 +1671,9 @@ export class PharmaGateWebOS {
     }
 
     // =========================================================================
-    // ОПЕРАЦИИ С ПРАЙС-ЛИСТАМИ (PRICE.DBF)
+    // 4.1. ОПЕРАЦИИ С ПРАЙС-ЛИСТАМИ (PRICE.DBF)
     // =========================================================================
 
-    /**
-     * Создание чистого прайс-листа PRICE.DBF (11 полей, CP866)
-     */
     createPriceList() {
         this.history.clear();
         this._updateUndoCounter?.();
@@ -1694,25 +1732,48 @@ export class PharmaGateWebOS {
         document.getElementById('btnPriceSaveDbf')?.addEventListener('click', () => this.saveDocumentFile());
         document.getElementById('btnPriceExportXlsx')?.addEventListener('click', () => this.exportPriceToExcel());
     }
-
     // =========================================================================
-    // ПРИВЯЗКА ДЕЙСТВИЙ РЕДАКТОРА НАКЛАДНОЙ
+    // 4.2. ПРИВЯЗКА ДЕЙСТВИЙ РЕДАКТОРА И ТУЛБАРА
     // =========================================================================
 
     _bindEditorActions() {
+        // 1. Переключатель форматов на лету (Накладная / Прайс / Отказы)
+        document.querySelectorAll('#formatModeSwitcher .format-mode-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const targetFormat = btn.dataset.format;
+                if (targetFormat) this.switchFormatMode(targetFormat);
+            });
+        });
+
+        document.getElementById('btnFormatHintDismiss')?.addEventListener('click', () => {
+            this._hideFormatHint();
+        });
+
+        // 2. Управление историей и профилями сетей
         document.getElementById('btnEditorUndo')?.addEventListener('click', () => this.undo());
         document.getElementById('btnEditorRedo')?.addEventListener('click', () => this.redo());
+
         document.getElementById('profileSelect')?.addEventListener('change', (e) => {
             this.activeProfileKey = e.target.value;
             this._revalidateDocument();
             const trayNet = document.getElementById('traySummaryNet');
             if (trayNet) {
-                const names = { neofarm: 'НЕО-ФАРМ', rigla: 'Ригла', katren: 'Катрен', pharm366: '36.6', april: 'Апрель', stolichki: 'Столички', doctor_stoletov: 'Доктор Столетов / Самсон-Фарма', universal_1251: 'Win-1251' };
+                const names = {
+                    neofarm: 'НЕО-ФАРМ',
+                    rigla: 'Ригла',
+                    katren: 'Катрен',
+                    pharm366: '36.6',
+                    april: 'Апрель',
+                    stolichki: 'Столички',
+                    doctor_stoletov: 'Доктор Столетов / Самсон-Фарма',
+                    universal_1251: 'Win-1251'
+                };
                 trayNet.innerText = names[this.activeProfileKey] || this.activeProfileKey;
             }
-            this._showToast(`🎯 Шлюз сети переключен: ${ProfileManager.getProfile(this.activeProfileKey).title}`);
+            this._showToast(`🎯 Шлюз сети: ${ProfileManager.getProfile(this.activeProfileKey).title}`);
         });
 
+        // 3. Открытие файлов
         const fileInput = document.getElementById('fileInput');
         document.getElementById('btnOpenFile')?.addEventListener('click', () => {
             if (this.crossPlatform) {
@@ -1721,6 +1782,7 @@ export class PharmaGateWebOS {
                 fileInput?.click();
             }
         });
+
         fileInput?.addEventListener('change', async (e) => {
             const file = e.target.files?.[0];
             if (file) {
@@ -1729,54 +1791,63 @@ export class PharmaGateWebOS {
             }
         });
 
+        // 4. Мастера, Демо и Авто-Ремонт
         document.getElementById('btnOpenCreateWizard')?.addEventListener('click', () => {
             this.openApp('winWizard');
         });
 
         document.getElementById('btnLoadDemoInvoice')?.addEventListener('click', () => {
-            this.crossPlatform?.generateDemoPharmaInvoice(50);
+            this.crossPlatform?.generateDemoPharmaInvoice?.(50);
         });
 
-        document.getElementById('btnAutoRepair')?.addEventListener('click', () => this.runAutoRepair());
+        document.getElementById('btnAutoRepair')?.addEventListener('click', () => {
+            this.runAutoRepair();
+        });
 
+        // 5. Сохранение и юридический экспорт
         document.getElementById('btnSaveDbf')?.addEventListener('click', () => {
             this.saveDocumentFile();
         });
 
         document.getElementById('btnExportTorg12')?.addEventListener('click', () => {
-            if (!this.records.length) return this._showToast("⚠️ Накладная пуста!");
-            Torg12ExcelGenerator.generate(this.records, { ndoc: this.records[0]?.NDOC, datedoc: this.records[0]?.DATEDOC });
+            if (!this.records.length) return this._showToast("⚠️ Документ пуст!");
+            Torg12ExcelGenerator.generate(this.records, {
+                ndoc: this.records[0]?.NDOC,
+                datedoc: this.records[0]?.DATEDOC
+            });
             this._showToast("📄 Накладная ТОРГ-12 выгружена в Excel!");
         });
 
         document.getElementById('btnExportUpd')?.addEventListener('click', () => {
-            if (!this.records.length) return this._showToast("⚠️ Накладная пуста!");
+            if (!this.records.length) return this._showToast("⚠️ Документ пуст!");
             UpdFns970Generator.downloadXml(this.records, this.metaHeader);
-            this._showToast("📑 Титул продавца XML УПД 970@ (Windows-1251) успешно сформирован!");
+            this._showToast("📑 Титул продавца XML УПД 970@ (Windows-1251) сформирован!");
         });
 
+        // 6. Быстрый поиск по сетке
         document.getElementById('gridSearchInput')?.addEventListener('input', (e) => {
-            this.mainGrid.searchAndSelect(e.target.value);
+            this.mainGrid?.searchAndSelect(e.target.value);
         });
 
+        // 7. Пакетная работа с НДС
         document.getElementById('btnVat10')?.addEventListener('click', () => {
-            this.mainGrid.applyVatToSelection(10);
+            this.mainGrid?.applyVatToSelection(10);
             this._showToast("🏷️ НДС 10% применен к выделенным строкам!");
         });
 
         document.getElementById('btnVat0')?.addEventListener('click', () => {
-            this.mainGrid.applyVatToSelection(0);
+            this.mainGrid?.applyVatToSelection(0);
             this._showToast("🏷️ 0% НДС (Медизделия) применен к выделенным строкам!");
         });
 
         document.getElementById('btnCopyTsv')?.addEventListener('click', async () => {
-            const ok = await this.mainGrid.copySelectionToClipboard();
-            if (ok) this._showToast("📋 Таблица скопирована в буфер обмена для Microsoft Excel (TSV)!");
+            const ok = await this.mainGrid?.copySelectionToClipboard();
+            if (ok) this._showToast("📋 Таблица скопирована в буфер для Excel (TSV)!");
         });
     }
 
     // =========================================================================
-    // ЗАГРУЗКА И СОХРАНЕНИЕ ДОКУМЕНТОВ ЧЕРЕЗ РЕЕСТР ФОРМАТОВ
+    // 4.3. АСИНХРОННЫЙ ИМПОРТ И ЭКСПОРТ (WEB WORKER PIPELINE)
     // =========================================================================
 
     _getImportWorker() {
@@ -1784,7 +1855,7 @@ export class PharmaGateWebOS {
             try {
                 this.importWorker = new Worker('./js/workers/import_worker.js', { type: 'module' });
             } catch (error) {
-                console.warn('[PharmaGate] Не удалось запустить Worker импорта:', error);
+                console.warn('[PharmaGate] Ошибка создания модуля Worker импорта:', error);
             }
         }
         return this.importWorker;
@@ -1796,6 +1867,7 @@ export class PharmaGateWebOS {
 
         const taskId = `imp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         const buffer = await file.arrayBuffer();
+
         const progressToast = document.createElement('div');
         progressToast.className = 'fixed bottom-16 right-8 z-50 bg-[#0e1422] text-white border border-blue-500/60 px-4 py-3 rounded-xl shadow-2xl text-xs font-semibold w-72 space-y-1.5';
 
@@ -1860,7 +1932,7 @@ export class PharmaGateWebOS {
             };
 
             const resetWorker = event => {
-                console.warn('[PharmaGate] Ошибка Worker импорта, используется основной поток:', event?.message || event);
+                console.warn('[PharmaGate] Ошибка потока Worker импорта, откат на основной поток:', event?.message || event);
                 cleanup();
                 worker.terminate();
                 if (this.importWorker === worker) this.importWorker = null;
@@ -1887,7 +1959,7 @@ export class PharmaGateWebOS {
                     }
                 }, [buffer]);
             } catch (error) {
-                console.warn('[PharmaGate] Не удалось передать файл Worker импорта:', error);
+                console.warn('[PharmaGate] Ошибка передачи буфера Worker импорта:', error);
                 cleanup();
                 reject(new Error('FALLBACK'));
             }
@@ -1904,15 +1976,11 @@ export class PharmaGateWebOS {
             const detectedDriver = FormatRegistry.detectByFields(parsed.fields);
 
             if (detectedDriver.id !== 'nakl') {
-                const encoding = parsed.languageByte === 0x00 || parsed.languageByte === undefined
+                const encoding = (parsed.languageByte === 0x00 || parsed.languageByte === undefined)
                     ? detectedDriver.defaultEncoding
                     : parsed.activeEncoding;
                 if (encoding === 'cp866' && parsed.activeEncoding !== 'cp866') {
-                    try {
-                        parsed = WebDBFEngine.readDBF(buffer, 'cp866');
-                    } catch (error) {
-                        console.warn('[PharmaGate] Не удалось перечитать DBF в CP866:', error);
-                    }
+                    try { parsed = WebDBFEngine.readDBF(buffer, 'cp866'); } catch (_) {}
                 }
 
                 const schema = detectedDriver.getSchema(parsed.fields);
@@ -1932,8 +2000,12 @@ export class PharmaGateWebOS {
             }
 
             const report = await UniversalImporter.importFile(buffer, file.name, naklSchema);
+            const analysis = FormatRegistry.scoreFormat?.(parsed.fields.map(f => f.name), file.name, report.mappedRecords);
+
             return {
                 driverId: 'nakl',
+                suggestedDriverId: analysis?.driverId !== 'nakl' ? analysis?.driverId : null,
+                suggestionReason: analysis?.driverId !== 'nakl' ? analysis?.reason : '',
                 encoding: parsed.activeEncoding,
                 records: report.mappedRecords,
                 metaHeader: report.metaHeader || {},
@@ -1942,8 +2014,12 @@ export class PharmaGateWebOS {
         }
 
         const report = await UniversalImporter.importFile(file, file.name, naklSchema);
+        const analysis = FormatRegistry.scoreFormat?.(report.rawHeaders || [], file.name, report.mappedRecords);
+
         return {
             driverId: 'nakl',
+            suggestedDriverId: analysis?.driverId !== 'nakl' ? analysis?.driverId : null,
+            suggestionReason: analysis?.driverId !== 'nakl' ? analysis?.reason : '',
             encoding: ext === 'xml' ? 'cp866' : (ext === 'accdb' || ext === 'mdb' ? 'cp1251' : 'cp866'),
             records: report.mappedRecords,
             metaHeader: report.metaHeader || {},
@@ -1953,7 +2029,7 @@ export class PharmaGateWebOS {
 
     /**
      * Универсальная загрузка любого файла (DBF, Excel, XML, JSON, CSV)
-     * с авто-определением драйвера формата через FormatRegistry
+     * с авто-определением драйвера формата и показом подсказки при сомнениях
      * @param {File|Blob} file 
      */
     async loadFile(file) {
@@ -1994,6 +2070,7 @@ export class PharmaGateWebOS {
             const customSchema = result.customSchemaFields
                 ? targetDriver.getSchema(result.customSchemaFields)
                 : null;
+
             this.records = result.records || [];
             this._isDirtySinceSnapshot = true;
             this.metaHeader = result.metaHeader || {};
@@ -2014,7 +2091,14 @@ export class PharmaGateWebOS {
                 }
             }
 
-            this._revalidateDocument();
+            this._revalidateDocument(true);
+
+            // Обработка подсказки полуавтомата
+            if (result.suggestedDriverId && result.suggestedDriverId !== targetDriver.id) {
+                this._showFormatHint(result.suggestedDriverId, result.suggestionReason || '');
+            } else {
+                this._hideFormatHint();
+            }
 
             const badge = document.getElementById('winEditorFileBadge');
             if (badge) {
@@ -2030,9 +2114,6 @@ export class PharmaGateWebOS {
         }
     }
 
-    /**
-     * Сохранение документа в DBF с делегированием сериализации активному драйверу
-     */
     _exportDbfInWorker(fieldsMeta, records, encoding, languageByte = null) {
         return new Promise((resolve, reject) => {
             const worker = this._getImportWorker();
@@ -2088,7 +2169,7 @@ export class PharmaGateWebOS {
         let buf;
         try {
             buf = await this._exportDbfInWorker(fieldsMeta, normalizedRecords, encoding, languageByte);
-        } catch (err) {
+        } catch (_) {
             const fields = fieldsMeta.map(f => new DBFFieldDescriptor(f.name, f.type, f.length, f.decimal));
             buf = WebDBFEngine.writeDBF(fields, normalizedRecords, encoding, languageByte);
         }
@@ -2117,7 +2198,7 @@ export class PharmaGateWebOS {
     }
 
     // =========================================================================
-    // МАШИНА ВРЕМЕНИ (UNDO / REDO)
+    // 4.4. МАШИНА ВРЕМЕНИ (UNDO / REDO)
     // =========================================================================
 
     _saveBatchDiff(oldRecords, newRecords, label = 'Массовое изменение') {
@@ -2133,8 +2214,8 @@ export class PharmaGateWebOS {
         }
         this.records = result.records;
         this._isDirtySinceSnapshot = true;
-        this.mainGrid.applyHistoryPatchToView(result.patch, this.records);
-        this._revalidateDocument();
+        this.mainGrid?.applyHistoryPatchToView(result.patch, this.records);
+        this._revalidateDocument(true);
         this._updateUndoCounter?.();
         this._showToast(`⏪ Отмена: ${result.patch?.label || 'действие'}`);
     }
@@ -2147,8 +2228,8 @@ export class PharmaGateWebOS {
         }
         this.records = result.records;
         this._isDirtySinceSnapshot = true;
-        this.mainGrid.applyHistoryPatchToView(result.patch, this.records);
-        this._revalidateDocument();
+        this.mainGrid?.applyHistoryPatchToView(result.patch, this.records);
+        this._revalidateDocument(true);
         this._updateUndoCounter?.();
         this._showToast(`⏩ Повтор: ${result.patch?.label || 'действие'}`);
     }
@@ -2168,8 +2249,8 @@ export class PharmaGateWebOS {
         });
 
         document.getElementById('btnSchemaApplyToDoc')?.addEventListener('click', () => {
-            this.mainGrid.initGrid(this.schema, this.records, this.issues, this.driver);
-            this._revalidateDocument();
+            this.mainGrid?.initGrid(this.schema, this.records, this.issues, this.driver);
+            this._revalidateDocument(true);
             this._showToast("✅ Структура полей применена к активному документу!");
         });
 
@@ -2279,10 +2360,6 @@ export class PharmaGateWebOS {
     }
 
     async _initErpDatabase(lazy = true) {
-        if (!lazy) {
-            // Слушатели навешиваются сразу, тяжелая база грузится при первом открытии окна.
-        }
-
         document.getElementById('erpSearchInput')?.addEventListener('input', (e) => this._refreshErpTable(e.target.value));
 
         document.getElementById('btnSyncDbWithInvoice')?.addEventListener('click', async () => {
@@ -2445,8 +2522,8 @@ export class PharmaGateWebOS {
 
             this._saveBatchDiff(oldRecords, repairedRecords, `Инспектор (${appliedCount})`);
             this.records = repairedRecords;
-            this.mainGrid.updateData(this.records, this.schema, []);
-            this._revalidateDocument();
+            this.mainGrid?.updateData(this.records, this.schema, []);
+            this._revalidateDocument(true);
             this.closeApp('winInspector');
             this._showToast(`🛠️ Инспектор применил ${appliedCount} правок с живым аудитом!`);
         });
@@ -2481,6 +2558,7 @@ export class PharmaGateWebOS {
             `).join('') || '<tr><td colspan="5" class="p-4 text-center text-slate-500">Нет изменений.</td></tr>';
         }
     }
+
     // =========================================================================
     // 9. БАЗА ЗНАНИЙ И ИНТЕРАКТИВНЫЙ ГИД
     // =========================================================================
@@ -2559,7 +2637,7 @@ export class PharmaGateWebOS {
             return;
         }
 
-        container.innerHTML = filtered.map((art, idx) => `
+        container.innerHTML = filtered.map(art => `
             <div class="p-3.5 rounded-xl bg-[#090d16] border border-slate-800 space-y-2.5 flex flex-col justify-between shadow-lg hover:border-slate-700 transition-colors">
                 <div>
                     <div class="flex justify-between text-[10px] font-mono">
@@ -2639,9 +2717,9 @@ export class PharmaGateWebOS {
 
         this._saveBatchDiff(oldRecords, this.records, title || actionType);
         this._isDirtySinceSnapshot = true;
-        this.mainGrid.updateData(this.records, this.schema);
-        this._revalidateDocument();
-        this._showToast(`🚀 1-Click Fix применен: исправлено ${fixed} записей!`);
+        this.mainGrid?.updateData(this.records, this.schema);
+        this._revalidateDocument(true);
+        this._showToast(`🚀 1-Click Fix: исправлено ${fixed} записей!`);
     }
 
     // =========================================================================
@@ -2670,7 +2748,7 @@ export class PharmaGateWebOS {
             const fin = PharmaMath.calculateLine(qnt, p2, 10);
             const todayIso = new Date().toISOString().split('T')[0];
 
-            this.mainGrid.addRow({
+            this.mainGrid?.addRow({
                 NDOC: this.records[0]?.NDOC || "1",
                 DATEDOC: this.records[0]?.DATEDOC || todayIso,
                 CODEPST: code,
@@ -2798,7 +2876,7 @@ export class PharmaGateWebOS {
             panels.forEach(p => {
                 p.classList.toggle('hidden', p.id !== tabId);
             });
-            this.crossPlatform?.playSound('click');
+            this.crossPlatform?.playSound?.('click');
         };
 
         tabBtns.forEach(btn => {
@@ -2861,7 +2939,7 @@ export class PharmaGateWebOS {
         }
 
         document.getElementById('btnTestSound')?.addEventListener('click', () => {
-            this.crossPlatform?.playSound('success');
+            this.crossPlatform?.playSound?.('success');
         });
 
         document.getElementById('btnSettingZoomMinus')?.addEventListener('click', () => {
@@ -2884,16 +2962,16 @@ export class PharmaGateWebOS {
         });
 
         document.getElementById('btnSettingDemo50')?.addEventListener('click', () => {
-            this.crossPlatform?.generateDemoPharmaInvoice(50);
+            this.crossPlatform?.generateDemoPharmaInvoice?.(50);
             this.openApp('winEditor');
         });
 
         document.getElementById('btnExportFullBackup')?.addEventListener('click', () => {
-            this.crossPlatform?.exportFullSessionBackup();
+            this.crossPlatform?.exportFullSessionBackup?.();
         });
 
         document.getElementById('btnClearAppCache')?.addEventListener('click', () => {
-            this.crossPlatform?.clearAppCache();
+            this.crossPlatform?.clearAppCache?.();
         });
         document.getElementById('btnRefreshSnapshots')?.addEventListener('click', () => {
             this._renderSessionSnapshotsList();
@@ -2919,8 +2997,8 @@ export class PharmaGateWebOS {
             el.addEventListener('change', () => {
                 savedRules[id] = el.checked;
                 localStorage.setItem('pharmagate_flk_rules', JSON.stringify(savedRules));
-                this._revalidateDocument();
-                this.crossPlatform?.playSound('click');
+                this._revalidateDocument(true);
+                this.crossPlatform?.playSound?.('click');
             });
         });
 
@@ -2977,7 +3055,7 @@ export class PharmaGateWebOS {
     }
 
     // =========================================================================
-    // 12. СЛУШАТЕЛИ КЛАВИАТУРЫ, DRAG & DROP, АВТОСОХРАНЕНИЕ И ДЕМО-ДАННЫЕ
+    // 12. ГОРЯЧИЕ КЛАВИШИ, DRAG & DROP, СЕССИИ И ДЕМО-ДАННЫЕ
     // =========================================================================
 
     _bindKeyboardShortcuts() {
@@ -3192,7 +3270,7 @@ export class PharmaGateWebOS {
             });
             banner.querySelector('#btnBannerDismiss')?.addEventListener('click', () => banner.remove());
             setTimeout(() => banner.remove(), 15000);
-        } catch (e) {}
+        } catch (_) {}
     }
 
     _showToast(msg) {
@@ -3200,7 +3278,11 @@ export class PharmaGateWebOS {
         t.className = "fixed bottom-16 right-8 z-50 bg-[#0e1422] text-white border border-slate-700 px-4 py-2.5 rounded-xl shadow-2xl text-xs font-semibold flex items-center gap-2";
         t.innerText = msg;
         document.body.appendChild(t);
-        setTimeout(() => { t.style.opacity = "0"; t.style.transition = "opacity 0.3s"; setTimeout(() => t.remove(), 300); }, 2500);
+        setTimeout(() => { 
+            t.style.opacity = "0"; 
+            t.style.transition = "opacity 0.3s"; 
+            setTimeout(() => t.remove(), 300); 
+        }, 2500);
     }
 
     _loadDemoData() {
@@ -3283,14 +3365,14 @@ export class PharmaGateWebOS {
             CONTRACT_NUM: "ДОГ-2026/01"
         };
 
-        this.mainGrid.updateData(this.records, this.schema, []);
-        this._revalidateDocument();
+        this.mainGrid?.updateData(this.records, this.schema, []);
+        this._revalidateDocument(true);
     }
 }
 
-// Запуск WebOS при загрузке DOM
+// Запуск WebOS при полной загрузке DOM-дерева
 document.addEventListener('DOMContentLoaded', () => {
     const app = new PharmaGateWebOS();
-    app.init().catch(err => console.error("[WebOS] Фатальный сбой:", err));
+    app.init().catch(err => console.error("[WebOS] Фатальный сбой инициализации:", err));
     window.PharmaGate = app;
 });

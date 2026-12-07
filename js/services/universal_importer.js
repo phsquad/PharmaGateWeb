@@ -185,6 +185,7 @@ export class UniversalImporter {
         });
 
         return {
+            rawHeaders,
             canonicalHeaders: schema.fields.map(f => f.name),
             mappedRecords,
             encodingInfo: formatInfo,
