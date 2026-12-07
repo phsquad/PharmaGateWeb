@@ -5,7 +5,7 @@
  * © 2026 Alexander Talents Agency. All Rights Reserved.
  */
 
-const CACHE_NAME = 'pharmagate-pwa-v2026.2.13';
+const CACHE_NAME = 'pharmagate-pwa-v2026.2.14';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -85,8 +85,14 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
     if (event.request.method !== 'GET') return;
 
+    const requestUrl = new URL(event.request.url);
+    const isSameOrigin = requestUrl.origin === self.location.origin;
+    const networkFetch = isSameOrigin
+        ? fetch(event.request.url, { cache: 'no-cache' })
+        : fetch(event.request);
+
     event.respondWith(
-        fetch(event.request)
+        networkFetch
             .then(networkResponse => {
                 if (networkResponse && networkResponse.status === 200) {
                     const responseClone = networkResponse.clone();
