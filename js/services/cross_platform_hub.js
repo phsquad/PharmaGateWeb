@@ -354,16 +354,7 @@ export class CrossPlatformHub {
                 newRecords.push(rec);
             });
 
-            const insertIndex = this.app.records.length;
-            this.app.records = [...this.app.records, ...newRecords];
-            this.app.history.pushPatch({
-                type: 'ROWS_ADD',
-                index: insertIndex,
-                rows: newRecords.map(record => ({ ...record }))
-            });
-            this.app._updateUndoCounter?.();
-            this.app.mainGrid.updateData(this.app.records, this.app.schema, []);
-            this.app._revalidateDocument();
+            await this.app.mainGrid.addRows(newRecords);
             this.playSound('success');
             this.app._showToast(`📋 Добавлено ${newRecords.length} строк из буфера обмена (Excel / Calc / Numbers)!`);
         } catch (err) {

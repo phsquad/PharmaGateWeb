@@ -263,6 +263,24 @@ export class GridController {
         return created;
     }
 
+    async addRows(records) {
+        if (!this.tabulator || !this.schema) {
+            throw new Error('Таблица не готова для добавления строк.');
+        }
+        if (!Array.isArray(records) || records.length === 0) return [];
+
+        const insertIndex = this.records.length;
+        const addedRecords = records.map(record => ({ ...record }));
+        await this.tabulator.addData(addedRecords, false);
+        this.records = this.tabulator.getData();
+        this.onDataChanged(this.records, {
+            type: 'ROWS_ADD',
+            index: insertIndex,
+            rows: addedRecords
+        });
+        return addedRecords;
+    }
+
     /**
      * Удаление выделенных строк
      * @returns {number} Количество удаленных строк
@@ -350,11 +368,34 @@ export class GridController {
      */
     updateIssues(issues = []) {
         this._buildIssuesMap(issues);
-        if (this.tabulator && this.isBuilt) {
-            try {
-                this.tabulator.redraw(true);
-            } catch (e) {}
-        }
+        if (!this.tabulator || !this.isBuilt || !this.container) return;
+
+        const fieldRules = new Map(this.schema.fields.map(field => [field.name.toUpperCase(), field]));
+        this.container.querySelectorAll('.tabulator-row').forEach(rowElement => {
+            const row = this.tabulator.getRow(rowElement);
+            if (!row) return;
+
+            const rowPosition = row.getPosition();
+            row.getCells().forEach(cell => {
+                const fieldKey = String(cell.getField() || '').toUpperCase();
+                if (!fieldKey) return;
+
+                const element = cell.getElement();
+                if (!element) return;
+                element.classList.remove('flk-critical', 'flk-warning', 'flk-info');
+
+                const issue = this.issuesMap.get(`${rowPosition}_${fieldKey}`);
+                if (issue) {
+                    if (issue.severity === 'CRITICAL') element.classList.add('flk-critical');
+                    else if (issue.severity === 'WARNING') element.classList.add('flk-warning');
+                    else element.classList.add('flk-info');
+                    element.title = `[${issue.severity}] ${issue.userText}`;
+                } else {
+                    const field = fieldRules.get(fieldKey);
+                    if (field) element.title = `${field.userName || field.name} (${fieldKey})`;
+                }
+            });
+        });
     }
 
     /**
