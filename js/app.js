@@ -2047,7 +2047,10 @@ export class PharmaGateWebOS {
     async saveDocumentFile() {
         const prof = ProfileManager.getProfile(this.activeProfileKey);
         const encoding = this.crossPlatform?.activeEncoding || this.driver.defaultEncoding || prof.targetEncoding || 'cp866';
-        const fileName = this.activeFileName || this.driver.defaultFileName;
+        const sourceFileName = this.activeFileName || this.driver.defaultFileName;
+        const fileName = /\.dbf$/i.test(sourceFileName)
+            ? sourceFileName
+            : `${sourceFileName.replace(/\.[^.]*$/, '')}.dbf`;
 
         const normalizedRecords = this.driver.serializeForDbf(this.records, this.schema);
         const fieldsMeta = this.schema.fields.map(f => ({
@@ -2068,7 +2071,8 @@ export class PharmaGateWebOS {
         const blob = new Blob([buf], { type: 'application/x-dbf' });
 
         if (this.crossPlatform) {
-            await this.crossPlatform.saveNativeFileDialog(fileName, blob);
+            const saved = await this.crossPlatform.saveNativeFileDialog(fileName, blob);
+            if (!saved) return;
         } else {
             WebDBFEngine.downloadAsFile(buf, fileName);
         }
