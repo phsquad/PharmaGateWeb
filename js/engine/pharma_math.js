@@ -3,7 +3,7 @@
  * Реализует:
  * - Банковское округление (ROUND_HALF_UP);
  * - Дельта-расчет НДС (SUMSTR = SUM_NO_NDS + SUMSNDS);
- * - Контроль предельных цен реестра ЖНВЛП;
+ * - Вспомогательные финансовые расчеты (юридические пределы проверяет региональный движок);
  * - Универсальный алгоритм контрольных сумм GS1 Modulo-10.
  * 
  * Developed by Alexander Talents Agency
@@ -64,7 +64,11 @@ export class PharmaMath {
         return { price2n, sumstr, sumsnds };
     }
 
-    static checkJnvlpCeiling(price2n, regprc, maxMarkupPercent = 25.0) {
+    static checkJnvlpCeiling(price2n, regprc, maxMarkupPercent) {
+        if (!Number.isFinite(maxMarkupPercent) || maxMarkupPercent < 0) {
+            throw new RangeError('Для расчета ЖНВЛП требуется явно заданная подтвержденная надбавка.');
+        }
+
         const p2n = this.cleanDecimal(price2n);
         const reg = this.cleanDecimal(regprc);
         if (reg <= 0 || p2n <= 0) return { isExceeded: false, message: "" };

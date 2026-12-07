@@ -28,6 +28,7 @@ export class GridController {
         this.schema = null;
         this.records = [];
         this.issuesMap = new Map();
+        this.rowIndexesMap = new WeakMap();
         this.rowIssuesMap = new WeakMap();
         this.isBuilt = false;
         this.pendingData = null;
@@ -158,10 +159,16 @@ export class GridController {
      */
     _buildIssuesMap(issues = []) {
         this.issuesMap.clear();
+        this.rowIndexesMap = new WeakMap();
         this.rowIssuesMap = new WeakMap();
         if (!this.driver?.enableFlk || !Array.isArray(issues)) return;
 
         const severityWeights = { 'CRITICAL': 3, 'WARNING': 2, 'INFO': 1 };
+        this.records.forEach((record, index) => {
+            if (record && typeof record === 'object' && !this.rowIndexesMap.has(record)) {
+                this.rowIndexesMap.set(record, index);
+            }
+        });
 
         issues.forEach(issue => {
             if (issue.rowIndex !== null && issue.rowIndex !== undefined && issue.rowIndex >= 1) {
@@ -197,8 +204,20 @@ export class GridController {
         if (!row || typeof row.getData !== 'function') return null;
         const rowData = row.getData();
         if (!rowData || typeof rowData !== 'object') return null;
+        const fieldKey = String(fieldName || '').trim().toUpperCase();
+        if (this.rowIndexesMap.has(rowData)) {
+            const recordIndex = this.rowIndexesMap.get(rowData);
+            const indexedIssue = this.issuesMap.get(`${recordIndex + 1}_${fieldKey}`);
+            if (indexedIssue && String(indexedIssue.field || '').trim().toUpperCase() === fieldKey) {
+                return indexedIssue;
+            }
+        }
+
         const rowIssues = this.rowIssuesMap.get(rowData);
-        return rowIssues ? rowIssues.get(String(fieldName || '').trim().toUpperCase()) || null : null;
+        const rowIssue = rowIssues ? rowIssues.get(fieldKey) : null;
+        return rowIssue && String(rowIssue.field || '').trim().toUpperCase() === fieldKey
+            ? rowIssue
+            : null;
     }
 
     _getRowIndex(row, tabData = null) {

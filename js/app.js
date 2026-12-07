@@ -1530,7 +1530,7 @@ export class PharmaGateWebOS {
 
         const runFullAudit = () => {
             const flk = FLKEngine.validateDocument(this.schema, this.records, this.activeProfileKey);
-            const fraud = CommercialGuard.inspect(this.records, FLKEngine.getActiveRules());
+            const fraud = CommercialGuard.inspect(this.records, FLKEngine.getActiveRules(), this.metaHeader);
             const severityWeights = { CRITICAL: 3, WARNING: 2, INFO: 1 };
             const merged = new Map();
             [...flk, ...fraud].forEach(issue => {

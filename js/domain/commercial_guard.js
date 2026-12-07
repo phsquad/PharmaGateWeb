@@ -10,6 +10,7 @@ import { PharmaMath } from '../engine/pharma_math.js';
 import { DateEngine } from '../engine/date_engine.js';
 import { ValidationIssue } from './models.js';
 import { EncodingGuard } from '../engine/text_engine.js';
+import { JnvlpRegulatoryEngine } from './jnvlp_regions.js';
 
 export class CommercialGuard {
     static SUSPICIOUS_SERIES = /^(?:000000|123456|тест|test|xxxxx|000|---|111111|999999)$/i;
@@ -21,13 +22,14 @@ export class CommercialGuard {
      * @param {Array<Object>} records 
      * @returns {Array<ValidationIssue>}
      */
-    static inspect(records, rules = {}) {
+    static inspect(records, rules = {}, metaHeader = {}) {
         const anomalies = [];
         if (!records || records.length === 0) return anomalies;
 
         const seenItems = new Map();
         const seenKizs = new Map();
         const itemPrices = new Map();
+        let jnvlpNoticeAdded = false;
 
         records.forEach((rec, idx) => {
             const rowNum = idx + 1;
@@ -120,13 +122,25 @@ export class CommercialGuard {
 
             // 6. Контроль предельных реестровых цен ЖНВЛП (REGPRC)
             if (regprc > 0 && p2n > 0) {
-                const check = PharmaMath.checkJnvlpCeiling(p2n, regprc, 25.0);
-                if (check.isExceeded) {
+                const regionCode = String(metaHeader?.REGION_CODE || '').trim();
+                const check = JnvlpRegulatoryEngine.auditRowPrice(p2n, regprc, regionCode, p1);
+                if (check.isSupported && check.isExceeded) {
                     anomalies.push(new ValidationIssue(
                         "CRITICAL", "REGPRC", rowNum,
                         `Превышение предельной цены ЖНВЛП в строке ${rowNum}: ${check.message}`,
                         "JNVLP_CEILING_EXCEEDED", "ERR_JNVLP_OVERPRICE", false
                     ));
+                } else if (!check.isSupported && !jnvlpNoticeAdded) {
+                    const hasRegion = Boolean(JnvlpRegulatoryEngine.resolveRegion(regionCode));
+                    const reason = hasRegion
+                        ? `ставки для региона «${regionCode}» не подтверждены действующим нормативным источником`
+                        : 'не задан явный код региона в шапке документа (REGION_CODE)';
+                    anomalies.push(new ValidationIssue(
+                        "WARNING", "REGPRC", rowNum,
+                        `Региональная проверка ЖНВЛП не выполнена: ${reason}. ИНН и код подразделения не используются как доказательство региона реализации.`,
+                        "JNVLP_REGION_UNVERIFIED", "WARN_JNVLP_CHECK_UNAVAILABLE", false
+                    ));
+                    jnvlpNoticeAdded = true;
                 }
             }
 
