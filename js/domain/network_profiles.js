@@ -7,7 +7,78 @@
 
 import { getNaklSchema } from './models.js';
 
+const field = (name, type, length, decimal = 0) => ({ name, type, length, decimal });
+
+const STOLICHKI_DBF_FIELDS = Object.freeze(
+    getNaklSchema().fields.map(field => Object.freeze({
+        name: field.name,
+        type: field.type,
+        length: field.length,
+        decimal: field.decimal
+    }))
+);
+
+const STOLETOV_DBF_FIELDS = Object.freeze([
+    field('NDOC', 'C', 254),
+    field('DATEDOC', 'D', 8),
+    field('CODEPST', 'C', 13),
+    field('EAN13', 'C', 13),
+    field('PRICE1', 'C', 10),
+    field('PRICE1N', 'C', 10),
+    field('PRICE2', 'C', 10),
+    field('PRICE2N', 'C', 10),
+    field('QNT', 'C', 10),
+    field('SER', 'C', 20),
+    field('GDATE', 'D', 8),
+    field('DATEMADE', 'D', 8),
+    field('NAME', 'C', 80),
+    field('CNTR', 'C', 40),
+    field('FIRM', 'C', 40),
+    field('QNTPACK', 'C', 8),
+    field('NDS', 'C', 10),
+    field('GNVLS', 'C', 1),
+    field('REGPRC', 'C', 10),
+    field('DATEPRC', 'D', 8),
+    field('NUMGTD', 'C', 30),
+    field('SERTIF', 'C', 80),
+    field('SERTDATE', 'D', 8),
+    field('SERTORG', 'C', 40),
+    field('SUMPAY', 'N', 19, 5),
+    field('PODRCD', 'C', 12),
+    field('NUMZ', 'C', 12),
+    field('DATEZ', 'D', 8),
+    field('BILLNUM', 'N', 19, 5),
+    field('BILLDT', 'D', 8),
+    field('DCONCEPT', 'D', 8),
+    field('SERTDATV', 'D', 8),
+    field('SERTTIP', 'C', 40),
+    field('SERTVLAD', 'C', 80),
+    field('MDLP', 'C', 1),
+    field('GTIN', 'C', 14),
+    field('SUBID', 'C', 14),
+    field('DATESALE', 'D', 8)
+].map(Object.freeze));
+
 export const NETWORK_PROFILES = {
+    "stolichki": {
+        title: "🏥 АС «Столички»",
+        targetEncoding: "cp866",
+        langByte: 0x26,
+        description: "DBF-структура по рабочему файлу 712.dbf.",
+        filenamePattern: "{NDOC}.dbf",
+        fileNameFromInvoiceNumber: true,
+        dbfFields: STOLICHKI_DBF_FIELDS
+    },
+    "doctor_stoletov": {
+        title: "🏥 Доктор Столетов / Самсон-Фарма",
+        targetEncoding: "cp866",
+        langByte: 0x00,
+        description: "DBF-структура по рабочему файлу 702.DBF.",
+        filenamePattern: "{NDOC}.dbf",
+        fileNameFromInvoiceNumber: true,
+        dbfFields: STOLETOV_DBF_FIELDS,
+        dbfAliases: { SUMPAY: 'SUMSTR' }
+    },
     "neofarm": {
         title: "🏥 НЕО-ФАРМ / Солнечные Аптеки",
         targetEncoding: "cp866",
@@ -61,10 +132,52 @@ export class ProfileManager {
         return NETWORK_PROFILES[key] || NETWORK_PROFILES["neofarm"];
     }
 
+    static getDbfFields(key, schema) {
+        const profile = this.getProfile(key);
+        const fields = profile.dbfFields || schema.fields;
+        return fields.map(field => ({
+            name: field.name,
+            type: field.type,
+            length: field.length,
+            decimal: field.decimal
+        }));
+    }
+
+    static serializeRecords(key, records) {
+        const profile = this.getProfile(key);
+        if (!profile.dbfAliases && key !== 'doctor_stoletov') return records;
+
+        return records.map(record => {
+            const serialized = { ...record };
+            Object.entries(profile.dbfAliases || {}).forEach(([target, source]) => {
+                if (serialized[target] === undefined) serialized[target] = record[source];
+            });
+            if (serialized.MDLP === undefined && record.MARK !== undefined) {
+                serialized.MDLP = Number(record.MARK) > 0 ? String(record.MARK) : '';
+            }
+            return serialized;
+        });
+    }
+
+    static getOutputFileName(key, fallback, records) {
+        const profile = this.getProfile(key);
+        if (!profile.fileNameFromInvoiceNumber || !records.length) return fallback;
+        const documentNumber = String(records[0].NDOC || '').trim();
+        const safeNumber = documentNumber.replace(/[<>:"/\\|?*\x00-\x1F]/g, '_');
+        return safeNumber ? `${safeNumber}.dbf` : fallback;
+    }
+
     static detectBestProfile(headers, records, metaHeader = {}) {
+        const fieldNames = new Set((headers || []).map(field => String(field).trim().toUpperCase()));
+        if (fieldNames.has('PRICE1N') && fieldNames.has('SUMPAY') && fieldNames.has('DCONCEPT')) {
+            return "doctor_stoletov";
+        }
+
         const rcvInn = String(metaHeader.RCV_INN || (records[0] ? records[0].RCV_INN : '') || '').trim();
         const rcvName = String(metaHeader.RCV_NAME || (records[0] ? records[0].RCV_NAME : '') || '').toLowerCase();
 
+        if (rcvName.includes("столички")) return "stolichki";
+        if (rcvName.includes("столетов") || rcvName.includes("самсон")) return "doctor_stoletov";
         if (rcvInn === "7734123456" || rcvName.includes("нео-фарм") || rcvName.includes("солнечные")) return "neofarm";
         if (rcvInn === "7724211234" || rcvName.includes("ригла") || rcvName.includes("живика")) return "rigla";
         if (rcvInn === "7705123456" || rcvName.includes("36.6") || rcvName.includes("горздрав")) return "pharm366";
@@ -72,6 +185,7 @@ export class ProfileManager {
         if (rcvName.includes("катрен")) return "katren";
 
         const podrcd = String(records[0] ? records[0].PODRCD : '').toUpperCase();
+        if (podrcd === '77216') return "stolichki";
         if (podrcd.startsWith('APR_')) return "april";
         if (podrcd.startsWith('366_') || podrcd.startsWith('GZ_')) return "pharm366";
 

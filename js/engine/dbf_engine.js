@@ -244,9 +244,9 @@ export class WebDBFEngine {
         return { fields, records, languageByte, activeEncoding };
     }
 
-    static writeDBF(fields, records, encoding = 'cp866') {
+    static writeDBF(fields, records, encoding = 'cp866', languageByte = null) {
         const is866 = encoding.toLowerCase().includes('866');
-        const langByte = is866 ? this.LANG_DOS_CP866 : this.LANG_WIN_CP1251;
+        const langByte = languageByte ?? (is866 ? this.LANG_DOS_CP866 : this.LANG_WIN_CP1251);
 
         let curOffset = 1;
         fields.forEach(f => {

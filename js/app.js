@@ -200,6 +200,8 @@ export class PharmaGateWebOS {
                         <option value="katren">Катрен</option>
                         <option value="pharm366">36.6</option>
                         <option value="april">Апрель</option>
+                        <option value="stolichki">АС «Столички»</option>
+                        <option value="doctor_stoletov">Доктор Столетов / Самсон-Фарма</option>
                         <option value="universal_1251">Win-1251</option>
                     </select>
                 </div>
@@ -1681,7 +1683,7 @@ export class PharmaGateWebOS {
             this._revalidateDocument();
             const trayNet = document.getElementById('traySummaryNet');
             if (trayNet) {
-                const names = { neofarm: 'НЕО-ФАРМ', rigla: 'Ригла', katren: 'Катрен', pharm366: '36.6', april: 'Апрель', universal_1251: 'Win-1251' };
+                const names = { neofarm: 'НЕО-ФАРМ', rigla: 'Ригла', katren: 'Катрен', pharm366: '36.6', april: 'Апрель', stolichki: 'Столички', doctor_stoletov: 'Доктор Столетов / Самсон-Фарма', universal_1251: 'Win-1251' };
                 trayNet.innerText = names[this.activeProfileKey] || this.activeProfileKey;
             }
             this._showToast(`🎯 Шлюз сети переключен: ${ProfileManager.getProfile(this.activeProfileKey).title}`);
@@ -2015,7 +2017,7 @@ export class PharmaGateWebOS {
     /**
      * Сохранение документа в DBF с делегированием сериализации активному драйверу
      */
-    _exportDbfInWorker(fieldsMeta, records, encoding) {
+    _exportDbfInWorker(fieldsMeta, records, encoding, languageByte = null) {
         return new Promise((resolve, reject) => {
             const worker = this._getImportWorker();
             if (!worker) return reject(new Error('FALLBACK'));
@@ -2039,23 +2041,29 @@ export class PharmaGateWebOS {
             worker.postMessage({
                 taskId,
                 action: 'EXPORT_DBF',
-                payload: { fieldsMeta, records, encoding }
+                payload: { fieldsMeta, records, encoding, languageByte }
             });
         });
     }
 
     async saveDocumentFile() {
         const prof = ProfileManager.getProfile(this.activeProfileKey);
-        const encoding = this.crossPlatform?.activeEncoding || this.driver.defaultEncoding || prof.targetEncoding || 'cp866';
+        const hasNetworkExportSchema = Boolean(prof.dbfFields);
+        const encoding = hasNetworkExportSchema
+            ? prof.targetEncoding
+            : this.crossPlatform?.activeEncoding || this.driver.defaultEncoding || prof.targetEncoding || 'cp866';
         const sourceFileName = this.activeFileName || this.driver.defaultFileName;
-        const fileName = /\.dbf$/i.test(sourceFileName)
+        const defaultFileName = /\.dbf$/i.test(sourceFileName)
             ? sourceFileName
             : `${sourceFileName.replace(/\.[^.]*$/, '')}.dbf`;
+        const fileName = ProfileManager.getOutputFileName(this.activeProfileKey, defaultFileName, this.records);
 
-        const normalizedRecords = this.driver.serializeForDbf(this.records, this.schema);
-        const fieldsMeta = this.schema.fields.map(f => ({
-            name: f.name, type: f.type, length: f.length, decimal: f.decimal
-        }));
+        const normalizedRecords = ProfileManager.serializeRecords(
+            this.activeProfileKey,
+            this.driver.serializeForDbf(this.records, this.schema)
+        );
+        const fieldsMeta = ProfileManager.getDbfFields(this.activeProfileKey, this.schema);
+        const languageByte = hasNetworkExportSchema ? prof.langByte : null;
 
         if (normalizedRecords.length > 3000) {
             this._showToast(`⏳ Сборка DBF (${normalizedRecords.length} строк) в фоне...`);
@@ -2063,10 +2071,10 @@ export class PharmaGateWebOS {
 
         let buf;
         try {
-            buf = await this._exportDbfInWorker(fieldsMeta, normalizedRecords, encoding);
+            buf = await this._exportDbfInWorker(fieldsMeta, normalizedRecords, encoding, languageByte);
         } catch (err) {
             const fields = fieldsMeta.map(f => new DBFFieldDescriptor(f.name, f.type, f.length, f.decimal));
-            buf = WebDBFEngine.writeDBF(fields, normalizedRecords, encoding);
+            buf = WebDBFEngine.writeDBF(fields, normalizedRecords, encoding, languageByte);
         }
         const blob = new Blob([buf], { type: 'application/x-dbf' });
 

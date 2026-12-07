@@ -1235,7 +1235,7 @@ export class CrossPlatformHub {
         if (trayHudEnc) trayHudEnc.innerText = this.activeEncoding.includes('866') ? 'CP866' : 'CP1251';
         const trayNet = document.getElementById('traySummaryNet');
         if (trayNet) {
-            const names = { neofarm: 'НЕО-ФАРМ', rigla: 'Ригла', katren: 'Катрен', pharm366: '36.6', april: 'Апрель', universal_1251: 'Win-1251' };
+            const names = { neofarm: 'НЕО-ФАРМ', rigla: 'Ригла', katren: 'Катрен', pharm366: '36.6', april: 'Апрель', stolichki: 'Столички', doctor_stoletov: 'Доктор Столетов / Самсон-Фарма', universal_1251: 'Win-1251' };
             trayNet.innerText = names[this.app?.activeProfileKey] || String(this.app?.activeProfileKey || 'НЕО-ФАРМ').toUpperCase();
         }
     }

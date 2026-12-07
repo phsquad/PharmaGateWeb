@@ -106,9 +106,9 @@ self.onmessage = async (event) => {
     const { taskId, action, payload } = event.data || {};
     if (action === 'EXPORT_DBF') {
         try {
-            const { fieldsMeta, records, encoding } = payload;
+            const { fieldsMeta, records, encoding, languageByte } = payload;
             const descriptors = fieldsMeta.map(f => new DBFFieldDescriptor(f.name, f.type, f.length, f.decimal));
-            const buffer = WebDBFEngine.writeDBF(descriptors, records, encoding);
+            const buffer = WebDBFEngine.writeDBF(descriptors, records, encoding, languageByte);
             self.postMessage({ type: 'done', taskId, result: { buffer } }, [buffer]);
         } catch (err) {
             self.postMessage({ type: 'error', taskId, message: err.message || 'Ошибка записи DBF в Worker' });
