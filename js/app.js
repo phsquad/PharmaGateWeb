@@ -2661,7 +2661,7 @@ export class PharmaGateWebOS {
 
         document.getElementById('btnWizardAddRow')?.addEventListener('click', () => {
             const name = document.getElementById('wzName')?.value || "Новый препарат";
-            const ean = document.getElementById('wzEan13')?.value || "4607003560014";
+            const ean = document.getElementById('wzEan13')?.value || "4607003560010";
             const code = document.getElementById('wzCodepst')?.value || String(this.records.length + 1).padStart(6, '0');
             const ser = document.getElementById('wzSer')?.value || "б/с";
             const gdate = document.getElementById('wzGdate')?.value || DateEngine.calculateExpiryDate(new Date(), 24);
@@ -3264,7 +3264,7 @@ export class PharmaGateWebOS {
                 NUMZ: 407,
                 DATEZ: "2026-08-23",
                 MARK: 1,
-                GTIN: "04607003560014",
+                GTIN: "04607003560010",
                 SUBJID: ""
             }
         ];
