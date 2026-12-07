@@ -28,6 +28,7 @@ export class GridController {
         this.schema = null;
         this.records = [];
         this.issuesMap = new Map();
+        this.rowIssuesMap = new WeakMap();
         this.isBuilt = false;
         this.pendingData = null;
         this._editingBefore = null;
@@ -97,7 +98,11 @@ export class GridController {
         this.isBuilt = false;
 
         // Генерация колонок делегируется активному драйверу
-        const columns = this.driver.getColumnDefinitions(this.schema, this.issuesMap);
+        const columns = this.driver.getColumnDefinitions(
+            this.schema,
+            this.issuesMap,
+            (row, field) => this.getIssueForCell(row, field)
+        );
         const placeholderText = `<div class='text-slate-400 py-12 text-center text-sm font-semibold'>${this.driver.title || 'Документ'} пуст. Загрузите или создайте документ.</div>`;
 
         this.tabulator = new window.Tabulator(this.container, {
@@ -153,6 +158,7 @@ export class GridController {
      */
     _buildIssuesMap(issues = []) {
         this.issuesMap.clear();
+        this.rowIssuesMap = new WeakMap();
         if (!this.driver?.enableFlk || !Array.isArray(issues)) return;
 
         const severityWeights = { 'CRITICAL': 3, 'WARNING': 2, 'INFO': 1 };
@@ -170,8 +176,29 @@ export class GridController {
                 } else {
                     this.issuesMap.set(key, issue);
                 }
+
+                const rowData = this.records[issue.rowIndex - 1];
+                if (rowData && typeof rowData === 'object') {
+                    let rowIssues = this.rowIssuesMap.get(rowData);
+                    if (!rowIssues) {
+                        rowIssues = new Map();
+                        this.rowIssuesMap.set(rowData, rowIssues);
+                    }
+                    const existing = rowIssues.get(fieldName);
+                    if (!existing || (severityWeights[issue.severity] || 0) > (severityWeights[existing.severity] || 0)) {
+                        rowIssues.set(fieldName, issue);
+                    }
+                }
             }
         });
+    }
+
+    getIssueForCell(row, fieldName) {
+        if (!row || typeof row.getData !== 'function') return null;
+        const rowData = row.getData();
+        if (!rowData || typeof rowData !== 'object') return null;
+        const rowIssues = this.rowIssuesMap.get(rowData);
+        return rowIssues ? rowIssues.get(String(fieldName || '').trim().toUpperCase()) || null : null;
     }
 
     _getRowIndex(row, tabData = null) {
@@ -183,11 +210,11 @@ export class GridController {
         try {
             if (typeof row.getPosition === 'function') {
                 const position = row.getPosition();
-                if (typeof position === 'number' && position >= 0 && position < data.length) {
-                    return position;
+                if (Number.isInteger(position) && position >= 1 && position <= data.length) {
+                    return position - 1;
                 }
                 const oneBasedPosition = row.getPosition(true);
-                if (typeof oneBasedPosition === 'number' &&
+                if (Number.isInteger(oneBasedPosition) &&
                     oneBasedPosition >= 1 &&
                     oneBasedPosition <= data.length) {
                     return oneBasedPosition - 1;
@@ -375,7 +402,6 @@ export class GridController {
             const row = this.tabulator.getRow(rowElement);
             if (!row) return;
 
-            const rowPosition = row.getPosition();
             row.getCells().forEach(cell => {
                 const fieldKey = String(cell.getField() || '').toUpperCase();
                 if (!fieldKey) return;
@@ -384,7 +410,7 @@ export class GridController {
                 if (!element) return;
                 element.classList.remove('flk-critical', 'flk-warning', 'flk-info');
 
-                const issue = this.issuesMap.get(`${rowPosition}_${fieldKey}`);
+                const issue = this.getIssueForCell(row, fieldKey);
                 if (issue) {
                     if (issue.severity === 'CRITICAL') element.classList.add('flk-critical');
                     else if (issue.severity === 'WARNING') element.classList.add('flk-warning');

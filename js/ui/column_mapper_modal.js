@@ -3,6 +3,7 @@ import { ColumnPresetManager } from '../domain/column_presets.js';
 import { DateEngine } from '../engine/date_engine.js';
 import { PharmaMath } from '../engine/pharma_math.js';
 import { EncodingGuard } from '../engine/text_engine.js';
+import { FLKEngine } from '../domain/flk_engine.js';
 
 export class ColumnMapperModal {
     static open({ rawHeaders, rawRecords, schema, fileName }) {
@@ -125,6 +126,7 @@ export class ColumnMapperModal {
                 });
 
                 const fieldMap = new Map(schema.fields.map(field => [field.name.toUpperCase(), field]));
+                const padCodes = FLKEngine.getActiveRules().chkPadZeros;
                 const todayIso = new Date().toISOString().split('T')[0];
                 const mappedRecords = rawRecords.map(row => {
                     const out = {};
@@ -139,10 +141,14 @@ export class ColumnMapperModal {
                         } else if (rule.type === 'D') {
                             out[target] = DateEngine.parseAnyDate(value);
                         } else if (rule.type === 'C') {
-                            if (['CODEPST', 'EAN13', 'GTIN', 'SER'].includes(target)) {
+                            if (target === 'CODEPST') {
                                 let cleaned = EncodingGuard.sanitizeCodepstProtek(String(value || ''));
-                                if (target === 'CODEPST' && /^\d+$/.test(cleaned) && cleaned.length < 6) cleaned = cleaned.padStart(6, '0');
+                                if (padCodes && /^\d+$/.test(cleaned) && cleaned.length < 6) cleaned = cleaned.padStart(6, '0');
                                 out[target] = cleaned;
+                            } else if (['EAN13', 'GTIN'].includes(target)) {
+                                out[target] = EncodingGuard.sanitizeBarcode(value);
+                            } else if (target === 'SER') {
+                                out[target] = EncodingGuard.sanitizeSerial(value);
                             } else {
                                 out[target] = EncodingGuard.sanitizeText366(String(value || ''));
                             }

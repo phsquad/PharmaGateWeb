@@ -41,6 +41,7 @@ export const NaklFormatDriver = {
         const fieldName = cell.getField().toUpperCase();
         let rawVal = cell.getValue();
         const fieldRule = schema?.fields?.find(f => f.name.toUpperCase() === fieldName);
+        const rules = FLKEngine.getActiveRules();
 
         if (fieldRule) {
             if (['N', 'F'].includes(fieldRule.type)) {
@@ -48,8 +49,12 @@ export const NaklFormatDriver = {
             } else if (fieldRule.type === 'D') {
                 rowData[fieldName] = DateEngine.parseAnyDate(rawVal);
             } else if (fieldRule.type === 'C') {
-                if (['CODEPST', 'EAN13', 'GTIN', 'SER', 'NDOC', 'PODRCD'].includes(fieldName)) {
+                if (fieldName === 'CODEPST') {
                     rowData[fieldName] = EncodingGuard.sanitizeCodepstProtek(String(rawVal || ''));
+                } else if (['EAN13', 'GTIN'].includes(fieldName)) {
+                    rowData[fieldName] = EncodingGuard.sanitizeBarcode(rawVal);
+                } else if (fieldName === 'SER') {
+                    rowData[fieldName] = EncodingGuard.sanitizeSerial(rawVal);
                 } else {
                     rowData[fieldName] = EncodingGuard.sanitizeText366(String(rawVal || ''));
                 }
@@ -57,18 +62,15 @@ export const NaklFormatDriver = {
         }
 
         // Автобалансировка сумм и ставок НДС
-        if (['QNT', 'PRICE2', 'PRICE2N', 'NDS'].includes(fieldName)) {
+        if (rules.chkAutoMath && ['QNT', 'PRICE2', 'PRICE2N', 'NDS'].includes(fieldName)) {
             const qnt = PharmaMath.cleanDecimal(rowData.QNT, 1.0);
             let p2 = PharmaMath.cleanDecimal(rowData.PRICE2, 0.0);
             let p2n = PharmaMath.cleanDecimal(rowData.PRICE2N, 0.0);
             const ndsRaw = rowData.NDS;
 
-            let nds = 10;
-            if ((p2 > 0 && Math.abs(p2 - p2n) < 0.01) || String(ndsRaw) === '0') {
-                nds = 0;
-            } else if (ndsRaw !== undefined && ndsRaw !== null && String(ndsRaw).trim() !== '') {
-                nds = parseInt(ndsRaw, 10) || 10;
-            }
+            const parsedNds = parseInt(ndsRaw, 10);
+            let nds = Number.isInteger(parsedNds) && String(ndsRaw ?? '').trim() !== '' ? parsedNds : 10;
+            if (rules.chkZeroVat && p2 > 0 && Math.abs(p2 - p2n) < 0.01) nds = 0;
 
             if (fieldName === 'PRICE2N' && p2n > 0) {
                 const ndsRate = 1.0 + (nds / 100.0);
@@ -116,7 +118,7 @@ export const NaklFormatDriver = {
         };
     },
 
-    getColumnDefinitions(schema, issuesMap) {
+    getColumnDefinitions(schema, issuesMap, getIssueForCell) {
         const cols = [
             { title: '#', formatter: 'rownum', hozAlign: 'center', width: 45, headerSort: false, frozen: true, resizable: false }
         ];
@@ -153,7 +155,9 @@ export const NaklFormatDriver = {
                     const val = cell.getValue();
                     const el = cell.getElement();
                     const issueKey = rowIdx !== null ? `${rowIdx}_${fieldKey}` : null;
-                    const issue = (issuesMap && issueKey) ? issuesMap.get(issueKey) : null;
+                    const issue = typeof getIssueForCell === 'function'
+                        ? getIssueForCell(cell.getRow(), fieldKey)
+                        : ((issuesMap && issueKey) ? issuesMap.get(issueKey) : null);
 
                     if (el) {
                         el.classList.remove('flk-critical', 'flk-warning', 'flk-info');

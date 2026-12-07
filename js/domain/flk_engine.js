@@ -17,6 +17,34 @@ export class FLKEngine {
     static RU_REG_PATTERNS = /^(?:рзн|фср|фс|ру)\s*№?\s*[а-яА-Я0-9/]+/i;
     static DUMMY_SERIES = /^(?:000000|123456|тест|test|xxxxx|000|---|null|none)$/i;
 
+    static getActiveRules() {
+        const defaults = {
+            chkAutoMath: true,
+            chkZeroVat: true,
+            chkPadZeros: true,
+            chkGtdRu: true,
+            chkEan13: true,
+            chkExpDate: true,
+            chkCryptoDataMatrix: true
+        };
+
+        try {
+            if (typeof localStorage === 'undefined') return defaults;
+            const rawRules = localStorage.getItem('pharmagate_flk_rules');
+            if (!rawRules) return defaults;
+            const savedRules = JSON.parse(rawRules);
+            if (!savedRules || typeof savedRules !== 'object' || Array.isArray(savedRules)) {
+                throw new TypeError('Ожидался объект настроек ФЛК');
+            }
+            Object.keys(defaults).forEach(rule => {
+                if (typeof savedRules[rule] === 'boolean') defaults[rule] = savedRules[rule];
+            });
+        } catch (error) {
+            console.warn('[FLKEngine] Не удалось загрузить настройки ФЛК; применены значения по умолчанию.', error);
+        }
+        return defaults;
+    }
+
     /**
      * Валидация массива строк накладной по правилам ФЛК
      * @param {Object} schema 
@@ -26,6 +54,7 @@ export class FLKEngine {
      */
     static validateDocument(schema, records, profileKey = "neofarm") {
         const issues = [];
+        const rules = this.getActiveRules();
         if (!records || records.length === 0) {
             issues.push(new ValidationIssue("CRITICAL", "GLOBAL", 0, "Документ пуст: нет строк номенклатуры!", "EMPTY_DOC", "ERR_EMPTY_DOCUMENT", false));
             return issues;
@@ -65,7 +94,12 @@ export class FLKEngine {
 
             // 2. Дубликаты строк (CODEPST + SER)
             if (codepst && ser && ser !== "Б/С") {
-                const comboKey = `${codepst}_${ser}`;
+                const comboKey = JSON.stringify([
+                    String(rec.NDOC || '').trim(),
+                    String(rec.PODRCD || '').trim(),
+                    codepst,
+                    ser
+                ]);
                 if (seenCombos.has(comboKey)) {
                     issues.push(new ValidationIssue("CRITICAL", "CODEPST", rowNum, `Дубликат позиции: артикул '${codepst}' с серией '${ser}' уже в строке ${seenCombos.get(comboKey)}`, "DUPLICATE_ITEM", "ERR_DUPLICATE_ROW", false));
                 } else {
@@ -82,7 +116,8 @@ export class FLKEngine {
             }
             if (qnt > 0 && p2 > 0) {
                 const expectedSum = PharmaMath.roundMoney(qnt * p2);
-                if (Math.abs(expectedSum - sumstr) > 0.0) {
+                const differenceInCents = Math.abs(Math.round(expectedSum * 100) - Math.round(sumstr * 100));
+                if (rules.chkAutoMath && differenceInCents > 1) {
                     issues.push(new ValidationIssue("WARNING", "SUMSTR", rowNum, `Расхождение сумм: расчет QNT*PRICE2 = ${expectedSum.toFixed(2)}, в файле = ${sumstr.toFixed(2)}`, "MATH_MISMATCH", "ERR_MATH_BALANCE", true));
                 }
             }
@@ -94,8 +129,8 @@ export class FLKEngine {
                 const daysLeft = DateEngine.getDaysLeft(gDate);
                 if (daysLeft <= 0) {
                     issues.push(new ValidationIssue("CRITICAL", "GDATE", rowNum, `Просроченный препарат! Срок истёк (${DateEngine.formatForUI(gDate)})`, "EXPIRED", "ERR_EXPIRED_DRUG", false));
-                } else if (daysLeft < 90) {
-                    issues.push(new ValidationIssue("WARNING", "GDATE", rowNum, `Критический остаточный срок (< 90 дн.): осталось ${daysLeft} дн.`, "SHORT_SHELF_LIFE", "ERR_SHORT_SHELF_LIFE", true));
+                } else if (rules.chkExpDate && daysLeft < 180) {
+                    issues.push(new ValidationIssue("WARNING", "GDATE", rowNum, `Остаточный срок менее 180 дней: осталось ${daysLeft} дн.`, "SHORT_SHELF_LIFE", "ERR_SHORT_SHELF_LIFE", true));
                 }
                 if (dMade && new Date(dMade) >= new Date(gDate)) {
                     issues.push(new ValidationIssue("CRITICAL", "DATEMADE", rowNum, `Дата выпуска (${DateEngine.formatForUI(dMade)}) позже или равна сроку годности (${DateEngine.formatForUI(gDate)})`, "DATE_ANOMALY", "ERR_DATEMADE_AFTER_GDATE", false));
@@ -103,11 +138,17 @@ export class FLKEngine {
             }
 
             // 5. Штрихкод EAN-13
-            if (rec.EAN13) {
-                const eanStr = String(rec.EAN13).trim();
-                if (!GS1BarcodeValidator.validateEan13(eanStr)) {
-                    issues.push(new ValidationIssue("WARNING", "EAN13", rowNum, `Некорректная контрольная сумма EAN-13 (${eanStr})`, "INVALID_EAN", "ERR_INVALID_EAN13", true));
-                }
+            if (rules.chkEan13) {
+                ['EAN13', 'GTIN'].forEach(field => {
+                    if (!rec[field]) return;
+                    GS1BarcodeValidator.splitBarcodes(rec[field]).forEach(barcode => {
+                        if (!GS1BarcodeValidator.isPlaceholderBarcode(barcode) &&
+                            !GS1BarcodeValidator.validateBarcode(barcode)) {
+                            const type = GS1BarcodeValidator.getBarcodeType(barcode);
+                            issues.push(new ValidationIssue("WARNING", field, rowNum, `Некорректный контрольный разряд ${type} (${barcode})`, "INVALID_EAN", "ERR_INVALID_EAN13", true));
+                        }
+                    });
+                });
             }
 
             // 6. Правила Триады Катрена
@@ -128,7 +169,7 @@ export class FLKEngine {
             // 8. ГТД для товаров РФ
             const isRussia = PharmaVocabulary.normalizeCountry(rec.CNTR) === "Россия";
             const gtd = String(rec.NUMGTD || '').trim();
-            if (isRussia && gtd && gtd.toLowerCase() !== 'б/гтд' && this.RU_REG_PATTERNS.test(gtd)) {
+            if (rules.chkGtdRu && isRussia && gtd && gtd.toLowerCase() !== 'б/гтд' && this.RU_REG_PATTERNS.test(gtd)) {
                 issues.push(new ValidationIssue("WARNING", "NUMGTD", rowNum, `Номер РУ ('${gtd}') в поле ГТД для товара РФ. Должно стоять 'б/гтд'.`, "GTD_RU_MISMATCH", "ERR_GTD_VS_RU_CLASSIFICATION", true));
             }
 
@@ -182,6 +223,7 @@ export class FLKEngine {
     static autoRepairRecords(schema, records, profileKey = "neofarm", aggressive = true, mathPolicy = "strict") {
         let fixedCount = 0;
         const logs = [];
+        const rules = this.getActiveRules();
 
         if (!records || records.length === 0) {
             return { repairedRecords: [], fixedCount: 0, logs: [] };
@@ -209,7 +251,7 @@ export class FLKEngine {
             if (out.CODEPST) {
                 const origCode = String(out.CODEPST);
                 let cleanCode = EncodingGuard.sanitizeCodepstProtek(origCode);
-                if (/^\d+$/.test(cleanCode) && cleanCode.length < 6) {
+                if (rules.chkPadZeros && /^\d+$/.test(cleanCode) && cleanCode.length < 6) {
                     cleanCode = cleanCode.padStart(6, '0');
                     logs.push(`Строка ${rowNum}: Артикул дополнен нулями ➔ '${cleanCode}'`);
                 }
@@ -233,7 +275,7 @@ export class FLKEngine {
 
             // ПАСС 4: Реклассификация РУ и ГТД для товаров РФ
             const isRussia = PharmaVocabulary.normalizeCountry(out.CNTR) === "Россия";
-            if (isRussia) {
+            if (rules.chkGtdRu && isRussia) {
                 const gtdStr = String(out.NUMGTD || '').trim();
                 if (this.RU_REG_PATTERNS.test(gtdStr)) {
                     if (!out.SERTIF || out.SERTIF === '-') out.SERTIF = gtdStr;
@@ -259,18 +301,17 @@ export class FLKEngine {
             const sumsnds = PharmaMath.cleanDecimal(out.SUMSNDS, 0.0);
             const ndsRaw = out.NDS;
 
-            let nds = 10;
-            if ((p2 > 0 && Math.abs(p2 - p2n) < 0.01) || (sumsnds === 0 && p2 > 0) || String(ndsRaw) === '0') {
+            const parsedNds = parseInt(ndsRaw, 10);
+            let nds = Number.isInteger(parsedNds) && String(ndsRaw ?? '').trim() !== '' ? parsedNds : 10;
+            if (rules.chkZeroVat && ((p2 > 0 && Math.abs(p2 - p2n) < 0.01) || (sumsnds === 0 && p2 > 0))) {
                 nds = 0;
-            } else if (ndsRaw !== undefined && ndsRaw !== null && String(ndsRaw).trim() !== '') {
-                nds = parseInt(ndsRaw, 10) || 10;
             }
 
             out.QNT = qnt;
             out.PRICE2 = p2;
             out.NDS = nds;
 
-            if (mathPolicy === "strict" && p2 > 0) {
+            if (rules.chkAutoMath && mathPolicy === "strict" && p2 > 0) {
                 const fin = PharmaMath.calculateLine(qnt, p2, nds);
                 out.PRICE2N = fin.price2n;
                 out.SUMSTR = fin.sumstr;
@@ -279,24 +320,28 @@ export class FLKEngine {
 
             // Восстановление цены изготовителя PRICE1 (для Триады Катрена)
             const p1 = PharmaMath.cleanDecimal(out.PRICE1, 0.0);
-            if (p1 <= 0 && p2 > 0) {
+            if (rules.chkAutoMath && p1 <= 0 && p2 > 0) {
                 const ndsRate = 1.0 + (nds / 100.0);
                 out.PRICE1 = PharmaMath.roundMoney(p2 / ndsRate);
                 fixedCount++;
             }
 
             // ПАСС 7: Штрихкоды EAN-13 (GS1 Modulo-10) и генерация GTIN-14
-            if (out.EAN13) {
-                const repEan = GS1BarcodeValidator.repairEan13(out.EAN13);
-                if (repEan.isModified) {
-                    out.EAN13 = repEan.ean13;
+            if (rules.chkEan13) {
+                ['EAN13', 'GTIN'].forEach(field => {
+                    if (!out[field]) return;
+                    const repaired = GS1BarcodeValidator.repairEan13(out[field]);
+                    if (repaired.isModified) {
+                        out[field] = repaired.ean13;
+                        fixedCount++;
+                    }
+                });
+                const eanTokens = GS1BarcodeValidator.splitBarcodes(out.EAN13);
+                if (!out.GTIN && eanTokens.length === 1 && GS1BarcodeValidator.validateEan13(eanTokens[0])) {
+                    out.GTIN = `0${eanTokens[0]}`;
+                    out.MARK = 1;
                     fixedCount++;
                 }
-            }
-            if (!out.GTIN && out.EAN13 && out.EAN13.length === 13) {
-                out.GTIN = `0${out.EAN13}`;
-                out.MARK = 1;
-                fixedCount++;
             }
 
             // ПАСС 8: Очистка фиктивных GUID в SUBJID для НЕО-ФАРМ

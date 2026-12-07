@@ -17,6 +17,8 @@
  * © 2026 Alexander Talents Agency. All Rights Reserved.
  */
 
+import { PharmaMath } from '../engine/pharma_math.js';
+
 export class CrossPlatformHub {
     constructor(appInstance) {
         this.app = appInstance;
@@ -792,7 +794,8 @@ export class CrossPlatformHub {
             const med = meds[(i - 1) % meds.length];
             const qnt = ((i % 8) + 1) * 5;
             let price2 = med.price;
-            let sumstr = Math.round(qnt * price2 * 100) / 100;
+            const line = PharmaMath.calculateLine(qnt, price2, med.nds);
+            let sumstr = line.sumstr;
 
             // Намеренные ошибки ФЛК для демонстрации возможностей анализатора
             if (i === 3) sumstr += 50.0; // Ошибка математики суммы
@@ -810,11 +813,13 @@ export class CrossPlatformHub {
                 NAME: med.name,
                 SER: `Б-${String(202500 + i).slice(-4)}`,
                 QNT: qnt,
+                PRICE1: price2,
                 PRICE2: price2,
+                PRICE2N: line.price2n,
                 SUMSTR: sumstr,
-                SUMSNDS: sumstr,
+                SUMSNDS: line.sumsnds,
                 NDS: med.nds,
-                DATESROK: dateSrok,
+                GDATE: dateSrok,
                 CNTR: med.cntr,
                 FIRM: med.firm,
                 REGPRC: med.isZh ? Math.round(price2 * 0.95 * 100) / 100 : 0.0,

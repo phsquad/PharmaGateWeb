@@ -246,6 +246,11 @@ export class PharmaGateWebOS {
                     <option value="grid_2x2" class="bg-slate-900">⊞ 2×2</option>
                     <option value="focus" class="bg-slate-900">⛶ Фокус</option>
                 </select>
+                <div id="hudFinancialSummary" class="hidden lg:flex items-center gap-2 bg-[#090d16] px-2.5 py-1 rounded-lg border border-slate-800 font-mono text-[11px] whitespace-nowrap">
+                    <b id="hudTotalSum" class="text-emerald-400">0.00 ₽</b><span class="text-slate-600">·</span>
+                    <span class="text-slate-300"><b id="hudItemsCount">0</b> поз.</span><span class="text-slate-600">·</span>
+                    <span id="hudReadinessBadge" class="text-emerald-400 font-bold">100%</span>
+                </div>
                 <button onclick="document.querySelectorAll('.os-window:not(.minimized)').forEach(w => window.PharmaGate.minimizeApp(w.id))" class="w-9 h-9 rounded-xl bg-white/5 hover:bg-white/12 border border-white/10 flex items-center justify-center text-sm text-slate-300 hover:text-white cursor-pointer transition-all shrink-0">🖥️</button>`;
         }
 
@@ -1500,6 +1505,16 @@ export class PharmaGateWebOS {
         }
     }
 
+    runAutoRepair() {
+        const oldRecords = this.records.map(record => ({ ...record }));
+        const { repairedRecords, fixedCount } = FLKEngine.autoRepairRecords(this.schema, this.records, this.activeProfileKey);
+        this._saveBatchDiff(oldRecords, repairedRecords, `Авто-Ремонт (${fixedCount})`);
+        this.records = repairedRecords;
+        this.mainGrid.updateData(this.records, this.schema, []);
+        this._revalidateDocument();
+        this._showToast(`🎉 Супер Авто-Ремонт 99% завершен: устранено ${fixedCount} замечаний!`);
+    }
+
     /**
      * Валидация документа и обновление сводки (HUD / Гаджеты / Прогресс-бар)
      * @private
@@ -1515,8 +1530,17 @@ export class PharmaGateWebOS {
 
         const runFullAudit = () => {
             const flk = FLKEngine.validateDocument(this.schema, this.records, this.activeProfileKey);
-            const fraud = CommercialGuard.inspect(this.records);
-            this.issues = [...flk, ...fraud];
+            const fraud = CommercialGuard.inspect(this.records, FLKEngine.getActiveRules());
+            const severityWeights = { CRITICAL: 3, WARNING: 2, INFO: 1 };
+            const merged = new Map();
+            [...flk, ...fraud].forEach(issue => {
+                const key = `${issue.rowIndex || 0}_${String(issue.field || '').trim().toUpperCase()}`;
+                const current = merged.get(key);
+                if (!current || (severityWeights[issue.severity] || 0) > (severityWeights[current.severity] || 0)) {
+                    merged.set(key, issue);
+                }
+            });
+            this.issues = Array.from(merged.values());
             if (this.mainGrid) this.mainGrid.updateIssues(this.issues);
             this._updateDocumentSummary();
 
@@ -1713,15 +1737,7 @@ export class PharmaGateWebOS {
             this.crossPlatform?.generateDemoPharmaInvoice(50);
         });
 
-        document.getElementById('btnAutoRepair')?.addEventListener('click', () => {
-            const oldRecords = this.records.map(record => ({ ...record }));
-            const { repairedRecords, fixedCount } = FLKEngine.autoRepairRecords(this.schema, this.records, this.activeProfileKey);
-            this._saveBatchDiff(oldRecords, repairedRecords, `Авто-Ремонт (${fixedCount})`);
-            this.records = repairedRecords;
-            this.mainGrid.updateData(this.records, this.schema, []);
-            this._revalidateDocument();
-            this._showToast(`🎉 Супер Авто-Ремонт 99% завершен: устранено ${fixedCount} замечаний!`);
-        });
+        document.getElementById('btnAutoRepair')?.addEventListener('click', () => this.runAutoRepair());
 
         document.getElementById('btnSaveDbf')?.addEventListener('click', () => {
             this.saveDocumentFile();
@@ -2895,7 +2911,7 @@ export class PharmaGateWebOS {
             'chkAutoMath', 'chkZeroVat', 'chkPadZeros', 'chkGtdRu',
             'chkEan13', 'chkExpDate', 'chkCryptoDataMatrix'
         ];
-        const savedRules = JSON.parse(localStorage.getItem('pharmagate_flk_rules') || '{}');
+        const savedRules = FLKEngine.getActiveRules();
         flkCheckboxes.forEach(id => {
             const el = document.getElementById(id);
             if (!el) return;
@@ -2968,7 +2984,7 @@ export class PharmaGateWebOS {
         this.shortcuts.bindGlobalListener({
             undo: () => this.undo(),
             redo: () => this.redo(),
-            auto_repair: () => document.getElementById('btnAutoRepair')?.click(),
+            auto_repair: () => this.runAutoRepair(),
             open_file: () => this.crossPlatform?.openNativeFileDialog() || document.getElementById('fileInput')?.click(),
             save_file: () => this.saveDocumentFile(),
             new_wizard: () => this.openApp('winWizard'),

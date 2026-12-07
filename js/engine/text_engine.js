@@ -155,4 +155,20 @@ export class EncodingGuard {
         if (s.endsWith('.0')) s = s.slice(0, -2);
         return s.replace(/[^a-zA-Z0-9а-яА-ЯёЁ\-_]/g, '').toUpperCase();
     }
+
+    static sanitizeBarcode(value) {
+        if (value === null || value === undefined) return "";
+        return String(value)
+            .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b\ufeff]/g, ' ')
+            .trim()
+            .replace(/(\d+)\.0(?=$|[\s,;|\/\\])/g, '$1');
+    }
+
+    static sanitizeSerial(value) {
+        if (value === null || value === undefined) return "";
+        return String(value)
+            .replace(/[\x00-\x1f\x7f\u200b\ufeff]/g, '')
+            .replace(/\s+/g, '')
+            .trim();
+    }
 }

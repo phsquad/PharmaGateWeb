@@ -1069,10 +1069,6 @@
         <button id="topBarDynamicIsland" onclick="window.PharmaGate.openApp('winEditor')" class="hidden sm:flex items-center gap-2.5 text-[11px] font-mono cursor-pointer">
             <span class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]"></span>
             <span id="topBarDocName" class="font-sans font-semibold text-slate-200 max-w-[160px] truncate">Накладная_№407.dbf</span>
-            <span class="text-slate-600">|</span>
-            <b id="hudTotalSum" class="text-emerald-400">0.00 ₽</b>
-            <span class="text-slate-600">·</span>
-            <span class="text-slate-300"><b id="hudItemsCount">0</b> поз.</span>
         </button>
         <div class="flex items-center gap-1.5 shrink-0">
             <button id="btnSystemTrayToggle" class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-mono cursor-pointer">
@@ -3482,7 +3478,7 @@
                             <span class="text-[10px] text-slate-400">Устранить ошибки ФЛК</span>
                         </button>
 
-                        <button onclick="window.PharmaGate.crossPlatform?.copyTableToClipboard(); window.PharmaGate.toggleStartMenu();" class="p-3 rounded-xl bg-slate-950/80 hover:bg-slate-800 border border-slate-800 flex flex-col gap-1 text-left transition-colors">
+                        <button onclick="window.PharmaGate.crossPlatform?.copyCurrentGridAsTsv(); window.PharmaGate.toggleStartMenu();" class="p-3 rounded-xl bg-slate-950/80 hover:bg-slate-800 border border-slate-800 flex flex-col gap-1 text-left transition-colors">
                             <span class="text-lg">📋</span>
                             <span class="font-semibold text-white">Копировать TSV</span>
                             <span class="text-[10px] text-slate-400">Для Excel / LibreOffice</span>
@@ -3562,10 +3558,10 @@
                 <span id="hudReadinessBadge" class="text-emerald-400 font-bold">100%</span>
             </div>
             <div class="relative">
-                <button id="btnSystemTrayToggle" class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#090d16] hover:bg-slate-800 text-slate-200 border border-slate-800 text-[11px] font-mono cursor-pointer transition-colors whitespace-nowrap">
-                    <span id="traySummaryNet" class="text-emerald-400 font-bold font-sans">НЕО-ФАРМ</span><span class="text-slate-600">·</span>
-                    <span id="traySummaryEnc" class="text-blue-400">CP866</span><span class="text-slate-600">·</span>
-                    <span id="traySummaryZoom" class="text-slate-300">100%</span><span class="text-[9px] text-slate-500">▴</span>
+                <button class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#090d16] hover:bg-slate-800 text-slate-200 border border-slate-800 text-[11px] font-mono cursor-pointer transition-colors whitespace-nowrap">
+                    <span class="text-emerald-400 font-bold font-sans">НЕО-ФАРМ</span><span class="text-slate-600">·</span>
+                    <span class="text-blue-400">CP866</span><span class="text-slate-600">·</span>
+                    <span class="text-slate-300">100%</span><span class="text-[9px] text-slate-500">▴</span>
                 </button>
                 <div id="systemTrayFlyout" class="hidden absolute right-0 bottom-full mb-2.5 w-80 bg-slate-900/98 backdrop-blur-2xl border border-slate-700/90 rounded-2xl shadow-2xl p-3.5 z-[99995] text-xs space-y-3">
                     <div class="flex items-center justify-between pb-2 border-b border-white/10">
@@ -3615,9 +3611,9 @@
                     </div>
                 </div>
             </div>
-            <button id="btnToggleQuickControlCenter" data-tooltip-title="🎨 Кастомизация Стола и Виджеты" data-tooltip-desc="Быстрое переключение тем, масштаба и виджетов." class="w-8 h-8 rounded-lg bg-[#090d16] border border-slate-800 hover:bg-slate-800 hover:border-blue-500/50 flex items-center justify-center text-sm cursor-pointer transition-colors">🎨</button>
-            <button id="systemClock" data-tooltip-title="🕒 Системное Время, Дата и Календарь" data-tooltip-desc="Календарь и регламентный таймер." class="font-mono text-slate-300 hover:text-white hover:bg-slate-800/80 px-2 py-0.5 rounded-lg transition-colors cursor-pointer flex flex-col items-end leading-tight border border-transparent hover:border-slate-700 shrink-0">
-                <span id="systemClockTime" class="font-bold text-[11px]">12:00</span><span id="systemClockDate" class="text-[9px] text-slate-400 font-normal">05.12.2026</span>
+            <button data-tooltip-title="🎨 Кастомизация Стола и Виджеты" data-tooltip-desc="Быстрое переключение тем, масштаба и виджетов." class="w-8 h-8 rounded-lg bg-[#090d16] border border-slate-800 hover:bg-slate-800 hover:border-blue-500/50 flex items-center justify-center text-sm cursor-pointer transition-colors">🎨</button>
+            <button data-tooltip-title="🕒 Системное Время, Дата и Календарь" data-tooltip-desc="Календарь и регламентный таймер." class="font-mono text-slate-300 hover:text-white hover:bg-slate-800/80 px-2 py-0.5 rounded-lg transition-colors cursor-pointer flex flex-col items-end leading-tight border border-transparent hover:border-slate-700 shrink-0">
+                <span class="font-bold text-[11px]">12:00</span><span class="text-[9px] text-slate-400 font-normal">05.12.2026</span>
             </button>
         </div>
     </footer>

@@ -82,6 +82,26 @@ export class PharmaMath {
 }
 
 export class GS1BarcodeValidator {
+    static cleanBarcodeToken(value) {
+        return String(value === null || value === undefined ? '' : value).trim().replace(/\.0$/, '');
+    }
+
+    static splitBarcodes(value) {
+        const raw = String(value === null || value === undefined ? '' : value).trim();
+        if (!raw) return [];
+        if (this.isPlaceholderBarcode(raw)) return [this.cleanBarcodeToken(raw)];
+        return raw.split(/[,;|\/\\\s]+/).map(token => this.cleanBarcodeToken(token)).filter(Boolean);
+    }
+
+    static isPlaceholderBarcode(value) {
+        const token = this.cleanBarcodeToken(value).toLowerCase();
+        if (!token || /^(?:0|нет|none|null|n\/a|na|[-—]+|б\/к|без штрихкода|нет штрихкода|нет данных|не указан|отсутствует)$/.test(token)) return true;
+        if (!/^\d+$/.test(token)) return false;
+        return /^0+$/.test(token) ||
+            (/^(\d)\1+$/.test(token) && token.length >= 8) ||
+            /^(?:12345678|1234567890123|12345678901234)$/.test(token);
+    }
+
     static calculateModulo10(digitsStr) {
         const clean = String(digitsStr || '').replace(/\D/g, '');
         if (!clean) return "";
@@ -99,42 +119,92 @@ export class GS1BarcodeValidator {
     }
 
     static validateEan13(ean) {
-        const clean = String(ean || '').replace(/\D/g, '');
+        const clean = this.cleanBarcodeToken(ean);
+        if (!/^\d+$/.test(clean)) return false;
         if (clean.length !== 13) return false;
         return clean[12] === this.calculateModulo10(clean.slice(0, 12));
     }
 
-    static repairEan13(val) {
-        let raw = String(val || '').trim();
-        if (raw.endsWith('.0')) raw = raw.slice(0, -2);
-        const clean = raw.replace(/\D/g, '');
+    static validateEan8(ean) {
+        const clean = this.cleanBarcodeToken(ean);
+        if (!/^\d{8}$/.test(clean)) return false;
+        return clean[7] === this.calculateModulo10(clean.slice(0, 7));
+    }
 
-        if (!clean) return { ean13: "", isModified: false, desc: "" };
+    static validateGtin14(gtin) {
+        const clean = this.cleanBarcodeToken(gtin);
+        if (!/^\d{14}$/.test(clean)) return false;
+        return clean[13] === this.calculateModulo10(clean.slice(0, 13));
+    }
 
-        if (clean.length === 14 && clean.startsWith('0')) {
-            const cand = clean.slice(1);
-            if (this.validateEan13(cand)) return { ean13: cand, isModified: true, desc: "EAN13 извлечен из GTIN-14" };
+    static validateBarcode(value) {
+        const clean = this.cleanBarcodeToken(value);
+        if (this.isPlaceholderBarcode(clean)) return true;
+        if (!/^\d+$/.test(clean)) return false;
+        if (clean.length === 8) return this.validateEan8(clean);
+        if (clean.length === 13) return this.validateEan13(clean);
+        if (clean.length === 14) return this.validateGtin14(clean);
+        return false;
+    }
+
+    static getBarcodeType(value) {
+        const length = this.cleanBarcodeToken(value).length;
+        if (length === 8) return 'EAN-8';
+        if (length === 13) return 'EAN-13';
+        if (length === 14) return 'GTIN-14';
+        return 'GS1';
+    }
+
+    static repairBarcode(value) {
+        const raw = String(value === null || value === undefined ? '' : value).trim();
+        const clean = this.cleanBarcodeToken(raw);
+        if (this.isPlaceholderBarcode(clean) || !/^\d+$/.test(clean)) {
+            return { barcode: raw, isModified: false, desc: '' };
+        }
+        if (this.validateBarcode(clean)) {
+            return { barcode: clean, isModified: clean !== raw, desc: 'Штрихкод GS1 валиден' };
         }
 
-        if (clean.length === 12) {
-            const check = this.calculateModulo10(clean);
-            return { ean13: `${clean}${check}`, isModified: true, desc: "Рассчитана контрольная сумма EAN-13" };
-        }
-
-        if (clean.length > 0 && clean.length < 12) {
+        let repaired = clean;
+        let desc = '';
+        if (clean.length === 7) {
+            repaired = `${clean}${this.calculateModulo10(clean)}`;
+            desc = 'Рассчитана контрольная сумма EAN-8';
+        } else if (clean.length === 8) {
+            repaired = `${clean.slice(0, 7)}${this.calculateModulo10(clean.slice(0, 7))}`;
+            desc = 'Исправлена контрольная сумма EAN-8';
+        } else if (clean.length === 12) {
+            repaired = `${clean}${this.calculateModulo10(clean)}`;
+            desc = 'Рассчитана контрольная сумма EAN-13';
+        } else if (clean.length === 13) {
+            repaired = `${clean.slice(0, 12)}${this.calculateModulo10(clean.slice(0, 12))}`;
+            desc = 'Исправлена контрольная сумма EAN-13';
+        } else if (clean.length === 14) {
+            repaired = `${clean.slice(0, 13)}${this.calculateModulo10(clean.slice(0, 13))}`;
+            desc = 'Исправлена контрольная сумма GTIN-14';
+        } else if (clean.length > 0 && clean.length < 12) {
             const padded = clean.padStart(12, '0');
-            const check = this.calculateModulo10(padded);
-            return { ean13: `${padded}${check}`, isModified: true, desc: "Дополнен нулями до 13 знаков" };
+            repaired = `${padded}${this.calculateModulo10(padded)}`;
+            desc = 'Дополнен нулями до EAN-13';
+        } else {
+            return { barcode: raw, isModified: false, desc: '' };
         }
 
-        if (clean.length === 13) {
-            if (this.validateEan13(clean)) {
-                return { ean13: clean, isModified: clean !== raw, desc: "EAN13 валиден" };
-            }
-            const recalc = `${clean.slice(0, 12)}${this.calculateModulo10(clean.slice(0, 12))}`;
-            return { ean13: recalc, isModified: true, desc: "Исправлена контрольная сумма EAN13" };
-        }
+        return { barcode: repaired, isModified: repaired !== raw, desc };
+    }
 
-        return { ean13: raw, isModified: false, desc: "" };
+    static repairEan13(val) {
+        const raw = String(val === null || val === undefined ? '' : val).trim();
+        const parts = raw.split(/([,;|\/\\\s]+)/);
+        let isModified = false;
+        const descriptions = [];
+        const repairedValue = parts.map(part => {
+            if (/^[,;|\/\\\s]+$/.test(part)) return part;
+            const result = this.repairBarcode(part);
+            if (result.isModified) isModified = true;
+            if (result.desc && !descriptions.includes(result.desc)) descriptions.push(result.desc);
+            return result.barcode;
+        }).join('');
+        return { ean13: repairedValue, isModified, desc: descriptions.join('; ') };
     }
 }

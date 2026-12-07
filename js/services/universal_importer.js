@@ -158,8 +158,12 @@ export class UniversalImporter {
                 } else if (fieldRule.type === 'D') {
                     rowDict[targetKey] = DateEngine.parseAnyDate(v);
                 } else if (fieldRule.type === 'C') {
-                    if (['CODEPST', 'EAN13', 'GTIN', 'SER'].includes(targetKey)) {
+                    if (targetKey === 'CODEPST') {
                         rowDict[targetKey] = EncodingGuard.sanitizeCodepstProtek(String(v || ''));
+                    } else if (['EAN13', 'GTIN'].includes(targetKey)) {
+                        rowDict[targetKey] = EncodingGuard.sanitizeBarcode(v);
+                    } else if (targetKey === 'SER') {
+                        rowDict[targetKey] = EncodingGuard.sanitizeSerial(v);
                     } else {
                         rowDict[targetKey] = EncodingGuard.sanitizeText366(String(v || ''));
                     }

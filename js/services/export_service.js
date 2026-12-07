@@ -16,6 +16,16 @@ import { PharmaMath } from '../engine/pharma_math.js';
 import { DateEngine } from '../engine/date_engine.js';
 import { DataMatrixParser, EncodingGuard } from '../engine/text_engine.js';
 
+function escapeXml(value) {
+    return String(value ?? '')
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+}
+
 // =========================================================================
 // 1. ПЕРЕВОД ДЕНЕЖНЫХ СУММ И КОЛИЧЕСТВА В ПРОПИСЬ НА РУССКОМ ЯЗЫКЕ
 // =========================================================================
@@ -289,15 +299,17 @@ export class UpdFns970Generator {
 
         const sellerInn = String(metaHeader.SENDER_INN || '7700123456').replace(/\D/g, '').padEnd(10, '0').slice(0, 10);
         const sellerKpp = String(metaHeader.SENDER_KPP || '770101001').replace(/\D/g, '').padEnd(9, '0').slice(0, 9);
-        const sellerName = EncodingGuard.sanitizeText366(metaHeader.SENDER_NAME || 'ООО «Поставщик»');
+        const sellerName = escapeXml(String(metaHeader.SENDER_NAME || 'ООО «Поставщик»').trim());
 
         const buyerInn = String(metaHeader.RCV_INN || '7711987654').replace(/\D/g, '').padEnd(10, '0').slice(0, 10);
         const buyerKpp = String(metaHeader.RCV_KPP || '771101001').replace(/\D/g, '').padEnd(9, '0').slice(0, 9);
-        const buyerName = EncodingGuard.sanitizeText366(metaHeader.RCV_NAME || 'ООО «Аптечная Сеть»');
-        const buyerPodrcd = String(metaHeader.PODRCD || (records[0] ? records[0].PODRCD : '001') || '001').trim();
+        const buyerName = escapeXml(String(metaHeader.RCV_NAME || 'ООО «Аптечная Сеть»').trim());
+        const buyerPodrcd = escapeXml(String(metaHeader.PODRCD || (records[0] ? records[0].PODRCD : '001') || '001').trim());
 
-        const contractNum = String(metaHeader.CONTRACT_NUM || 'ДОГ-2026/01').trim();
-        const contractDateFns = metaHeader.CONTRACT_DATE ? DateEngine.formatForUI(metaHeader.CONTRACT_DATE) : docDateFns;
+        const contractNum = escapeXml(String(metaHeader.CONTRACT_NUM || 'ДОГ-2026/01').trim());
+        const contractDateFns = escapeXml(
+            metaHeader.CONTRACT_DATE ? DateEngine.formatForUI(metaHeader.CONTRACT_DATE) : docDateFns
+        );
 
         // Генерация GUID и ИдФайл ФНС: ON_NSCHFDOPPR_{ИдПолуч}_{ИдОтпр}_{Дата}_{GUID}
         const guid = (crypto.randomUUID ? crypto.randomUUID() : 'A1B2C3D4-E5F6-7890-ABCD-EF1234567890').toUpperCase();
@@ -333,8 +345,8 @@ export class UpdFns970Generator {
             totalNds += sumsnds;
             totalSumNoNds += sumNoNds;
 
-            const nameSanitized = EncodingGuard.sanitizeText366(r.NAME || `Товар ${rowNum}`);
-            const codePst = EncodingGuard.sanitizeCodepstProtek(r.CODEPST || `${rowNum}`);
+            const nameXml = escapeXml(String(r.NAME || `Товар ${rowNum}`).trim());
+            const codePst = escapeXml(EncodingGuard.sanitizeCodepstProtek(r.CODEPST || `${rowNum}`));
             const serVal = String(r.SER || 'б/с').trim();
             const gDateIso = DateEngine.parseAnyDate(r.GDATE) || "";
             const dMadeIso = DateEngine.parseAnyDate(r.DATEMADE) || "";
@@ -352,26 +364,26 @@ export class UpdFns970Generator {
                 rawCisArray.forEach(c => {
                     const parsed = DataMatrixParser.parse(c);
                     if (parsed.isValid && parsed.fullKiz) {
-                        kizXml += `<КИЗ>${parsed.fullKiz}</КИЗ>`;
+                        kizXml += `<КИЗ>${escapeXml(parsed.fullKiz)}</КИЗ>`;
                     }
                 });
                 kizXml += '</НомСредИдент>';
             } else if (gtinVal && gtinVal.length === 14) {
                 const serPadded = serVal.padEnd(13, '0').slice(0, 13);
-                kizXml = `<НомСредИдент><КИЗ>01${gtinVal}21${serPadded}</КИЗ></НомСредИдент>`;
+                kizXml = `<НомСредИдент><КИЗ>01${escapeXml(gtinVal)}21${escapeXml(serPadded)}</КИЗ></НомСредИдент>`;
             }
 
             tableRowsXml += `
-      <СведТов НомСтр="${rowNum}" НаимТов="${nameSanitized}" ОКЕИ_Тов="796" КолТов="${qnt.toFixed(3)}" ЦенаТов="${p2n.toFixed(2)}" СтТовБезНДС="${sumNoNds.toFixed(2)}" НалСт="${ndsRateStr}" СумНал="${sumsnds.toFixed(2)}" СтТовУчНал="${sumstr.toFixed(2)}">
+      <СведТов НомСтр="${rowNum}" НаимТов="${nameXml}" ОКЕИ_Тов="796" КолТов="${qnt.toFixed(3)}" ЦенаТов="${p2n.toFixed(2)}" СтТовБезНДС="${sumNoNds.toFixed(2)}" НалСт="${ndsRateStr}" СумНал="${sumsnds.toFixed(2)}" СтТовУчНал="${sumstr.toFixed(2)}">
         <Акциз><БезАкциз>без акциза</БезАкциз></Акциз>
-        <ДопСведТов НомСтр="${rowNum}" НаимТов="${nameSanitized}" ПрТовРаб="1" КодТов="${codePst}">
+        <ДопСведТов НомСтр="${rowNum}" НаимТов="${nameXml}" ПрТовРаб="1" КодТов="${codePst}">
           ${kizXml}
           <ТекстИнф ИдентТекст="PRICE1" ЗначТекст="${p1Val.toFixed(2)}"/>
-          <ТекстИнф ИдентТекст="SER" ЗначТекст="${serVal}"/>
-          <ТекстИнф ИдентТекст="GDATE" ЗначТекст="${gDateIso}"/>
+          <ТекстИнф ИдентТекст="SER" ЗначТекст="${escapeXml(serVal)}"/>
+          <ТекстИнф ИдентТекст="GDATE" ЗначТекст="${escapeXml(gDateIso)}"/>
           <ТекстИнф ИдентТекст="PODRCD" ЗначТекст="${buyerPodrcd}"/>
-          ${dMadeIso ? `<ТекстИнф ИдентТекст="DATEMADE" ЗначТекст="${dMadeIso}"/>` : ''}
-          ${numGtdVal && numGtdVal !== 'б/гтд' ? `<ТекстИнф ИдентТекст="NUMGTD" ЗначТекст="${numGtdVal}"/>` : ''}
+          ${dMadeIso ? `<ТекстИнф ИдентТекст="DATEMADE" ЗначТекст="${escapeXml(dMadeIso)}"/>` : ''}
+          ${numGtdVal && numGtdVal !== 'б/гтд' ? `<ТекстИнф ИдентТекст="NUMGTD" ЗначТекст="${escapeXml(numGtdVal)}"/>` : ''}
           ${regPrcVal > 0 ? `<ТекстИнф ИдентТекст="PRICE_REG" ЗначТекст="${regPrcVal.toFixed(2)}"/>` : ''}
         </ДопСведТов>
       </СведТов>`;
@@ -384,7 +396,7 @@ export class UpdFns970Generator {
         const xmlString = `<?xml version="1.0" encoding="windows-1251"?>
 <Файл ИдФайл="${fileId}" ВерсПрог="PharmaGate EDI Pro 2026" ВерсФорм="5.02">
   <СвУчДокОбор ИдОтпр="${sellerInn}" ИдПолуч="${buyerInn}"/>
-  <Документ КНД="1115131" Функция="СЧФДОП" ПорядНомСчФ="${ndoc}" ДатаСчФ="${docDateFns}" ВремяСчФ="${new Date().toLocaleTimeString('ru-RU')}" ВидОперации="ПродажаЛП">
+  <Документ КНД="1115131" Функция="СЧФДОП" ПорядНомСчФ="${escapeXml(ndoc)}" ДатаСчФ="${escapeXml(docDateFns)}" ВремяСчФ="${escapeXml(new Date().toLocaleTimeString('ru-RU'))}" ВидОперации="ПродажаЛП">
     <СвСчФакт>
       <СвПрод>
         <ИдСв>
@@ -446,8 +458,10 @@ export class UpdFns970Generator {
                 bytes[i] = 184; // ё
             } else if (code === 0x2116) {
                 bytes[i] = 78;  // № -> N
-            } else if (code === 0x00AB || code === 0x00BB) {
-                bytes[i] = 34;  // « » -> "
+            } else if (code === 0x00AB) {
+                bytes[i] = 0xAB;
+            } else if (code === 0x00BB) {
+                bytes[i] = 0xBB;
             } else if (code === 0x2014 || code === 0x2013) {
                 bytes[i] = 45;  // — -> -
             } else {

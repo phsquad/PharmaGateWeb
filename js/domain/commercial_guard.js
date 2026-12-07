@@ -21,7 +21,7 @@ export class CommercialGuard {
      * @param {Array<Object>} records 
      * @returns {Array<ValidationIssue>}
      */
-    static inspect(records) {
+    static inspect(records, rules = {}) {
         const anomalies = [];
         if (!records || records.length === 0) return anomalies;
 
@@ -43,7 +43,12 @@ export class CommercialGuard {
 
             // 1. Дубликаты товарных позиций (CODEPST + SER)
             if (codepst && ser && ser !== "Б/С") {
-                const comboKey = `${codepst}_${ser}`;
+                const comboKey = JSON.stringify([
+                    String(rec.NDOC || '').trim(),
+                    String(rec.PODRCD || '').trim(),
+                    codepst,
+                    ser
+                ]);
                 if (seenItems.has(comboKey)) {
                     const firstRow = seenItems.get(comboKey);
                     anomalies.push(new ValidationIssue(
@@ -58,7 +63,7 @@ export class CommercialGuard {
 
             // 2. Дубликаты маркировки DataMatrix KIZ (Base62)
             const rawCisArray = rec.RAW_CIS_ARRAY || [];
-            if (Array.isArray(rawCisArray)) {
+            if (rules.chkCryptoDataMatrix !== false && Array.isArray(rawCisArray)) {
                 rawCisArray.forEach(kiz => {
                     const cleanKiz = String(kiz || '').trim();
                     if (cleanKiz) {
@@ -104,10 +109,10 @@ export class CommercialGuard {
                         `ПРОСРОЧЕННЫЙ ПРЕПАРАТ в строке ${rowNum}: Срок истёк (${DateEngine.formatForUI(gDate)})! Реализация запрещена ст. 57 ФЗ №61.`,
                         "EXPIRED_DRUG", "ERR_EXPIRED_DRUG", false
                     ));
-                } else if (daysLeft < 90) {
+                } else if (rules.chkExpDate !== false && daysLeft < 180) {
                     anomalies.push(new ValidationIssue(
                         "WARNING", "GDATE", rowNum,
-                        `Критический остаточный срок в строке ${rowNum}: Осталось ${daysLeft} дн. (${DateEngine.formatForUI(gDate)}). Риск возврата сетью!`,
+                        `Остаточный срок менее 180 дней в строке ${rowNum}: Осталось ${daysLeft} дн. (${DateEngine.formatForUI(gDate)}).`,
                         "SHORT_SHELF_LIFE", "ERR_SHORT_SHELF_LIFE", true
                     ));
                 }

@@ -1045,10 +1045,8 @@ export class GuideService {
         this.lang = lang;
         localStorage.setItem('pharmagate_guide_lang', lang);
         this.render();
-        this.app.showToast?.(
-            lang === 'ru' ? '🇷🇺 Язык гида переключен на русский' : '🇬🇧 Guide language switched to English',
-            'info',
-            2000
+        this.app._showToast?.(
+            lang === 'ru' ? '🇷🇺 Язык гида переключен на русский' : '🇬🇧 Guide language switched to English'
         );
     }
 
