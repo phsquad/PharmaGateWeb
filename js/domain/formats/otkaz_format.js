@@ -1,3 +1,4 @@
+import { decimal, expiryDate } from '../../engine/edge_case_guard.js';
 /**
  * js/domain/formats/otkaz_format.js - Драйвер файла дефектуры и отказов поставки (otkaz.dbf).
  * 
@@ -123,9 +124,9 @@ export const OtkazFormatDriver = {
                 const val = r[key];
 
                 if (f.type === 'D') {
-                    out[key] = DateEngine.parseAnyDate(val) || null;
+                    out[key] = expiryDate(val) || (val == null || val === '' ? null : val);
                 } else if (f.type === 'N' || f.type === 'F') {
-                    out[key] = PharmaMath.cleanDecimal(val, 0.0);
+                    const n=decimal(val); out[key]=Number.isNaN(n)?val:n;
                 } else {
                     out[key] = EncodingGuard.sanitizeText366(String(val !== null && val !== undefined ? val : ''));
                 }
@@ -143,11 +144,11 @@ export const OtkazFormatDriver = {
         const fieldRule = schema?.fields?.find(f => f.name.toUpperCase() === fieldName);
 
         if (fieldRule?.type === 'D') {
-            rowData[fieldName] = DateEngine.parseAnyDate(rawVal) || '';
+            rowData[fieldName] = expiryDate(rawVal) || (rawVal??'');
         } else if (fieldRule?.type === 'N' || fieldRule?.type === 'F') {
-            rowData[fieldName] = PharmaMath.cleanDecimal(rawVal, 0.0);
+            const n=decimal(rawVal); rowData[fieldName]=Number.isNaN(n)?rawVal:n;
         } else if (fieldName === 'CODEPST') {
-            rowData[fieldName] = EncodingGuard.sanitizeCodepstProtek(String(rawVal || ''));
+            rowData[fieldName] = String(rawVal??'');
         } else {
             rowData[fieldName] = EncodingGuard.sanitizeText366(String(rawVal || ''));
         }

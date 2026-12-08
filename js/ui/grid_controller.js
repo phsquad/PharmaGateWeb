@@ -1,3 +1,4 @@
+import { EdgeCaseGuard, decimal, vatRate } from '../engine/edge_case_guard.js';
 /**
  * js/ui/grid_controller.js - Универсальный виртуальный табличный контроллер Tabulator.js.
  * 
@@ -443,14 +444,20 @@ export class GridController {
             this._editingBefore?.revision === this._viewRevision ? this._editingBefore.data : this.records[index];
         this._editingBefore = null;
         if (index < 0 || !before) return;
-        let updated = this.driver.onCellEdit(cell, { ...this.records[index], [field]: cell.getValue() }, this.schema);
+        const raw=cell.getValue(), key=field.toUpperCase();
+        const guard=EdgeCaseGuard.text(raw,{identifier:/^(CODEPST|SER|EAN13|GTIN|SGTIN|KIZ|CIS)$/.test(key),gs1:/^(SGTIN|KIZ|CIS)$/.test(key)});
+        const numberField=this.schema.fields.find(f=>f.name===key&&['N','F'].includes(f.type));
+        if(guard.issues.some(x=>x.severity==='CRITICAL')||key==='NDS'&&Number.isNaN(vatRate(raw))||numberField&&decimal(raw)!==null&&!Number.isFinite(decimal(raw))&&key!=='NDS'||['EAN13','GTIN'].includes(key)&&EdgeCaseGuard.barcode(raw).some(x=>x.severity==='CRITICAL')){
+            this._updateViewRow(row,index);globalThis.window?.PharmaGate?._showToast('Некорректное значение '+key+' — изменение отклонено');return;
+        }
+        let updated = this.driver.onCellEdit({getField:()=>field,getValue:()=>guard.value}, { ...this.records[index], [field]: guard.value }, this.schema);
         if (this.driver.id === 'nakl' && field.toUpperCase() === 'EAN13' && this.onEanLookup) {
             try { updated = this.onEanLookup(updated, this.schema) || updated; }
             catch (error) { console.warn('[EAN lookup]', error); }
         }
         this.records[index] = updated;
         this._updateViewRow(row, index);
-        this._notifyChange({ type: 'ROW_PATCH', index, before: { ...before }, after: { ...updated } });
+        this._notifyChange({ type: 'ROW_PATCH', index, manualField: field.toUpperCase(), manualValue:raw, before: { ...before }, after: { ...updated } });
     }
 
     _notifyChange(patch) {

@@ -1,0 +1,81 @@
+import { EdgeCaseGuard, decimal, vatRate, expiryDate } from '../engine/edge_case_guard.js';
+/** PharmaScan: pure parsing, mapping and document rules. No network or DOM. */
+import { DataMatrixParser } from '../engine/text_engine.js';
+import { GS1BarcodeValidator as GS1, PharmaMath } from '../engine/pharma_math.js';
+import { DateEngine } from '../engine/date_engine.js';
+import { parseWizardScan } from './editor_tools.js';
+import { JnvlpRegulatoryEngine } from './jnvlp_regions.js';
+import { MAPPING_1C_TO_SENTINEL } from '../services/universal_importer.js';
+import { ColumnPresetManager } from './column_presets.js';
+export const NETWORKS = ['1С','Протек','Катрен','Пульс','НЕО-ФАРМ','Ригла','Столички','Апрель','Другая сеть'];
+export const FIELDS = Object.freeze({ NAME:'Наименование', CODEPST:'Артикул', EAN13:'EAN / штрихкод', GTIN:'GTIN', BARCODE:'Code 128 / иной код', PRICE2:'Цена с НДС', PRICE1:'Цена производителя без НДС', NDS:'НДС, %', REGPRC:'Реестровая цена', STOCK:'Остаток', SUPPLIER:'Поставщик', LOCATION:'Место хранения', FIRM:'Производитель', CNTR:'Страна', SER:'Серия', GDATE:'Годен до', TRADE:'Торговое название', INN:'МНН / действующее вещество', FORM:'Форма выпуска', DOSAGE:'Дозировка', PACK:'Упаковка', REGNO:'Номер РУ', KIND:'Категория', JNVLP:'ЖНВЛП', REFERENCE:'Источник записи' });
+const norm = v => String(v ?? '').trim().toUpperCase().replace(/Ё/g,'Е').replace(/[\s._%\-/]+/g,'');
+const aliases = { ШТРИХКОДЫ:'EAN13', КОДEAN:'EAN13', КОДШТРИХОВОЙ:'EAN13', ШТРИХОВОЙКОД:'EAN13', EAN8:'EAN13', EAN13:'EAN13', КОД128:'BARCODE', CODE128:'BARCODE', BARCODE128:'BARCODE', ОСТАТОК:'STOCK', ОСТАТКИ:'STOCK', ОСТАТОКНАСКЛАДЕ:'STOCK', ДОСТУПНО:'STOCK', СВОБОДНЫЙОСТАТОК:'STOCK', STOCK:'STOCK', BALANCE:'STOCK', QNT:'STOCK', КОЛИЧЕСТВО:'STOCK', КОЛВО:'STOCK', КВО:'STOCK', ПОСТАВЩИК:'SUPPLIER', КОНТРАГЕНТ:'SUPPLIER', SUPPLIER:'SUPPLIER', МЕСТОХРАНЕНИЯ:'LOCATION', СКЛАД:'LOCATION', ЯЧЕЙКА:'LOCATION', LOCATION:'LOCATION', WAREHOUSE:'LOCATION', ЦЕНАРОЗНИЧНАЯ:'PRICE2', РОЗНИЧНАЯЦЕНА:'PRICE2', ЦЕНАЗАКУПКИ:'PRICE2', PRICE:'PRICE2', ЦЕНАРЕАЛИЗАЦИИ:'PRICE2', СЕРИЯПАРТИИ:'SER', ПОЛНОЕНАИМЕНОВАНИЕ:'NAME', НОМЕНКЛАТУРАНАИМЕНОВАНИЕ:'NAME' };
+const baseAliases = Object.fromEntries(Object.entries(MAPPING_1C_TO_SENTINEL).map(([k,v])=>[norm(k),v==='QNT'?'STOCK':v]));
+const validGtin = s => /^\d{8}$|^\d{13}$|^\d{14}$/.test(s) && GS1.validateBarcode(s) && !GS1.isPlaceholderBarcode(s);
+export function barcodeKey(value) { const s=String(value??'').trim(); return validGtin(s) ? `g:${s.padStart(14,'0')}` : s && !/^\d{8}$|^\d{13}$|^\d{14}$/.test(s) ? `c:${s}` : ''; }
+export function parseScan(value, format='') {
+    const optical=['data_matrix','qr_code','code_128','ean_13','ean_8','itf'].includes(format);
+    // Optical decoders provide real control bytes. Do not reinterpret literal
+    // [GS]/<GS> sequences inside a decoded serial or cryptographic tail.
+    const original=optical?String(value??''):String(value??'').replace(/[\r\n]+$/,'').trim();
+    const aim=/^\](d2|C1|C0|E0|Q3)/i.exec(original)?.[1];
+    let raw=original.replace(/^\](?:d2|C1|C0|E0|Q3)/i,'');
+    if(!optical)raw=raw.replace(/\[GS\]|<GS>/g,'\x1d');
+    const leadingGS=raw.startsWith('\x1d');
+    raw=raw.replace(/^\x1d+/,'');
+    if (!raw || raw.length>512) throw Error('Пустой или слишком длинный код');
+    const gs1=aim?.toLowerCase()==='d2'||aim?.toUpperCase()==='C1'||aim?.toUpperCase()==='Q3'||(optical&&leadingGS)||((format==='data_matrix'||format==='qr_code')&&/^01\d{14}/.test(raw))||/^01\d{14}(?:21|17|10|91)/.test(raw)||raw.startsWith('(01)');
+    if (gs1) {
+        if (raw.startsWith('(01)')) raw=raw.replace(/\((01|10|17|21|91|92)\)/g,(_,ai,offset)=>(offset?'\x1d':'')+ai);
+        const strict=optical?{kind:'invalid'}:parseWizardScan(raw);
+        // Legacy parser is reused for artifact normalization; strict AI parsing prevents false dates inside serial/crypto.
+        const clean=optical?raw:DataMatrixParser.cleanScannerArtifacts(raw);
+        let fields;
+        if (strict.kind==='dm') fields={gtin:strict.gtin,serial:strict.serial,batch:strict.batchLot,expiry:strict.expDate,cryptoKey:strict.cryptoKey,cryptoTail:strict.cryptoTail};
+        else {
+            fields={}; const seen=new Set(); let rest=clean;
+            while(rest) {
+                rest=rest.replace(/^\x1d+/,''); if(!rest) break;
+                const ai=rest.slice(0,2); rest=rest.slice(2);
+                if(seen.has(ai)) throw Error('Повтор AI '+ai); seen.add(ai);
+                const lengths={'01':14,'17':6,'91':4};
+                let token; if(lengths[ai]) { token=rest.slice(0,lengths[ai]); rest=rest.slice(lengths[ai]); if(token.length!==lengths[ai]) throw Error('Неполный AI '+ai); }
+                else if(['10','21','92'].includes(ai)) { const i=rest.indexOf('\x1d'); token=i<0?rest:rest.slice(0,i); rest=i<0?'':rest.slice(i+1); if(!/^[!-~]{1,90}$/.test(token)||token.length>(ai==='92'?90:20)) throw Error('Некорректный AI '+ai); }
+                else throw Error('Неподдерживаемый AI '+ai);
+                if(ai==='01') fields.gtin=token;
+                if(ai==='21') fields.serial=token;
+                if(ai==='10') fields.batch=token;
+                if(ai==='91') fields.cryptoKey=token;
+                if(ai==='92') fields.cryptoTail=token;
+                if(ai==='17') { if(!/^\d{6}$/.test(token)) throw Error('Некорректная дата AI 17'); const y=2000+Number(token.slice(0,2)),m=Number(token.slice(2,4)),d=Number(token.slice(4)); const max=new Date(Date.UTC(y,m,0)).getUTCDate(); if(m<1||m>12||d>max) throw Error('Некорректная дата AI 17'); fields.expiry=`${y}-${token.slice(2,4)}-${String(d||max).padStart(2,'0')}`; }
+            }
+        }
+        if(!/^\d{14}$/.test(fields.gtin||'')||!validGtin(fields.gtin)) throw Error('Неверная контрольная цифра GTIN');
+        if(fields.cryptoKey&&!/^[!-~]{4}$/.test(fields.cryptoKey)) throw Error('Некорректный AI 91');
+        if(fields.cryptoTail&&!/^[!-~]{44,88}$/.test(fields.cryptoTail)) throw Error('Некорректный AI 92');
+        if(Boolean(fields.cryptoKey)!==Boolean(fields.cryptoTail)) throw Error('Неполный криптохвост');
+        return {...fields,kind:aim?.toUpperCase()==='C1'||format==='code_128'?'GS1-128':format==='qr_code'||aim?.toUpperCase()==='Q3'?'GS1 QR':'GS1 DataMatrix',raw,key:barcodeKey(fields.gtin),sgtin:fields.serial?fields.gtin+fields.serial:'',ean:fields.gtin.startsWith('0')?fields.gtin.slice(1):''};
+    }
+    if (format==='code_128'||aim?.toUpperCase()==='C0') return {kind:'Code 128',raw,key:`c:${raw}`,code:raw};
+    if (/^\d{8}$|^\d{13}$|^\d{14}$/.test(raw)) { if(!validGtin(raw)) throw Error('Неверная контрольная цифра штрихкода'); return {kind:raw.length===8?'EAN-8':raw.length===13?'EAN-13':'GTIN-14',raw,key:barcodeKey(raw),gtin:raw.padStart(14,'0'),ean:raw.length===14?(raw.startsWith('0')?raw.slice(1):''):raw}; }
+    if (format==='qr_code'||format==='data_matrix') { if(raw.length>100||/[\x00-\x1f\x7f]/.test(raw)) throw Error('Не товарный код: QR/DataMatrix должен содержать один короткий идентификатор'); return {kind:format==='qr_code'?'QR':'DataMatrix',raw,key:`c:${raw}`,code:raw}; }
+    if (!/^[\x20-\x7e]{1,100}$/.test(raw)) throw Error('Неподдерживаемый код');
+    return {kind:'Code 128 / ручной код',raw,key:`c:${raw}`,code:raw};
+}
+export function expiryStatus(value, now=new Date()) { if(!value) return {days:null,label:'Срок не указан',critical:false}; const iso=String(value); const t=Date.parse(iso+'T00:00:00Z'); if(!/^\d{4}-\d{2}-\d{2}$/.test(iso)||!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==iso) return {days:null,label:'Срок не распознан',critical:false}; const today=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()); const days=Math.round((t-today)/86400000); return {days,critical:days<180,label:days<0?`ПРОСРОЧЕНО (${Math.abs(days)} дн.)`:`${days} дн. до окончания`}; }
+export function suggestMapping(headers, network='Другая сеть', saved={}) {
+    const id={'Протек':'protek_excel','Катрен':'katren_excel','Пульс':'pulse_excel'}[network];
+    const preset=Object.fromEntries(Object.entries(ColumnPresetManager.DEFAULT_PRESETS[id]?.mapping||{}).map(([k,v])=>[norm(k),v==='QNT'?'STOCK':v]));
+    return Object.fromEntries(headers.map(h=>{ const n=norm(h); const candidate=Object.hasOwn(saved,h)?saved[h]:preset[n]||aliases[n]||baseAliases[n]||Object.keys(FIELDS).find(k=>norm(k)===n)||''; return [h,Object.hasOwn(FIELDS,candidate)?candidate:'']; }));
+}
+const text=v=>v==null?'':String(v).trim();
+const numeric=v=>{if(v==null||text(v)==='')return null;const n=Number(text(v).replace(/[\s\u00a0]/g,'').replace(',','.'));return Number.isFinite(n)?n:null;};
+export function mapProduct(row,mapping={}) { const out={}; for(const [k,v] of Object.entries(row||{})) {const field=mapping[k]; if(!Object.hasOwn(FIELDS,field)||v==null||v==='')continue; if(out[field]!=null&&out[field]!=='')continue; out[field]=field==='NDS'?(Number.isFinite(vatRate(v))?vatRate(v):null):['PRICE1','PRICE2','REGPRC','STOCK'].includes(field)?(Number.isFinite(decimal(v))?decimal(v):null):field==='GDATE'?(expiryDate(v)||String(v)):text(v); } return out; }
+export function productKeys(row) { return [...new Set([...([row.EAN13,row.GTIN].flatMap(v=>String(v??'').split(/[;,\n]/)).map(v=>barcodeKey(v)).filter(k=>k.startsWith('g:'))),...(row.BARCODE?[`c:${row.BARCODE}`]:[])].filter(Boolean))]; }
+export function lookupRows(rows,key) { const hits=rows.filter(r=>productKeys(r).includes(key)); if(!hits.length)return null; if(hits.length>1)return {ambiguous:true,count:hits.length}; return hits[0]; }
+export function retailEstimate(p,region) { const reg=numeric(p?.REGPRC),vat=numeric(p?.NDS),producer=numeric(p?.PRICE1); if(!(reg>0))return {label:'ЖНВЛП: статус неизвестен (нет реестровой цены)'}; const verified=JnvlpRegulatoryEngine.calculatePriceCeiling(reg,region,'retail',producer); const conf=JnvlpRegulatoryEngine.resolveRegion(region); const pct=conf?.retail?.[`tier${JnvlpRegulatoryEngine.getPriceTier(reg)}`]; if(!Number.isFinite(pct)||vat==null||vat<0||vat>100)return {label:'ЖНВЛП: цена из базы; укажите регион и НДС'}; const net=verified.isSupported?verified.maxPriceNoVat:PharmaMath.roundMoney((producer>0?Math.min(producer,reg):reg)+PharmaMath.roundMoney(reg*pct/100)); const gross=PharmaMath.roundMoney(net*(1+vat/100)); return {gross,verified:verified.isSupported,label:`${verified.isSupported?'Расчёт по подтверждённой модели':'ОЦЕНКА, ставки не подтверждены'}: ${gross.toFixed(2)} ₽ с НДС ${vat}% (${conf.name})`}; }
+export function addScan(lines,scan,product,source) { const serial=scan.sgtin; if(serial&&lines.some(l=>l.scan.sgtin===serial))return false; const existing=!serial&&lines.find(l=>!l.transferred&&!l.scan.sgtin&&l.scan.key===scan.key&&l.source===source&&l.scan.batch===scan.batch&&l.scan.expiry===scan.expiry); if(existing)existing.quantity++;else lines.push({scan,product:product||{},source,quantity:1});return true; }
+export function invoiceRows(lines) { return lines.map(({scan,product:p,quantity,source})=>{const price=numeric(p.PRICE2),nds=numeric(p.NDS); const r={...p,NAME:p.NAME||'',CODEPST:p.CODEPST||'',EAN13:scan.ean?.length===13?scan.ean:(String(p.EAN13||'').length===13?p.EAN13:''),GTIN:scan.gtin||p.GTIN||'',QNT:quantity,SER:scan.batch||p.SER||'',GDATE:scan.expiry||p.GDATE||null,MARK:scan.sgtin?1:0,SGTIN:scan.sgtin||'',KIZ:scan.sgtin?`01${scan.gtin}21${scan.serial}`:'',SCANCODE:scan.raw,SCAN_SOURCE:source}; if(price!=null&&nds!=null&&nds>=0&&nds<=100)Object.assign(r,Object.fromEntries(Object.entries(PharmaMath.calculateLine(quantity,price,nds)).map(([k,v])=>[k.toUpperCase(),v]))); return r;}); }
+export function demoCatalog() { return Array.from({length:50},(_,i)=>{const stem='46012345'+String(i).padStart(4,'0'),ean=stem+GS1.calculateModulo10(stem);return {NAME:i===0?'ДЕМО - Лекарство ЖНВЛП':i===1?'ДЕМО - Лекарство (просрочка)':i===2?'ДЕМО - БАД':`ДЕМО - Позиция ${i+1}`,CODEPST:`DEMO${i+1}`,EAN13:ean,GTIN:'0'+ean,PRICE1:100+i,PRICE2:120+i,NDS:10,REGPRC:i<2?110+i:null,STOCK:20+i,SUPPLIER:'Учебный поставщик',LOCATION:`A-${i+1}`,demo:true};}); }
+export function demoCodes(){const [a,b,c]=demoCatalog();const unknown='299999999999';return [`01${a.GTIN}21DemoAbc123456\x1d1729123110LOT1`,`01${b.GTIN}21DemoAbc123457\x1d1720010110LOT2`,c.EAN13,unknown+GS1.calculateModulo10(unknown)];}

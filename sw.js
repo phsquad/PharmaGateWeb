@@ -5,7 +5,7 @@
  * © 2026 Alexander Talents Agency. All Rights Reserved.
  */
 
-const CACHE_NAME = 'pharmagate-pwa-v2026.2.21';
+const CACHE_NAME = 'pharmagate-pwa-v2026.3.2';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -16,6 +16,27 @@ const ASSETS_TO_CACHE = [
     './css/tailwind.built.css',
     './css/vendor/tabulator_midnight.min.css',
     './js/app.js',
+    './js/engine/window_engine.js',
+    './js/ui/desktop_ux.js',
+    './js/services/session_vault.js',
+    './js/engine/adaptive_brain.js',
+    './js/engine/edge_case_guard.js',
+    './js/ui/resilience_panel.js',
+    './js/engine/studio_bus.js',
+    './js/engine/csv_engine.js',
+    './js/services/vfs_manager.js',
+    './js/domain/studio_file_classifier.js',
+    './js/ui/studio_dialogs.js',
+    './js/ui/studio_shell.js',
+    './js/domain/scanner_engine.js',
+    './js/data/ru_pharma_catalog.js',
+    './js/domain/scanner_registry.js',
+    './js/services/scanner_online.js',
+    './js/engine/scanner_camera.js',
+    './js/services/scanner_catalog.js',
+    './js/services/print_forms_service.js',
+    './js/services/webos_module5.js',
+    './js/ui/scanner_controller.js',
     './js/domain/action_inspector_engine.js',
     './js/domain/advisor_engine.js',
     './js/domain/column_presets.js',
@@ -45,6 +66,10 @@ const ASSETS_TO_CACHE = [
     './js/services/access_wasm_driver.js',
     './js/services/access_transfer.js',
     './js/vendor/access_reader.bundle.js',
+    './js/vendor/mdb-reader.standalone.js',
+    './js/vendor/buffer.standalone.js',
+    './js/vendor/zxing.standalone.js',
+    './js/vendor/zxing-library.standalone.js',
     './js/workers/access_worker.js',
     './js/services/cross_platform_hub.js',
     './js/services/export_service.js',
@@ -80,7 +105,7 @@ self.addEventListener('activate', event => {
     event.waitUntil(
         caches.keys().then(keys => {
             return Promise.all(
-                keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key))
+                keys.filter(key => key.startsWith('pharmagate-pwa-') && key !== CACHE_NAME).map(key => caches.delete(key))
             );
         }).then(() => self.clients.claim())
     );
@@ -93,9 +118,8 @@ self.addEventListener('fetch', event => {
 
     const requestUrl = new URL(event.request.url);
     const isSameOrigin = requestUrl.origin === self.location.origin;
-    const networkFetch = isSameOrigin
-        ? fetch(event.request.url, { cache: 'no-cache' })
-        : fetch(event.request);
+    if (!isSameOrigin) return; // Public data is cached by PharmaScan in IndexedDB only.
+    const networkFetch = fetch(event.request, { cache: 'no-cache' });
 
     event.respondWith(
         networkFetch
@@ -112,8 +136,8 @@ self.addEventListener('fetch', event => {
                     if (event.request.mode === 'navigate') {
                         return caches.match('./index.html');
                     }
+                    return Response.error();
                 });
             })
     );
 });
-

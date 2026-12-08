@@ -1,0 +1,123 @@
+PharmaGate Module 5 — проверка
+Node v22.16.0
+Синтаксис: все 47 JS-модулей предоставленного невендорного снимка, sw.js, server.js, module5.test.mjs — проверены node --check.
+Браузерный запуск: ERR_BLOCKED_BY_ADMINISTRATOR (localhost), не пройден; HTML приёмки включён.
+
+TAP version 13
+# Subtest: 50 demo items, unique and valid EAN; demo unknown not present
+ok 1 - 50 demo items, unique and valid EAN; demo unknown not present
+  ---
+  duration_ms: 3.484087
+  type: 'test'
+  ...
+# Subtest: GS1 serial case, batch, expiry and normalized GTIN
+ok 2 - GS1 serial case, batch, expiry and normalized GTIN
+  ---
+  duration_ms: 0.793054
+  type: 'test'
+  ...
+# Subtest: HRI and AIM prefix, leap-year month end, crypto tail
+ok 3 - HRI and AIM prefix, leap-year month end, crypto tail
+  ---
+  duration_ms: 0.748962
+  type: 'test'
+  ...
+# Subtest: invalid digit and incomplete GS1 rejected
+ok 4 - invalid digit and incomplete GS1 rejected
+  ---
+  duration_ms: 0.569798
+  type: 'test'
+  ...
+# Subtest: EAN-8, GTIN-14, Code128 case preserved
+ok 5 - EAN-8, GTIN-14, Code128 case preserved
+  ---
+  duration_ms: 0.293878
+  type: 'test'
+  ...
+# Subtest: expiry boundary 180, expired, malformed date
+ok 6 - expiry boundary 180, expired, malformed date
+  ---
+  duration_ms: 0.75847
+  type: 'test'
+  ...
+# Subtest: network mapping aliases and explicit template
+ok 7 - network mapping aliases and explicit template
+  ---
+  duration_ms: 1.195342
+  type: 'test'
+  ...
+# Subtest: quantity aggregation, no duplicate SGTIN, VAT invoice line
+ok 8 - quantity aggregation, no duplicate SGTIN, VAT invoice line
+  ---
+  duration_ms: 1.259991
+  type: 'test'
+  ...
+# Subtest: JNVLP estimate not falsely verified
+ok 9 - JNVLP estimate not falsely verified
+  ---
+  duration_ms: 0.801969
+  type: 'test'
+  ...
+# Subtest: CSV quoted newline, delimiter, escaped quotes, malformed
+ok 10 - CSV quoted newline, delimiter, escaped quotes, malformed
+  ---
+  duration_ms: 0.65508
+  type: 'test'
+  ...
+# Subtest: actual JSON and CSV file import
+ok 11 - actual JSON and CSV file import
+  ---
+  duration_ms: 1.356027
+  type: 'test'
+  ...
+# Subtest: DBF CP866 and CP1251 round-trip; no silent overflow
+ok 12 - DBF CP866 and CP1251 round-trip; no silent overflow
+  ---
+  duration_ms: 3.49561
+  type: 'test'
+  ...
+# Subtest: local catalogue priority, restart, duplicates, demo isolation
+ok 13 - local catalogue priority, restart, duplicates, demo isolation
+  ---
+  duration_ms: 1.874355
+  type: 'test'
+  ...
+# Subtest: opt-in network, GTIN only, failed provider fallback, cached offline
+ok 14 - opt-in network, GTIN only, failed provider fallback, cached offline
+  ---
+  duration_ms: 0.865266
+  type: 'test'
+  ...
+# Subtest: local EAN-8 bitmap and luminance decoding
+ok 15 - local EAN-8 bitmap and luminance decoding
+  ---
+  duration_ms: 18.239947
+  type: 'test'
+  ...
+# Subtest: Code128 checksum and local scanline
+ok 16 - Code128 checksum and local scanline
+  ---
+  duration_ms: 0.463377
+  type: 'test'
+  ...
+# Subtest: workspace sanitization removes invalid and duplicate ids
+ok 17 - workspace sanitization removes invalid and duplicate ids
+  ---
+  duration_ms: 0.320911
+  type: 'test'
+  ...
+# Subtest: DOM unique IDs, stylesheet order, cache manifest and relative local assets
+ok 18 - DOM unique IDs, stylesheet order, cache manifest and relative local assets
+  ---
+  duration_ms: 3.40318
+  type: 'test'
+  ...
+1..18
+# tests 18
+# suites 0
+# pass 18
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 164.452621

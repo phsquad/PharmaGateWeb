@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PharmaGate — приёмка Модуля 5</title></head><body>
+<h1>PharmaGate 2026.2.21 — браузерная приёмка</h1>
+<p>Откройте через localhost или HTTPS из корня установленного проекта. Автопроверки используют отдельную временную IndexedDB, не изменяют рабочий каталог и не обращаются к внешним API.</p>
+<p><a href="../index.html" target="_blank" rel="noopener">Открыть PharmaGate для ручной приёмки</a></p>
+<h2>Автоматические проверки браузера</h2><p id="m5BrowserResult" role="status">Выполняются…</p><ol id="results"></ol>
+<h2>Ручная проверка установленного приложения</h2>
+<p>Отметьте фактически пройденные пункты. Для полного сценария требуются локальные библиотеки проекта Модулей 1–4, реальные тестовые файлы, камера и сканер.</p>
+<form id="manual"><fieldset><legend>Интерфейс и интеграция</legend>
+<label><input type="checkbox"> Запуск без необработанных ошибок консоли; все темы, в том числе светлая, читаемая тёмная сетка Tabulator.</label><br>
+<label><input type="checkbox"> Пуск, Spotlight, Dock и ярлык открывают Сканкод; активное окно поверх остальных.</label><br>
+<label><input type="checkbox"> На ширине 360/768/900 px окно занимает рабочую область, нижняя навигация доступна, поля не выходят за экран.</label><br>
+<label><input type="checkbox"> Spotlight, Access Explorer, маппер и контекстные меню открываются и закрываются без перекрытий.</label><br>
+<label><input type="checkbox"> Все четыре демо-кнопки и учебный каталог 50 позиций; просрочка выделяется; учебные строки не уходят в рабочие документы.</label><br>
+<label><input type="checkbox"> USB/Bluetooth HID с Enter, FNC1/GS, регистрозависимый SGTIN; повтор одного SGTIN не добавляется.</label><br>
+<label><input type="checkbox"> Камера HTTPS: EAN-8, EAN-13, Code128; DataMatrix при поддержке системного детектора. После ухода из окна камера остановлена.</label><br>
+<label><input type="checkbox"> Импорт CSV, JSON, XLSX, XLS, DBF CP866/CP1251, УПД XML, Access MDB/ACCDB; выбор таблицы, маппинг, сохранение шаблона и восстановление каталога после перезагрузки.</label><br>
+<label><input type="checkbox"> Реальная позиция из пользовательского каталога/ERP/накладной; неизвестная позиция не выдаётся за лекарство; веб-поиск выключен по умолчанию, затем проверка API с согласия пользователя.</label><br>
+<label><input type="checkbox"> Рабочие строки → редактор (сохранение прежних строк), сверка с отдельно загруженным заказом, журнал scan_documents в ERP; экспорт CSV/XLSX/DBF.</label><br>
+<label><input type="checkbox"> Workspaces 1–3, Ctrl+Alt+1/2/3, перезагрузка, независимое состояние окон; папка инструментов.</label><br>
+<label><input type="checkbox"> Акцент, размер ярлыков, прозрачность, анимированный градиент; Turbo/Zen отключают анимацию; Центр уведомлений и очистка.</label><br>
+<label><input type="checkbox"> Service Worker активен, все обязательные зависимости в Cache Storage; после успешной онлайн-загрузки повторить сценарии без сети.</label>
+</fieldset></form>
+<script type="module">
+import {parseScan,demoCatalog,demoCodes,addScan,expiryStatus,suggestMapping} from '../js/domain/scanner_engine.js';
+import {ScannerStore,ScannerCatalog,readCatalogFile} from '../js/services/scanner_catalog.js';
+import {makeScannerDBF} from '../js/ui/scanner_controller.js';
+import {decodeEANBits,decodeCode128Symbols} from '../js/engine/scanner_camera.js';
+import {sanitizeWorkspace} from '../js/services/webos_module5.js';
+const result=document.getElementById('m5BrowserResult'),list=document.getElementById('results');let pass=0,fail=0;
+const check=(condition,message='Проверка не пройдена')=>{if(!condition)throw Error(message);};
+async function run(name,fn){const li=document.createElement('li');try{await fn();pass++;li.textContent='PASS — '+name;}catch(e){fail++;li.textContent='FAIL — '+name+': '+e.message;}list.append(li);}
+const [a,b,c]=demoCodes(),products=demoCatalog();
+await run('GS1, демо-каталог, сроки и дубликаты',()=>{check(products.length===50);const scan=parseScan(a);check(scan.serial==='DemoAbc123456');check(expiryStatus(parseScan(b).expiry).critical);const lines=[];check(addScan(lines,scan,products[0],'demo'));check(!addScan(lines,scan,products[0],'demo'));});
+await run('Файловый импорт CSV / JSON / DBF в двух кодировках',async()=>{const f=new File([`NAME;EAN13\nТовар;${c}`],'test.csv');check((await readCatalogFile(f))[0].EAN13===c);check((await readCatalogFile(new File([JSON.stringify([{NAME:'Товар',EAN13:c}])],'test.json')))[0].NAME==='Товар');for(const enc of ['cp866','cp1251']){const dbf=makeScannerDBF([{NAME:'Товар',EAN13:c,PRICE2:12.34}],enc);check((await readCatalogFile(new File([dbf],'test.dbf'),{encoding:enc}))[0].NAME==='Товар');}});
+await run('Реальная IndexedDB: запись, восстановление, поиск, кэш',async()=>{const name='pharmagate-m5-test-'+crypto.randomUUID(),store=new ScannerStore(name);try{const cat=new ScannerCatalog({store,providers:[{name:'fixture',lookup:async()=>({NAME:'Public'})}]});await cat.import([{NAME:'Товар',EAN13:c}],suggestMapping(['NAME','EAN13']),'fixture');const other=new ScannerCatalog({store,providers:cat.providers});check(await other.restore()===1);check((await other.lookup(parseScan(c))).product.NAME==='Товар');check((await other.lookup(parseScan(a),{online:true})).product.NAME==='Public');check((await other.lookup(parseScan(a))).source.includes('кэш'));}finally{(await store.db()).close();await new Promise((ok,no)=>{const req=indexedDB.deleteDatabase(name);req.onsuccess=ok;req.onerror=no;});}});
+await run('DOM реальной страницы: уникальные ID, стили, точки входа',async()=>{const html=await (await fetch('../index.html',{cache:'no-store'})).text();const dom=new DOMParser().parseFromString(html,'text/html');const ids=[...dom.querySelectorAll('[id]')].map(e=>e.id);check(new Set(ids).size===ids.length,'Дубликат ID');for(const id of ['winScanner','desktopIconsLayer','startMenu','m5WorkspaceBar','m5NotificationCenter','m5MobileNav','m5StackDialog'])check(dom.getElementById(id),id);check(html.indexOf('css/webos_theme.css')<html.indexOf('css/os_themes.css')&&html.indexOf('css/os_themes.css')<html.indexOf('css/tabulator_custom.css'));});
+await run('Локальные декодеры и состояние рабочих столов',()=>{const L=['0001101','0011001','0010011','0111101','0100011','0110001','0101111','0111011','0110111','0001011'],code='96385074';const bits='101'+[...code.slice(0,4)].map(n=>L[n]).join('')+'01010'+[...code.slice(4)].map(n=>L[n].replace(/[01]/g,c=>c==='0'?'1':'0')).join('')+'101';check(decodeEANBits(bits)===code);check(decodeCode128Symbols([104,33,34,(104+33+2*34)%103,106]).rawValue==='AB');check(sanitizeWorkspace([{id:'winScanner'},{id:'bad'}],['winScanner']).length===1);});
+result.textContent=`${fail?'FAIL':'PASS'}: ${pass} / ${pass+fail}`;result.dataset.done='true';
+</script></body></html>

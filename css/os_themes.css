@@ -1,12 +1,21 @@
 /* Theme palettes */
 html.theme-pharma-light {
     color-scheme: light;
-    --os-glass-bg: rgba(248, 250, 252, 0.94);
+    --os-glass-bg: rgba(255, 255, 255, 0.97);
+    --os-window-rgb: 255, 255, 255;
+    --os-window-solid: #ffffff;
+    --os-window-default-alpha: .97;
+    --os-window-text: #1e293b;
+    --os-panel-bg: #f1f5f9;
+    --os-panel-border: #b7c5d6;
+    --os-panel-muted: #475569;
+    --os-panel-control: #ffffff;
+    --os-panel-link: #075985;
     --os-glass-elevated: #ffffff;
     --os-glass-border: rgba(100, 116, 139, 0.28);
     --os-accent: #087f8c;
 }
-html.theme-pharma-light .os-window { background: #ffffff !important; color: #1e293b !important; border: 1px solid #cbd5e1 !important; box-shadow: 0 16px 40px rgba(15, 23, 42, 0.15) !important; }
+html.theme-pharma-light .os-window { color: #1e293b !important; border: 1px solid #cbd5e1 !important; box-shadow: 0 16px 40px rgba(15, 23, 42, 0.15) !important; }
 html.theme-pharma-light .win-header { background: #f1f5f9 !important; border-bottom: 1px solid #cbd5e1 !important; color: #0f172a !important; }
 html.theme-pharma-light .win-title,
 html.theme-pharma-light .win-header button,
@@ -25,11 +34,19 @@ html.theme-pharma-light #osGlobalTooltip .os-tt-badge { background: #e0f2fe !imp
 html.theme-cyber-matrix {
     color-scheme: dark;
     --os-glass-bg: rgba(3, 15, 8, 0.96);
+    --os-window-rgb: 3, 15, 8;
+    --os-window-solid: #030f08;
+    --os-window-text: #d1fae5;
+    --os-panel-bg: #08251a;
+    --os-panel-border: #28775a;
+    --os-panel-muted: #a7f3d0;
+    --os-panel-control: #041a10;
+    --os-panel-link: #6ee7b7;
     --os-glass-elevated: rgba(4, 32, 15, 0.97);
     --os-glass-border: rgba(16, 185, 129, 0.45);
     --os-accent: #34d399;
 }
-html.theme-cyber-matrix .os-window { background: rgba(3, 15, 8, 0.96) !important; border: 1px solid #059669 !important; box-shadow: 0 0 25px rgba(16, 185, 129, 0.25) !important; }
+html.theme-cyber-matrix .os-window { border: 1px solid #059669 !important; box-shadow: 0 0 25px rgba(16, 185, 129, 0.25) !important; }
 html.theme-cyber-matrix .win-header,
 html.theme-cyber-matrix #osTopBar { background: #04200f !important; border-color: #059669 !important; color: #a7f3d0 !important; font-family: Consolas, monospace !important; }
 html.theme-cyber-matrix #taskbar,
@@ -44,6 +61,14 @@ html.theme-cyber-matrix .os-window :is(input, select, textarea) { color: #d1fae5
 html.theme-retro-win95 {
     color-scheme: light;
     --os-glass-bg: #c0c0c0;
+    --os-window-rgb: 192, 192, 192;
+    --os-window-solid: #c0c0c0;
+    --os-window-text: #000000;
+    --os-panel-bg: #e2e0dc;
+    --os-panel-border: #808080;
+    --os-panel-muted: #333333;
+    --os-panel-control: #f3f2ef;
+    --os-panel-link: #000080;
     --os-glass-elevated: #d4d0c8;
     --os-glass-border: #808080;
     --os-accent: #000080;
@@ -61,12 +86,20 @@ html.theme-retro-win95 #taskbar button { color: #000000 !important; border-radiu
 
 html.theme-midnight-nebula {
     color-scheme: dark;
-    --os-glass-bg: rgba(12, 14, 34, 0.9);
+    --os-glass-bg: rgba(12, 14, 34, 0.96);
+    --os-window-rgb: 12, 14, 34;
+    --os-window-solid: #0c0e22;
+    --os-window-text: #f1edff;
+    --os-panel-bg: #1b1d3b;
+    --os-panel-border: #61578a;
+    --os-panel-muted: #ddd6fe;
+    --os-panel-control: #14162e;
+    --os-panel-link: #c4b5fd;
     --os-glass-elevated: rgba(22, 24, 52, 0.96);
     --os-glass-border: rgba(167, 139, 250, 0.3);
     --os-accent: #c084fc;
 }
-html.theme-midnight-nebula .os-window { background: rgba(12, 14, 34, 0.92) !important; border-color: rgba(167, 139, 250, 0.36) !important; box-shadow: 0 24px 70px rgba(3, 5, 20, 0.72), 0 0 28px rgba(124, 58, 237, 0.12) !important; }
+html.theme-midnight-nebula .os-window { border-color: rgba(167, 139, 250, 0.36) !important; box-shadow: 0 24px 70px rgba(3, 5, 20, 0.72), 0 0 28px rgba(124, 58, 237, 0.12) !important; }
 html.theme-midnight-nebula .win-header,
 html.theme-midnight-nebula #osTopBar { background: rgba(19, 20, 48, 0.94) !important; border-color: rgba(167, 139, 250, 0.25) !important; }
 html.theme-midnight-nebula #taskbar,
@@ -111,19 +144,19 @@ body.wp-matrix-rain { background-color: #020806 !important; background-image: re
 body.wp-custom { background-color: #020617 !important; background-attachment: fixed !important; }
 
 /* Taskbar placement */
-body.taskbar-pos-top #taskbar { position: fixed !important; inset: 0 0 auto 0 !important; width: 100% !important; max-width: none !important; height: 44px !important; margin: 0 !important; padding: 4px 12px !important; border-radius: 0 !important; border-top: 0 !important; border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important; }
-body.taskbar-pos-top #osTopBar { margin-top: 44px; }
-body.taskbar-pos-top #taskbar > div { min-width: 0; }
-body.taskbar-pos-left #taskbar,
-body.taskbar-pos-right #taskbar { position: fixed !important; top: 36px !important; bottom: 0 !important; width: 64px !important; max-width: 64px !important; height: auto !important; margin: 0 !important; padding: 8px 6px !important; border-radius: 0 !important; flex-direction: column !important; justify-content: flex-start !important; gap: 8px !important; overflow-x: hidden !important; overflow-y: auto !important; }
-body.taskbar-pos-left #taskbar { left: 0 !important; right: auto !important; border-left: 0 !important; border-top: 0 !important; border-bottom: 0 !important; border-right: 1px solid rgba(255, 255, 255, 0.12) !important; }
-body.taskbar-pos-right #taskbar { left: auto !important; right: 0 !important; border-right: 0 !important; border-top: 0 !important; border-bottom: 0 !important; border-left: 1px solid rgba(255, 255, 255, 0.12) !important; }
-body.taskbar-pos-left #taskbar > div,
-body.taskbar-pos-right #taskbar > div { width: 100%; flex: 0 0 auto; flex-direction: column !important; align-items: center !important; }
-body.taskbar-pos-left #taskbarAppsContainer,
-body.taskbar-pos-right #taskbarAppsContainer { width: 100%; flex-direction: column !important; align-items: center; overflow-x: hidden !important; overflow-y: auto; }
-body.taskbar-pos-left #desktopArea { margin-left: 64px; }
-body.taskbar-pos-right #desktopArea { margin-right: 64px; }
+body:not(.pg-ux32).taskbar-pos-top #taskbar { position: fixed !important; inset: 0 0 auto 0 !important; width: 100% !important; max-width: none !important; height: 44px !important; margin: 0 !important; padding: 4px 12px !important; border-radius: 0 !important; border-top: 0 !important; border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important; }
+body:not(.pg-ux32).taskbar-pos-top #osTopBar { margin-top: 44px; }
+body:not(.pg-ux32).taskbar-pos-top #taskbar > div { min-width: 0; }
+body:not(.pg-ux32).taskbar-pos-left #taskbar,
+body:not(.pg-ux32).taskbar-pos-right #taskbar { position: fixed !important; top: 36px !important; bottom: 0 !important; width: 64px !important; max-width: 64px !important; height: auto !important; margin: 0 !important; padding: 8px 6px !important; border-radius: 0 !important; flex-direction: column !important; justify-content: flex-start !important; gap: 8px !important; overflow-x: hidden !important; overflow-y: auto !important; }
+body:not(.pg-ux32).taskbar-pos-left #taskbar { left: 0 !important; right: auto !important; border-left: 0 !important; border-top: 0 !important; border-bottom: 0 !important; border-right: 1px solid rgba(255, 255, 255, 0.12) !important; }
+body:not(.pg-ux32).taskbar-pos-right #taskbar { left: auto !important; right: 0 !important; border-right: 0 !important; border-top: 0 !important; border-bottom: 0 !important; border-left: 1px solid rgba(255, 255, 255, 0.12) !important; }
+body:not(.pg-ux32).taskbar-pos-left #taskbar > div,
+body:not(.pg-ux32).taskbar-pos-right #taskbar > div { width: 100%; flex: 0 0 auto; flex-direction: column !important; align-items: center !important; }
+body:not(.pg-ux32).taskbar-pos-left #taskbarAppsContainer,
+body:not(.pg-ux32).taskbar-pos-right #taskbarAppsContainer { width: 100%; flex-direction: column !important; align-items: center; overflow-x: hidden !important; overflow-y: auto; }
+body:not(.pg-ux32).taskbar-pos-left #desktopArea { margin-left: 64px; }
+body:not(.pg-ux32).taskbar-pos-right #desktopArea { margin-right: 64px; }
 body.dock-style-macos footer#taskbar { position: relative !important; width: fit-content !important; max-width: calc(100vw - 24px) !important; height: auto !important; margin: 0 auto 10px !important; padding: 7px 12px !important; border: 1px solid rgba(255, 255, 255, 0.2) !important; border-radius: 18px !important; background: rgba(14, 19, 32, 0.76) !important; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5), inset 0 1px rgba(255, 255, 255, 0.16) !important; }
 
 /* Density and performance */
@@ -157,7 +190,6 @@ body.touch-mode-active .os-window .win-btn-close,
 body.touch-mode-active .os-window .win-btn-min,
 body.touch-mode-active .os-window .win-btn-max { min-width: 44px; }
 body.desktop-icons-hidden #desktopIconsLayer { display: none !important; }
-body.win-blur-strong .os-window,
 body.win-blur-strong #startMenu,
 body.win-blur-strong #desktopContextMenu { backdrop-filter: blur(28px) saturate(170%) !important; -webkit-backdrop-filter: blur(28px) saturate(170%) !important; }
 body.win-blur-none .os-window,
@@ -171,3 +203,113 @@ body.zen-focus-mode #desktopGadgetsLayer,
 body.zen-focus-mode #desktopQuickWidget { display: none !important; }
 body.zen-focus-mode #taskbar { display: flex !important; position: fixed !important; inset: auto 0 0 !important; width: 100% !important; max-width: none !important; height: 52px !important; margin: 0 !important; border-radius: 0 !important; }
 body.zen-focus-mode .os-window.active-window { position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 52px !important; width: 100vw !important; height: calc(100vh - 52px) !important; max-width: none !important; max-height: none !important; margin: 0 !important; border-radius: 0 !important; z-index: 999999 !important; }
+
+/* 2026.2.25 — the slider is the actual background alpha, NOT a multiplier
+   of an already translucent color. The fallback is solid. */
+html body .os-window {
+    background: var(--os-window-solid, #0f172a) !important;
+    opacity: 1;
+}
+@supports ((backdrop-filter: blur(18px)) or (-webkit-backdrop-filter: blur(18px))) and (background: rgba(15, 23, 42, clamp(.88, .96, 1))) {
+    html body .os-window {
+        background: rgba(var(--os-window-rgb, 15, 23, 42), clamp(.88, var(--m5-glass-opacity, var(--os-window-default-alpha, .96)), 1)) !important;
+        backdrop-filter: blur(18px) !important;
+        -webkit-backdrop-filter: blur(18px) !important;
+    }
+}
+/* When blur is disabled by the user/kernel, a transparent surface would show
+   crisp desktop text. Switch to solid instead. Preserve Turbo and Zen. */
+html.lite-mode body .os-window,
+html body:is(.lite-mode, .no-backdrop-blur, .win-blur-none, .kernel-visual-fx-off, .zen-focus-mode) .os-window {
+    background: var(--os-window-solid, #0f172a) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+html body .os-window.active-window { border-color:var(--accent-color,var(--os-accent))!important; }
+html.theme-retro-win95 body .os-window { background:#c0c0c0!important; backdrop-filter:none!important; -webkit-backdrop-filter:none!important; }
+html.theme-pharma-light body .m5-dialog,html.theme-retro-win95 body .m5-dialog,html.theme-pharma-light body .m5-flyout,html.theme-retro-win95 body .m5-flyout { color:#1e293b; }
+body.m5-live-wallpaper:not(.kernel-visual-fx-off):not(.zen-focus-mode):not(.no-animations) #desktopWallpaperCanvas::after { content:''; position:absolute; inset:0; pointer-events:none; background:linear-gradient(115deg,transparent 10%,#2563eb55 35%,#7c3aed55 60%,transparent 90%); background-size:300% 300%; animation:m5-wallpaper-flow 18s ease infinite; }
+@keyframes m5-wallpaper-flow { 0%,100% { background-position:0 50%; } 50% { background-position:100% 50%; } }
+@media(prefers-reduced-motion:reduce) { #desktopWallpaperCanvas::after { animation:none!important; } }
+
+/* Existing kernel rules relocated from CrossPlatformHub. */
+
+            html body.kernel-desktop-shell-off #desktopIconsLayer,
+            html body.kernel-desktop-shell-off #desktopGadgetsLayer,
+            html body.kernel-desktop-shell-off #desktopQuickWidget,
+            html body.kernel-dock-bar-off footer#taskbar,
+            html body.zen-focus-mode #desktopIconsLayer,
+            html body.zen-focus-mode #desktopGadgetsLayer,
+            html body.zen-focus-mode #desktopQuickWidget,
+            html body.zen-focus-mode #osTopBar,
+            html body.zen-focus-mode:not(.pg-ux32) footer#taskbar,
+            html body.zen-focus-mode #startMenu,
+            html body.zen-focus-mode #systemTrayFlyout,
+            html body.zen-focus-mode #timeFlyoutModal,
+            html body.zen-focus-mode #desktopArea .os-window:not(#winEditor),
+            html body.zen-focus-mode #winEditor #advisorSidebar,
+            html body.zen-focus-mode #winEditor .win-resizer,
+            html body.zen-focus-mode #winEditor .win-btn-min,
+            html body.zen-focus-mode #winEditor .win-btn-max,
+            html body.zen-focus-mode #winEditor .win-btn-close { display: none !important; }
+            html body.zen-focus-mode #desktopArea #winEditor.os-window {
+                display: flex !important; top: 0 !important; left: 0 !important;
+                width: 100% !important; height: 100% !important;
+                min-width: 0 !important; min-height: 0 !important; border-radius: 0 !important;
+            }
+            html body.no-animations *, html body.no-animations *::before, html body.no-animations *::after {
+                animation: none !important; transition: none !important;
+            }
+            html body.no-backdrop-blur *, html body.no-backdrop-blur *::before, html body.no-backdrop-blur *::after {
+                backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+            }
+            html body.no-box-shadows *, html body.no-box-shadows *::before, html body.no-box-shadows *::after {
+                box-shadow: none !important; text-shadow: none !important;
+            }
+            html body:not(.zen-focus-mode) #kernelExitZen { display: none !important; }
+            #kernelDriverPanel { padding: 14px; border: 1px solid #475569; border-radius: 12px; color: inherit; }
+            #kernelDriverPanel .kernel-presets { display: grid; grid-template-columns: repeat(auto-fit,minmax(125px,1fr)); gap: 8px; margin: 10px 0; }
+            #kernelDriverPanel button, #kernelExitZen { padding: 7px 10px; border: 1px solid #64748b; border-radius: 8px; cursor: pointer; font-size: 12px; }
+            #kernelDriverPanel button[aria-pressed="true"] { border: 2px solid #60a5fa; background: #1d4ed8; color: white; }
+            #kernelDriverPanel label { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 12px; }
+            #kernelDriverPanel select { background: #0f172a; color: #fff; padding: 4px; border-radius: 5px; }
+            #kernelDriverPanel input { accent-color: #2563eb; }
+            #kernelExitZen { flex-shrink: 0; background: #1e293b; color: white; }
+        
+/* Kernel keeps Zen editor within the desktop flex region; no second taskbar reservation. */
+html body.zen-focus-mode #desktopArea #winEditor.os-window { position:absolute!important; inset:0!important; width:100%!important; height:100%!important; z-index:20!important; }
+
+/* Studio shell palette: opaque operational surfaces across all legacy themes. */
+:root { --pg-desktop:#11151e; --pg-surface:#1a202b; --pg-raised:#232b38; --pg-hover:#303d50; --pg-border:#394354; --pg-text:#f2f5fa; --pg-muted:#a8b5c8; --pg-accent:#315ecb; --pg-link:#9dc0ff; --pg-good:#85e5bd; --pg-bad:#ff9ba7; }
+html.theme-pharma-light,html.theme-retro-win95 { --pg-desktop:#e9edf3; --pg-surface:#fff; --pg-raised:#f1f4f8; --pg-hover:#e3eaf5; --pg-border:#cdd6e2; --pg-text:#182434; --pg-muted:#4f6176; --pg-accent:#2459bd; --pg-link:#2459bd; --pg-good:#08794f; --pg-bad:#b4233b; }
+html.theme-cyber-matrix { --pg-desktop:#05150d; --pg-surface:#0a2117; --pg-raised:#102f21; --pg-hover:#184331; --pg-border:#2e614a; --pg-text:#e0faed; --pg-muted:#9dc9b0; --pg-accent:#087d52; --pg-link:#84e6bb; }
+html.theme-midnight-nebula { --pg-desktop:#141329; --pg-surface:#201e39; --pg-raised:#2b2949; --pg-hover:#3c365c; --pg-border:#4c466c; --pg-text:#f5efff; --pg-muted:#c6bbdf; --pg-accent:#7953c7; --pg-link:#d4beff; }
+html:is(.theme-pharma-light,.theme-retro-win95) body.pg-studio-shell #desktopGadgetsLayer :is(.text-white,.text-slate-200,.text-slate-300,.text-slate-400,.text-blue-400) { color:var(--pg-text)!important; }
+html body.pg-studio-shell #desktopIconsLayer .desktop-icon:focus-visible { outline:2px solid var(--pg-link); outline-offset:-2px; }
+
+/* 2026.3.2 — shared chrome/typography palette, after all legacy persona rules. */
+:root { --pg-scroll-thumb:#526077; }
+html:is(.theme-pharma-light,.theme-retro-win95) { --pg-scroll-thumb:#9caabe; }
+html.theme-cyber-matrix { --pg-scroll-thumb:#427963; }
+html.theme-midnight-nebula { --pg-scroll-thumb:#6e6596; }
+html body.pg-ux32 #osTopBar,html body.pg-ux32 footer#taskbar { background:var(--pg-desktop)!important; color:var(--pg-text)!important; border-color:var(--pg-border)!important; box-shadow:none!important; }
+html body.pg-ux32 #dockBar { background:var(--pg-surface); color:var(--pg-text); box-shadow:0 3px 10px #0002; }
+html body.pg-ux32 #dockBar button { color:var(--pg-text)!important; }
+html body.pg-ux32 #dockBar .pg-dock-start { color:#fff!important; }
+html body.pg-ux32 #osTopBar :is(button,span) { color:var(--pg-text); }
+html body.pg-ux32 #desktopArea .os-window.active-window { border-color:var(--pg-link)!important; box-shadow:0 0 0 1px var(--pg-link),0 16px 38px #0005!important; }
+html body.pg-ux32:is(.no-box-shadows,.kernel-visual-fx-off,.zen-focus-mode) #desktopArea .os-window.active-window { box-shadow:none!important; outline:1px solid var(--pg-link); outline-offset:-1px; }
+html body.pg-ux32 #desktopGadgetsLayer :is(.text-slate-400,.text-slate-300,.text-amber-300,.text-white,.text-amber-100) { color:var(--pg-muted)!important; }
+html body.pg-ux32 #desktopGadgetsLayer :is(#gadgetClockDigits,#gadgetDocName,#gadgetRamVal,#gadgetDocCount,#gadgetDocSum) { color:var(--pg-text)!important; }
+html body.pg-ux32 #desktopGadgetsLayer :is(#gadgetClockAmPm,#gadgetFpsVal) { color:var(--pg-muted)!important; }
+html body.pg-ux32 #desktopGadgetsLayer .desktop-gadget-header span { color:var(--pg-text)!important; }
+html body.pg-ux32 #desktopGadgetsLayer #gadgetDocFlkStatus { color:var(--pg-text)!important; background:var(--pg-raised)!important; border:1px solid var(--pg-border)!important; }
+html body.pg-ux32 #desktopGadgetsLayer #gadgetDocFlkStatus.text-emerald-300 { color:var(--pg-good)!important; }
+html body.pg-ux32 #desktopGadgetsLayer #gadgetDocFlkStatus.text-red-300 { color:var(--pg-bad)!important; }
+html body.pg-ux32 #desktopGadgetsLayer #gadgetDocFlkStatus.text-amber-300 { color:var(--pg-muted)!important; }
+html body.pg-ux32 #osGlobalTooltip .os-tooltip-card { background:var(--pg-surface)!important; color:var(--pg-text)!important; border:1px solid var(--pg-border)!important; }
+html body.pg-ux32:not(.kernel-visual-fx-off):not(.no-animations):not(.zen-focus-mode):not(.lite-mode) #dockBar button { transition:transform .14s ease,background-color .14s ease; }
+html body.pg-ux32:not(.kernel-visual-fx-off):not(.no-animations):not(.zen-focus-mode):not(.lite-mode) #dockBar button:hover { transform:scale(1.07); background:var(--pg-hover)!important; }
+html body.pg-ux32:is(.kernel-visual-fx-off,.no-animations,.zen-focus-mode,.lite-mode) #dockBar button { transition:none!important; transform:none!important; }
+html body.pg-ux32:is(.kernel-visual-fx-off,.no-animations,.zen-focus-mode,.lite-mode) #desktopArea .os-window { transition:none!important; animation:none!important; }
+@media(prefers-reduced-motion:reduce) { html body.pg-ux32 #dockBar button { transition:none!important; transform:none!important; } html body.pg-ux32 #desktopArea .os-window { transition:none!important; animation:none!important; } }

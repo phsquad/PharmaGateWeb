@@ -1,3 +1,4 @@
+import { decimal, vatRate, expiryDate } from '../engine/edge_case_guard.js';
 import { FuzzyColumnMatcher } from '../domain/fuzzy_column_matcher.js';
 import { ColumnPresetManager } from '../domain/column_presets.js';
 import { DateEngine } from '../engine/date_engine.js';
@@ -6,19 +7,21 @@ import { EncodingGuard } from '../engine/text_engine.js';
 import { FLKEngine } from '../domain/flk_engine.js';
 
 export class ColumnMapperModal {
-    static open({ rawHeaders, rawRecords, schema, fileName, preserveMissing = false }) {
+    static open({ rawHeaders, rawRecords, schema, fileName, preserveMissing = false, brain = globalThis.window?.PharmaGate?.resilience?.brain, scope = globalThis.window?.PharmaGate?.resilience?.scope("editor",fileName) }) {
         return new Promise((resolve) => {
             document.getElementById('columnMapperOverlay')?.remove();
 
             const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
             const sampleRows = rawRecords.slice(0, 5);
+            const learned=brain?.suggest(rawHeaders,scope,schema.fields.map(f=>f.name.toUpperCase()));
             const suggestions = rawHeaders.map(header => {
                 const samples = sampleRows.map(row => row[header]);
-                const suggestion = FuzzyColumnMatcher.matchColumn(header, samples, schema);
+                const suggestion = FuzzyColumnMatcher.matchColumn(header, samples, schema,{useLearned:!brain});
                 suggestion.sourceHeader = header;
                 const direct = schema.fields.find(f => f.name.toUpperCase() === String(header).trim().toUpperCase());
                 if (direct) suggestion.suggestedTarget = direct.name.toUpperCase();
                 if (!schema.fields.some(f => f.name.toUpperCase() === suggestion.suggestedTarget)) suggestion.suggestedTarget = 'SKIP';
+                if(learned){suggestion.suggestedTarget=learned[header];suggestion.confidenceLevel="LEARNED";suggestion.confidencePercent=100;}
                 return suggestion;
             });
             const presets = ColumnPresetManager.getAllPresets();
@@ -43,7 +46,7 @@ export class ColumnMapperModal {
                     <div class="px-5 py-3.5 bg-slate-900/90 border-b border-white/10 flex items-center justify-between">
                         <div>
                             <h3 class="text-sm font-bold">🧩 Сопоставление колонок поставщика: <span class="text-blue-400 font-mono">${escapeHTML(fileName)}</span></h3>
-                            <p class="text-[11px] text-slate-400 mt-0.5">Выбор сохраняется в памяти самообучения браузера.</p>
+                            <p class="text-[11px] text-slate-400 mt-0.5">${learned?"🧠 Авто-распознано по вашему шаблону — проверьте соответствие":"Выбор сохраняется для этой сигнатуры и сети."}</p>
                         </div>
                         <button id="btnMapperCloseX" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-red-600 text-slate-300 hover:text-white text-xs font-bold cursor-pointer">✕</button>
                     </div>
@@ -124,7 +127,7 @@ export class ColumnMapperModal {
 
             overlay.querySelector('#btnMapperApply')?.addEventListener('click', () => {
                 const mapping = Object.create(null);
-                if (preserveMissing) {
+                {
                     const targets = selects.map(s => s.value).filter(v => v !== 'SKIP');
                     if (!targets.length || new Set(targets).size !== targets.length) { alert('Выберите хотя бы одно уникальное соответствие: один целевой столбец на одно исходное поле.'); return; }
                 }
@@ -132,7 +135,7 @@ export class ColumnMapperModal {
                     const source = rawHeaders[Number(select.dataset.idx)];
                     const target = select.value;
                     mapping[source] = target;
-                    if (target !== 'SKIP') FuzzyColumnMatcher.learnMapping(source, target);
+
                 });
 
                 const fieldMap = new Map(schema.fields.map(field => [field.name.toUpperCase(), field]));
@@ -147,18 +150,16 @@ export class ColumnMapperModal {
                         if (!rule) {
                             out[target] = value;
                         } else if (rule.type === 'N' || rule.type === 'F') {
-                            out[target] = preserveMissing && (value == null || value === '') ? null : PharmaMath.cleanDecimal(value);
+                            const n=target==='NDS'?vatRate(value):decimal(value);out[target]=Number.isFinite(n)?n:value??null;
                         } else if (rule.type === 'D') {
-                            out[target] = DateEngine.parseAnyDate(value);
+                            out[target]=target==='GDATE'?(expiryDate(value)||(value??null)):DateEngine.parseAnyDate(value);
                         } else if (rule.type === 'C') {
                             if (target === 'CODEPST') {
-                                let cleaned = EncodingGuard.sanitizeCodepstProtek(String(preserveMissing ? (value ?? '') : (value || '')));
-                                if (padCodes && /^\d+$/.test(cleaned) && cleaned.length < 6) cleaned = cleaned.padStart(6, '0');
-                                out[target] = cleaned;
+                                out[target] = String(value??'').trim();
                             } else if (['EAN13', 'GTIN'].includes(target)) {
-                                out[target] = EncodingGuard.sanitizeBarcode(value);
+                                out[target]=value==null?'':typeof value==='number'?value:String(value).trim();
                             } else if (target === 'SER') {
-                                out[target] = EncodingGuard.sanitizeSerial(value);
+                                out[target]=String(value??'');
                             } else {
                                 out[target] = EncodingGuard.sanitizeText366(String(preserveMissing ? (value ?? '') : (value || '')));
                             }
@@ -166,20 +167,12 @@ export class ColumnMapperModal {
                             out[target] = value;
                         }
                     });
-                    if (!preserveMissing) {
-                    if (!out.NDOC) out.NDOC = '1';
-                    if (!out.DATEDOC) out.DATEDOC = todayIso;
-                    if (!out.PODRCD) out.PODRCD = '001';
-                    if (!out.BILLNUM) out.BILLNUM = out.NDOC;
-                    if (!out.BILLDT) out.BILLDT = out.DATEDOC;
-                    if (!out.NUMZ) out.NUMZ = parseInt(out.NDOC, 10) || 1;
-                    if (!out.DATEZ) out.DATEZ = out.DATEDOC;
-                    }
+                    // Missing document numbers/dates stay missing; user supplies real requisites.
                     return out;
                 });
+                brain?.learnMapping(rawHeaders,mapping,scope);
                 close(mappedRecords);
             });
         });
     }
 }
-

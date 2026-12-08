@@ -1,3 +1,5 @@
+import { EdgeCaseGuard, decimal, vatRate, expiryDate, tableRows } from '../engine/edge_case_guard.js';
+import { parseCSV, decodeCsv } from '../engine/csv_engine.js';
 /**
  * js/services/universal_importer.js - ETL-модуль потокового импорта Excel, DBF, Access, JSON 1С и CSV.
  * 
@@ -47,12 +49,13 @@ export class UniversalImporter {
         const ext = fileName.split('.').pop().toLowerCase();
         let arrayBuffer;
 
-        if (fileOrBuffer instanceof File || fileOrBuffer instanceof Blob) {
+        if (fileOrBuffer instanceof Blob) {
             arrayBuffer = await fileOrBuffer.arrayBuffer();
         } else {
             arrayBuffer = fileOrBuffer;
         }
 
+        EdgeCaseGuard.file({size:arrayBuffer.byteLength});
         let rawHeaders = [];
         let rawRecords = [];
         let formatInfo = "Unknown";
@@ -67,29 +70,12 @@ export class UniversalImporter {
         } else if (ext === 'xlsx' || ext === 'xls') {
             if (!window.XLSX) throw new Error("Библиотека SheetJS (xlsx.full.min.js) не подключена.");
             const workbook = window.XLSX.read(arrayBuffer, { type: 'array', cellDates: true });
-            const firstSheetName = workbook.SheetNames[0];
+            const firstSheetName = workbook.SheetNames.find(n=>workbook.Sheets[n]?.["!ref"])||workbook.SheetNames[0];
             const worksheet = workbook.Sheets[firstSheetName];
+            if(!worksheet)throw Error("Пустая книга Excel");
             const jsonData = window.XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "" });
 
-            if (jsonData.length > 0) {
-                // Поиск строки заголовков
-                let headerRowIdx = 0;
-                for (let i = 0; i < Math.min(jsonData.length, 20); i++) {
-                    const rowStr = jsonData[i].join(' ').toUpperCase();
-                    if (rowStr.includes('НАИМЕНОВАНИЕ') || rowStr.includes('ТОВАР') || rowStr.includes('ЦЕНА') || rowStr.includes('CODEPST')) {
-                        headerRowIdx = i;
-                        break;
-                    }
-                }
-                rawHeaders = jsonData[headerRowIdx].map(h => String(h || '').trim());
-                rawRecords = jsonData.slice(headerRowIdx + 1).map(row => {
-                    const obj = {};
-                    rawHeaders.forEach((h, cIdx) => {
-                        if (h) obj[h] = row[cIdx] !== undefined ? row[cIdx] : "";
-                    });
-                    return obj;
-                });
-            }
+            const table=tableRows(jsonData);rawHeaders=table.headers;rawRecords=table.records;
             formatInfo = "Excel OpenXML (SheetJS)";
         } else if (ext === 'json') {
             const text = new TextDecoder('utf-8').decode(arrayBuffer);
@@ -116,29 +102,20 @@ export class UniversalImporter {
             rawRecords = accRes.records;
             formatInfo = `MS Access JS (таблица: ${accRes.tableName})`;
         } else {
-            // CSV / TSV / TXT
-            const text = new TextDecoder('windows-1251').decode(arrayBuffer);
-            const lines = text.split(/\r?\n/).filter(l => l.trim());
-            const delimiter = lines[0].includes(';') ? ';' : (lines[0].includes('\t') ? '\t' : ',');
-            rawHeaders = lines[0].split(delimiter).map(h => h.trim().replace(/^"|"$/g, ''));
-            rawRecords = lines.slice(1).map(l => {
-                const parts = l.split(delimiter);
-                const obj = {};
-                rawHeaders.forEach((h, idx) => {
-                    obj[h] = parts[idx] ? parts[idx].trim().replace(/^"|"$/g, '') : "";
-                });
-                return obj;
-            });
-            formatInfo = `CSV (${delimiter === ';' ? 'Точка с запятой' : 'Табуляция'})`;
+            // CSV / TSV / TXT: UTF-8 first, Windows-1251 fallback; quoted fields.
+            const matrix = parseCSV(decodeCsv(arrayBuffer), ext==='tsv'?'\t':undefined);
+            const table=tableRows(matrix);rawHeaders=table.headers;rawRecords=table.records;
+            formatInfo = 'CSV / TSV';
         }
 
+        EdgeCaseGuard.table(rawHeaders,rawRecords);
         // 2. ОЧИСТКА ПРИЗРАКОВ
-        const { records: cleanedRecords, ghostsCount } = PipelineSanitizers.cleanBatch(rawRecords);
+        const { records: cleanedRecords, ghostsCount } = PipelineSanitizers.cleanBatch(rawRecords,{preserveHeaders:true});
 
         // 3. МАППИНГ И КАСТИНГ ТИПОВ
-        const defaultDocDate = metaHeader.DATEDOC ? DateEngine.parseAnyDate(metaHeader.DATEDOC) : new Date().toISOString().split('T')[0];
-        const defaultNdoc = String(metaHeader.NDOC || '1').trim();
-        const defaultPodrcd = String(metaHeader.PODRCD || '001').trim();
+        const defaultDocDate=DateEngine.parseAnyDate(metaHeader.DATEDOC);
+        const defaultNdoc=String(metaHeader.NDOC??'').trim();
+        const defaultPodrcd=String(metaHeader.PODRCD??'').trim();
 
         const mappedRecords = cleanedRecords.map(r => {
             const rowDict = {};
@@ -155,16 +132,17 @@ export class UniversalImporter {
                 }
 
                 if (fieldRule.type === 'N' || fieldRule.type === 'F') {
-                    rowDict[targetKey] = PharmaMath.cleanDecimal(v, order ? NaN : 0);
+                    const n=targetKey==='NDS'?vatRate(v):decimal(v);
+                    rowDict[targetKey]=Number.isFinite(n)?n:order?NaN:v??null;
                 } else if (fieldRule.type === 'D') {
-                    rowDict[targetKey] = DateEngine.parseAnyDate(v);
+                    rowDict[targetKey]=targetKey==='GDATE'?(expiryDate(v)||(v??null)):DateEngine.parseAnyDate(v);
                 } else if (fieldRule.type === 'C') {
                     if (targetKey === 'CODEPST') {
-                        rowDict[targetKey] = EncodingGuard.sanitizeCodepstProtek(String(v || ''));
+                        rowDict[targetKey] = String(v??'').trim();
                     } else if (['EAN13', 'GTIN'].includes(targetKey)) {
-                        rowDict[targetKey] = EncodingGuard.sanitizeBarcode(v);
+                        rowDict[targetKey] = v==null?'':typeof v==='number'?v:String(v).trim();
                     } else if (targetKey === 'SER') {
-                        rowDict[targetKey] = EncodingGuard.sanitizeSerial(v);
+                        rowDict[targetKey] = String(v??'');
                     } else {
                         rowDict[targetKey] = EncodingGuard.sanitizeText366(String(v || ''));
                     }
@@ -184,14 +162,14 @@ export class UniversalImporter {
             if (!rowDict.PODRCD) rowDict.PODRCD = defaultPodrcd;
             if (!rowDict.BILLNUM) rowDict.BILLNUM = rowDict.NDOC;
             if (!rowDict.BILLDT) rowDict.BILLDT = rowDict.DATEDOC;
-            if (!rowDict.NUMZ) rowDict.NUMZ = parseInt(rowDict.NDOC, 10) || 1;
+            if (!rowDict.NUMZ && /^\d+$/.test(rowDict.NDOC)) rowDict.NUMZ = Number(rowDict.NDOC);
             if (!rowDict.DATEZ) rowDict.DATEZ = rowDict.DATEDOC;
 
             return rowDict;
         });
 
         return {
-            rawHeaders,
+            rawHeaders, rawRecords:cleanedRecords,
             canonicalHeaders: schema.fields.map(f => f.name),
             mappedRecords,
             encodingInfo: formatInfo,

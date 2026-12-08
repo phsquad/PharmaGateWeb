@@ -292,6 +292,31 @@ export class SQLiteWasmService {
      * @param {Array<Object>} records 
      * @returns {number}
      */
+    /** Store a scan document separately from catalogue stock. Idempotent per document id. */
+    static async saveScannerDocument(id, records) {
+        await this.initDatabase();
+        const db = this._requireAccessSqlite();
+        if (!id || !Array.isArray(records) || !records.length) throw new Error('Пустой документ Сканкода');
+        db.run(`CREATE TABLE IF NOT EXISTS scan_documents (
+            document_id TEXT NOT NULL, line_no INTEGER NOT NULL, scanned_at TEXT NOT NULL,
+            codepst TEXT, name TEXT, gtin TEXT, ean13 TEXT, sgtin TEXT, scan_code TEXT,
+            quantity REAL NOT NULL, source TEXT, payload_json TEXT NOT NULL,
+            PRIMARY KEY(document_id,line_no))`);
+        db.run('BEGIN IMMEDIATE');
+        let stmt;
+        try {
+            db.run('DELETE FROM scan_documents WHERE document_id = ?', [id]);
+            stmt = db.prepare('INSERT INTO scan_documents VALUES (?,?,?,?,?,?,?,?,?,?,?,?)');
+            const at = new Date().toISOString();
+            records.forEach((r,i) => { if (!Number.isFinite(r.QNT) || r.QNT <= 0) throw new Error('Некорректное количество'); stmt.run([id,i+1,at,String(r.CODEPST||''),String(r.NAME||''),String(r.GTIN||''),String(r.EAN13||''),String(r.SGTIN||''),String(r.SCANCODE||''),r.QNT,String(r.SCAN_SOURCE||''),JSON.stringify(r)]); });
+            stmt.free(); stmt=null; db.run('COMMIT');
+        } catch(e) { stmt?.free(); db.run('ROLLBACK'); throw e; }
+        let persisted=true;
+        try { const bytes=db.export(); await this._saveDatabaseToIndexedDB(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)); }
+        catch(e) { persisted=false; console.warn('[PharmaScan] SQLite snapshot:',e); }
+        return { count:records.length,persisted };
+    }
+
     static bulkInsertProducts(records) {
         if (!this.db || !records || records.length === 0) return 0;
 

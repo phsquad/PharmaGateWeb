@@ -1,3 +1,6 @@
+import { parseCSV, decodeTextWithReport } from '../engine/csv_engine.js';
+import { EdgeCaseGuard, decimal, vatRate, expiryDate, tableRows } from '../engine/edge_case_guard.js';
+import { mappingSignature } from '../engine/adaptive_brain.js';
 /**
  * js/workers/import_worker.js - Продвинутый Web Worker для высокоскоростного импорта/экспорта.
  *
@@ -26,7 +29,7 @@ import { MAPPING_1C_TO_SENTINEL } from '../services/universal_importer.js';
 import { UpdXmlImporter } from '../services/upd_xml_importer.js';
 
 const XLSX_LOCAL_URL = new URL('../vendor/xlsx.full.min.js', import.meta.url).href;
-const XLSX_CDN_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+
 
 let _xlsxPromise = null;
 
@@ -35,7 +38,7 @@ async function ensureXlsxInWorker() {
     if (_xlsxPromise) return _xlsxPromise;
 
     _xlsxPromise = (async () => {
-        for (const url of [XLSX_LOCAL_URL, XLSX_CDN_URL]) {
+        for (const url of [XLSX_LOCAL_URL]) {
             try {
                 const resp = await fetch(url);
                 if (!resp.ok) continue;
@@ -130,140 +133,22 @@ function decodeTextFast(uint8) {
     }
 }
 
-function decodeTextSmart(buffer) {
-    const bytes = new Uint8Array(buffer);
-    if (bytes.length === 0) return { text: '', encoding: 'utf-8' };
-
-    // 1. Явный UTF-8 BOM
-    if (bytes.length >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
-        return { text: new TextDecoder('utf-8').decode(bytes.subarray(3)), encoding: 'utf-8' };
-    }
-
-    // 2. Строгий UTF-8
-    try {
-        const utf8Text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-        return { text: utf8Text, encoding: 'utf-8' };
-    } catch (_) {
-        // Не UTF-8: сравниваем статистику байтов CP1251 vs CP866
-    }
-
-    const sample = bytes.subarray(0, Math.min(bytes.length, 8192));
-    let score1251 = 0;
-    let score866 = 0;
-
-    for (let i = 0; i < sample.length; i++) {
-        const b = sample[i];
-        if ((b >= 0xC0 && b <= 0xFF) || b === 0xA8 || b === 0xB8) score1251++;
-        if ((b >= 0x80 && b <= 0xAF) || (b >= 0xE0 && b <= 0xF1)) score866++;
-    }
-
-    if (score866 > score1251 * 1.25) {
-        return { text: WebDBFEngine.decodeCP866(bytes), encoding: 'cp866' };
-    }
-    return { text: new TextDecoder('windows-1251').decode(bytes), encoding: 'windows-1251' };
-}
+function decodeTextSmart(buffer){return decodeTextWithReport(buffer);}
 
 // =========================================================================
 // 2. НАДЕЖНЫЙ RFC 4180 ПАРСЕР CSV / TSV
 // =========================================================================
 
-function detectCsvDelimiter(text) {
-    const firstLines = text.split(/\r?\n/, 5).join('\n');
-    const candidates = [';', '\t', ','];
-    let bestDelim = ';';
-    let bestCount = -1;
-
-    for (const delim of candidates) {
-        let count = 0;
-        let inQuotes = false;
-        for (let i = 0; i < firstLines.length; i++) {
-            const ch = firstLines[i];
-            if (ch === '"') inQuotes = !inQuotes;
-            else if (!inQuotes && ch === delim) count++;
-        }
-        if (count > bestCount) {
-            bestCount = count;
-            bestDelim = delim;
-        }
-    }
-    return bestCount > 0 ? bestDelim : ';';
-}
-
-function parseCsvRfc4180(text) {
-    const delimiter = detectCsvDelimiter(text);
-    const rows = [];
-    let currentRow = [];
-    let currentField = '';
-    let inQuotes = false;
-    const len = text.length;
-
-    for (let i = 0; i < len; i++) {
-        const ch = text[i];
-
-        if (inQuotes) {
-            if (ch === '"') {
-                if (i + 1 < len && text[i + 1] === '"') {
-                    currentField += '"';
-                    i++;
-                } else {
-                    inQuotes = false;
-                }
-            } else {
-                currentField += ch;
-            }
-        } else {
-            if (ch === '"') {
-                inQuotes = true;
-            } else if (ch === delimiter) {
-                currentRow.push(currentField.trim());
-                currentField = '';
-            } else if (ch === '\r' || ch === '\n') {
-                if (ch === '\r' && i + 1 < len && text[i + 1] === '\n') i++;
-                currentRow.push(currentField.trim());
-                if (currentRow.some(cell => cell !== '')) {
-                    rows.push(currentRow);
-                }
-                currentRow = [];
-                currentField = '';
-            } else {
-                currentField += ch;
-            }
-        }
-    }
-
-    if (currentField !== '' || currentRow.length > 0) {
-        currentRow.push(currentField.trim());
-        if (currentRow.some(cell => cell !== '')) {
-            rows.push(currentRow);
-        }
-    }
-
-    if (rows.length === 0) return { rawHeaders: [], rawRecords: [] };
-
-    const rawHeaders = deduplicateHeaders(rows[0]);
-    const rawRecords = [];
-
-    for (let r = 1; r < rows.length; r++) {
-        const cells = rows[r];
-        const obj = {};
-        for (let c = 0; c < rawHeaders.length; c++) {
-            const h = rawHeaders[c];
-            if (h) obj[h] = cells[c] !== undefined ? cells[c] : '';
-        }
-        rawRecords.push(obj);
-    }
-
-    return { rawHeaders, rawRecords };
-}
+function parseCsvRfc4180(text) {const parsed=tableRows(parseCSV(text));return {rawHeaders:parsed.headers,rawRecords:parsed.records};}
 
 function deduplicateHeaders(headers) {
     const seen = new Map();
     return headers.map((raw, idx) => {
         const clean = String(raw || '').trim();
         if (!clean) return `__EMPTY_${idx}`;
-        const count = seen.get(clean) || 0;
-        seen.set(clean, count + 1);
-        return count === 0 ? clean : `${clean}_${count + 1}`;
+        const canonical=clean.normalize("NFKC").toUpperCase();
+        if(seen.has(canonical)||["__PROTO__","CONSTRUCTOR","PROTOTYPE"].includes(canonical))throw Error("Повторяющийся или запрещённый заголовок: "+clean);
+        seen.set(canonical,1);return clean;
     });
 }
 
@@ -284,55 +169,14 @@ function extractExcelData(XLSX, buffer) {
     }) || workbook.SheetNames[0];
 
     const worksheet = workbook.Sheets[targetSheet];
+    if(!worksheet)throw Error("Пустая книга Excel");
     const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
 
     if (!jsonData || jsonData.length === 0) {
         return { rawHeaders: [], rawRecords: [] };
     }
 
-    let headerRowIdx = 0;
-    let bestScore = 0;
-    const scanLimit = Math.min(jsonData.length, 25);
-
-    for (let i = 0; i < scanLimit; i++) {
-        const row = jsonData[i];
-        if (!Array.isArray(row)) continue;
-        const upperRow = row.map(c => String(c || '').toUpperCase());
-        let score = 0;
-        for (const cell of upperRow) {
-            if (!cell) continue;
-            if (HEADER_KEYWORDS.some(kw => cell.includes(kw))) score++;
-        }
-        if (score > bestScore) {
-            bestScore = score;
-            headerRowIdx = i;
-        }
-    }
-
-    const rawHeaders = deduplicateHeaders(jsonData[headerRowIdx]);
-    const rawRecords = [];
-
-    for (let r = headerRowIdx + 1; r < jsonData.length; r++) {
-        const row = jsonData[r];
-        if (!Array.isArray(row)) continue;
-        const obj = {};
-        let hasAnyValue = false;
-
-        for (let c = 0; c < rawHeaders.length; c++) {
-            const h = rawHeaders[c];
-            const val = row[c] !== undefined && row[c] !== null ? row[c] : '';
-            if (val !== '') hasAnyValue = true;
-            if (!h.startsWith('__EMPTY_') || val !== '') {
-                obj[h] = val;
-            }
-        }
-        if (hasAnyValue) rawRecords.push(obj);
-    }
-
-    return {
-        rawHeaders: rawHeaders.filter(h => !h.startsWith('__EMPTY_')),
-        rawRecords
-    };
+    const parsed=tableRows(jsonData);return {rawHeaders:parsed.headers,rawRecords:parsed.records};
 }
 
 // =========================================================================
@@ -367,15 +211,15 @@ function castCellValue(targetKey, rule, val) {
     if (!rule) return val;
 
     if (rule.type === 'N' || rule.type === 'F') {
-        return PharmaMath.cleanDecimal(val);
+        const n=targetKey==='NDS'?vatRate(val):decimal(val);return Number.isFinite(n)?n:val==null?null:val;
     }
     if (rule.type === 'D') {
-        return DateEngine.parseAnyDate(val);
+        return targetKey==='GDATE'?(expiryDate(val)|| (val??null)):DateEngine.parseAnyDate(val);
     }
     if (rule.type === 'C') {
-        if (targetKey === 'CODEPST') return EncodingGuard.sanitizeCodepstProtek(String(val ?? ''));
-        if (targetKey === 'EAN13' || targetKey === 'GTIN') return EncodingGuard.sanitizeBarcode(val);
-        if (targetKey === 'SER') return EncodingGuard.sanitizeSerial(val);
+        if (targetKey === 'CODEPST') return String(val??'').trim();
+        if (targetKey === 'EAN13' || targetKey === 'GTIN') return val==null?'':typeof val==='number'?val:String(val).trim();
+        if (targetKey === 'SER') return val==null?'':String(val);
         return EncodingGuard.sanitizeText366(String(val ?? ''));
     }
     return val;
@@ -385,11 +229,9 @@ function mapNaklRecords(taskId, cleanedRecords, metaHeader, schema, learnedSynon
     const total = cleanedRecords.length;
     if (total === 0) return [];
 
-    const defaultDocDate = metaHeader.DATEDOC
-        ? DateEngine.parseAnyDate(metaHeader.DATEDOC)
-        : new Date().toISOString().split('T')[0];
-    const defaultNdoc = String(metaHeader.NDOC || '1').trim();
-    const defaultPodrcd = String(metaHeader.PODRCD || '001').trim();
+    const defaultDocDate = DateEngine.parseAnyDate(metaHeader.DATEDOC);
+    const defaultNdoc = String(metaHeader.NDOC??'').trim();
+    const defaultPodrcd = String(metaHeader.PODRCD??'').trim();
 
     // Собираем уникальные ключи из первых 10 строк (на случай разреженных JSON-объектов)
     const keySet = new Set();
@@ -419,7 +261,7 @@ function mapNaklRecords(taskId, cleanedRecords, metaHeader, schema, learnedSynon
         if (!rowDict.PODRCD) rowDict.PODRCD = defaultPodrcd;
         if (!rowDict.BILLNUM) rowDict.BILLNUM = rowDict.NDOC;
         if (!rowDict.BILLDT) rowDict.BILLDT = rowDict.DATEDOC;
-        if (!rowDict.NUMZ) rowDict.NUMZ = parseInt(rowDict.NDOC, 10) || 1;
+        if (!rowDict.NUMZ && /^\d+$/.test(rowDict.NDOC)) rowDict.NUMZ = Number(rowDict.NDOC);
         if (!rowDict.DATEZ) rowDict.DATEZ = rowDict.DATEDOC;
 
         mapped[i] = rowDict;
@@ -499,9 +341,10 @@ self.onmessage = async (event) => {
     if (action !== 'IMPORT_FILE') return;
 
     const startedAt = performance.now();
-    const { buffer, fileName, defaultNaklSchema, learnedSynonyms = {} } = payload;
+    const { buffer, fileName, defaultNaklSchema, learnedSynonyms = {}, brainMappings=[], brainScope } = payload;
 
     try {
+        EdgeCaseGuard.file({size:buffer.byteLength});
         const detectedFormat = sniffFormat(buffer, fileName);
         reportProgress(taskId, 12, `Анализ потока (${detectedFormat.toUpperCase()})...`);
 
@@ -636,8 +479,10 @@ self.onmessage = async (event) => {
         }
 
         reportProgress(taskId, 68, `Очистка пустых строк (${rawRecords.length})...`);
-        const { records: cleanedRecords } = PipelineSanitizers.cleanBatch(rawRecords);
-
+        EdgeCaseGuard.table(rawHeaders,rawRecords);
+        const { records: cleanedRecords } = PipelineSanitizers.cleanBatch(rawRecords,{preserveHeaders:true});
+        if(!cleanedRecords.length)throw Error("Таблица не содержит полезных строк");
+        const scoped=brainScope&&brainMappings.some(m=>m.signature===mappingSignature(rawHeaders,brainScope));
         // Проверка наличия ключевой колонки NAME перед авто-маппингом
         const columnPlan = buildColumnPlan(rawHeaders, defaultNaklSchema, learnedSynonyms);
         let hasNameColumn = false;
@@ -648,7 +493,7 @@ self.onmessage = async (event) => {
             }
         }
 
-        if (!hasNameColumn && rawHeaders.length > 0 && cleanedRecords.length > 0 && ['xlsx', 'xls', 'csv', 'tsv', 'txt'].includes(detectedFormat)) {
+        if ((scoped || !hasNameColumn) && rawHeaders.length > 0 && cleanedRecords.length > 0 && ['xlsx', 'xls', 'csv', 'tsv', 'txt'].includes(detectedFormat)) {
             self.postMessage({
                 type: 'needs_mapping',
                 taskId,

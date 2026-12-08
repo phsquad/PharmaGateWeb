@@ -196,7 +196,7 @@ export class CrossPlatformHub {
         });
 
         // Обновляем вид кнопки «Пуск»
-        const startBtn = document.querySelector('#taskbar button[onclick*="toggleStartMenu"]');
+        const startBtn = document.getElementById('btnStartMenu');
         if (startBtn) {
             if (effectiveOs === 'macos') {
                 startBtn.innerHTML = '🍎';
@@ -327,7 +327,7 @@ export class CrossPlatformHub {
     _initClipboardPasteListener() {
         window.addEventListener('paste', async (e) => {
             // Если фокус в текстовом инпуте - не перехватываем
-            if (e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+            if (e.target.closest('input, textarea, select, [contenteditable="true"]') || document.querySelector('#winScanner.active-window:not(.minimized)')) return;
 
             const clipText = e.clipboardData?.getData('text/plain') || '';
             if (!clipText || !clipText.includes('\t')) return; // Не табличные данные
@@ -425,13 +425,15 @@ export class CrossPlatformHub {
     }
 
     applyZoom(level, showToast = false) {
-        this.zoomLevel = Math.max(0.70, Math.min(1.75, Math.round(level * 100) / 100));
+        this.zoomLevel = Math.max(0.75, Math.min(1.75, Math.round((Number.isFinite(Number(level)) ? Number(level) : 1) * 100) / 100));
         localStorage.setItem('pharmagate_zoom_level', String(this.zoomLevel));
 
         const desktop = document.getElementById('desktopArea');
         if (desktop) {
             desktop.style.transformOrigin = 'top left';
-            desktop.style.zoom = `${this.zoomLevel * 100}%`;
+            // DesktopUX owns the physical work area and applies the logical DPI scale.
+            if (!this.app?.desktopUX) desktop.style.zoom = `${this.zoomLevel * 100}%`;
+            this.app?.desktopUX?.schedule();
         }
 
         document.documentElement.style.setProperty('--os-zoom', String(this.zoomLevel));
@@ -779,7 +781,8 @@ export class CrossPlatformHub {
     // 7. ДЕМОНСТРАЦИОННАЯ ФАРМАЦЕВТИЧЕСКАЯ НАКЛАДНАЯ (Для Mac/Linux пользователей)
     // =========================================================================
 
-    generateDemoPharmaInvoice(count = 50) {
+    async generateDemoPharmaInvoice(count = 50) {
+        if(this.app.studio){if(!await this.app.studio.dialogs.confirm("Создать учебный документ? Текущая накладная будет архивирована."))return;try{await this.app.studio.beforeEditorReplace({demo:true});}catch(e){this.app._showToast(e.message);return;}}
         const meds = [
             { name: "Амоксиклав таб 875мг+125мг №14", firm: "Lek d.d.", cntr: "Словения", nds: 10, price: 420.50, isZh: true },
             { name: "Нурофен Экспресс капс 200мг №16", firm: "Reckitt Benckiser", cntr: "Великобритания", nds: 20, price: 185.00, isZh: false },
@@ -854,6 +857,8 @@ export class CrossPlatformHub {
     // =========================================================================
 
     openCommandPalette() {
+        if (document.querySelector('dialog[open]') || document.getElementById('columnMapperOverlay')) return;
+        this.app.contextMenu?.hide();
         const palette = document.getElementById('commandPaletteModal');
         const input = document.getElementById('paletteSearchInput');
         if (!palette || !input) return;
@@ -932,6 +937,9 @@ export class CrossPlatformHub {
         const modKey = isMac ? '⌘' : 'Ctrl+';
 
         return [
+            { id: 'studio_files', title: 'Файловый менеджер / Проводник', shortcut: 'Ctrl+E', icon: '📁', category: 'Приложения', action: () => this.app.openApp('winFiles') },
+            { id: 'pharmascan', title: 'Сканкод / PharmaScan', shortcut: '', icon: '📷', category: 'Приложения', action: () => this.app.openApp('winScanner') },
+            { id: 'm5_stack', title: 'Инструменты Сети', shortcut: '', icon: '📁', category: 'Приложения', action: () => this.app.openApp('m5AppStack') },
             {
                 id: 'open_file',
                 title: 'Открыть накладную (DBF / Excel / XML / JSON / Access)',
@@ -1557,6 +1565,7 @@ export class CrossPlatformHub {
         if (btnMd) btnMd.className = size === 'md' ? activeCls : normCls;
         if (btnLg) btnLg.className = size === 'lg' ? activeCls : normCls;
         this.arrangeIconsGrid(false);
+        this.app.webos5?.syncControls();
 
         if (showToast) {
             this.playSound('click');
@@ -1890,6 +1899,7 @@ export class CrossPlatformHub {
             this.setOsPersona('windows');
         }
 
+        this.app.studio?.syncControls();
         if (showToast) {
             this.playSound('click');
             this.app._showToast(`🎨 Тема оформления: ${themeNames[themeId] || themeId}`);
@@ -1911,6 +1921,8 @@ export class CrossPlatformHub {
         localStorage.setItem('pharmagate_accent', accentId);
 
         document.documentElement.style.setProperty('--color-accent', acc.hex);
+        document.documentElement.style.setProperty('--accent-color', acc.hex);
+        this.app.webos5?.syncControls();
         document.documentElement.style.setProperty('--color-accent-hover', acc.hover);
         document.documentElement.style.setProperty('--color-accent-rgb', acc.rgb);
 
@@ -2366,7 +2378,7 @@ export class CrossPlatformHub {
     }
 
     setTaskbarPosition(pos, showToast = true) {
-        const valid = ['bottom', 'top', 'left', 'macos-dock'];
+        const valid = ['bottom', 'top', 'left', 'right', 'macos-dock'];
         if (!valid.includes(pos)) pos = 'bottom';
 
         this.taskbarPos = pos;
@@ -2378,6 +2390,8 @@ export class CrossPlatformHub {
             document.body.classList.add('taskbar-pos-top');
         } else if (pos === 'left') {
             document.body.classList.add('taskbar-pos-left');
+        } else if (pos === 'right') {
+            document.body.classList.add('taskbar-pos-right');
         } else if (pos === 'macos-dock') {
             document.body.classList.add('dock-style-macos');
         }
@@ -2405,10 +2419,12 @@ export class CrossPlatformHub {
             'bottom': 'Снизу (Win)',
             'top': 'Сверху (macOS/GNOME)',
             'left': 'Слева (Ubuntu)',
+            'right': 'Справа',
             'macos-dock': 'macOS Dock'
         };
         if (label) label.innerText = posNames[pos] || pos;
 
+        this.app?.desktopUX?.schedule();
         if (showToast) {
             this.playSound('click');
             this.app?._showToast?.(`🪟 Положение панели: ${posNames[pos] || pos}`);
@@ -2859,52 +2875,7 @@ export class CrossPlatformHub {
 
     _initKernelControls() {
         // Резервные структурные правила для исходной разметки. os_themes.css не изменяется.
-        const style = document.createElement('style');
-        style.id = 'pharmagateKernelStyles';
-        style.textContent = `
-            html body.kernel-desktop-shell-off #desktopIconsLayer,
-            html body.kernel-desktop-shell-off #desktopGadgetsLayer,
-            html body.kernel-desktop-shell-off #desktopQuickWidget,
-            html body.kernel-dock-bar-off footer#taskbar,
-            html body.zen-focus-mode #desktopIconsLayer,
-            html body.zen-focus-mode #desktopGadgetsLayer,
-            html body.zen-focus-mode #desktopQuickWidget,
-            html body.zen-focus-mode #osTopBar,
-            html body.zen-focus-mode footer#taskbar,
-            html body.zen-focus-mode #startMenu,
-            html body.zen-focus-mode #systemTrayFlyout,
-            html body.zen-focus-mode #timeFlyoutModal,
-            html body.zen-focus-mode #desktopArea .os-window:not(#winEditor),
-            html body.zen-focus-mode #winEditor #advisorSidebar,
-            html body.zen-focus-mode #winEditor .win-resizer,
-            html body.zen-focus-mode #winEditor .win-btn-min,
-            html body.zen-focus-mode #winEditor .win-btn-max,
-            html body.zen-focus-mode #winEditor .win-btn-close { display: none !important; }
-            html body.zen-focus-mode #desktopArea #winEditor.os-window {
-                display: flex !important; top: 0 !important; left: 0 !important;
-                width: 100% !important; height: 100% !important;
-                min-width: 0 !important; min-height: 0 !important; border-radius: 0 !important;
-            }
-            html body.no-animations *, html body.no-animations *::before, html body.no-animations *::after {
-                animation: none !important; transition: none !important;
-            }
-            html body.no-backdrop-blur *, html body.no-backdrop-blur *::before, html body.no-backdrop-blur *::after {
-                backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
-            }
-            html body.no-box-shadows *, html body.no-box-shadows *::before, html body.no-box-shadows *::after {
-                box-shadow: none !important; text-shadow: none !important;
-            }
-            html body:not(.zen-focus-mode) #kernelExitZen { display: none !important; }
-            #kernelDriverPanel { padding: 14px; border: 1px solid #475569; border-radius: 12px; color: inherit; }
-            #kernelDriverPanel .kernel-presets { display: grid; grid-template-columns: repeat(auto-fit,minmax(125px,1fr)); gap: 8px; margin: 10px 0; }
-            #kernelDriverPanel button, #kernelExitZen { padding: 7px 10px; border: 1px solid #64748b; border-radius: 8px; cursor: pointer; font-size: 12px; }
-            #kernelDriverPanel button[aria-pressed="true"] { border: 2px solid #60a5fa; background: #1d4ed8; color: white; }
-            #kernelDriverPanel label { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 12px; }
-            #kernelDriverPanel select { background: #0f172a; color: #fff; padding: 4px; border-radius: 5px; }
-            #kernelDriverPanel input { accent-color: #2563eb; }
-            #kernelExitZen { flex-shrink: 0; background: #1e293b; color: white; }
-        `;
-        document.head.appendChild(style);
+
         const panel = document.getElementById('tabOptimization');
         if (panel) {
             const section = document.createElement('section');
@@ -3060,6 +3031,7 @@ export class CrossPlatformHub {
 
     _applyOptimizationSettings(showToast = false) {
         document.body.classList.toggle('no-animations', !this._kernelState.visual_fx || !this.optAnimations);
+        this.app.webos5?.syncControls();
         document.body.classList.toggle('no-backdrop-blur', !this._kernelState.visual_fx || !this.optBackdropBlur);
         document.body.classList.toggle('no-box-shadows', !this._kernelState.visual_fx || !this.optBoxShadows);
         document.body.classList.toggle('turbo-grid-mode', this.optTurboGrid);
@@ -3279,16 +3251,21 @@ export class CrossPlatformHub {
             const gName = gadget.getAttribute('data-gadget');
 
             if (minBtn && content) {
+                minBtn.setAttribute('aria-label','Свернуть виджет');
+                minBtn.setAttribute('aria-expanded',String(content.style.display !== 'none'));
                 minBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
                     const isMin = content.style.display === 'none';
                     content.style.display = isMin ? 'block' : 'none';
-                    minBtn.innerText = isMin ? '_' : '+';
+                    minBtn.innerText = isMin ? '−' : '+';
+                    minBtn.setAttribute('aria-expanded',String(isMin));
+                    minBtn.setAttribute('aria-label',isMin?'Свернуть виджет':'Развернуть виджет');
                     this.playSound('click');
                 });
             }
 
             if (closeBtn && gName) {
+                closeBtn.setAttribute('aria-label','Скрыть виджет');
                 closeBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
                     this.toggleDesktopGadget(gName, false, true);
@@ -3306,6 +3283,7 @@ export class CrossPlatformHub {
                     isDragging = true;
                     startX = e.clientX;
                     startY = e.clientY;
+                    if(document.body.classList.contains('pg-studio-shell')) { isDragging=false; return; }
                     initLeft = gadget.offsetLeft;
                     initTop = gadget.offsetTop;
                     gadget.style.zIndex = '50';
@@ -3369,13 +3347,13 @@ export class CrossPlatformHub {
         const notesArea = document.getElementById('gadgetStickyNotesText');
         const notesChars = document.getElementById('gadgetNotesChars');
         if (notesArea) {
-            const savedNotes = localStorage.getItem('pharmagate_sticky_notes') || '';
+            let savedNotes='';try{savedNotes=localStorage.getItem('pharmagate_sticky_notes')||'';}catch(e){this.app._showToast('Локальные заметки недоступны: '+e.message);}
             notesArea.value = savedNotes;
             if (notesChars) notesChars.innerText = `${savedNotes.length} симв.`;
 
             notesArea.addEventListener('input', (e) => {
                 const text = e.target.value;
-                localStorage.setItem('pharmagate_sticky_notes', text);
+                try{localStorage.setItem('pharmagate_sticky_notes', text);}catch(e){this.app._showToast('Заметка в памяти; сохраните смену: '+e.message);}
                 if (notesChars) notesChars.innerText = `${text.length} симв.`;
             });
         }

@@ -1,3 +1,4 @@
+import { EdgeCaseGuard, decimal, expiryDate } from './edge_case_guard.js';
 /**
  * js/engine/dbf_engine.js - Кроссплатформенный бинарный потоковый движок dBase III/IV.
  * Соответствует спецификации IBM/Borland dBase III+ 1988:
@@ -69,7 +70,7 @@ UNICODE_TO_CP1251.set(0xA0, 0xA0);
 
 export class DBFFieldDescriptor {
     constructor(name, type = 'C', length = 10, decimal = 0, offset = 0) {
-        this.name = String(name || '').trim().toUpperCase().slice(0, 10);
+        this.name = String(name || '').trim().toUpperCase();
         this.type = String(type || 'C').trim().toUpperCase().slice(0, 1);
         this.length = parseInt(length, 10) || 1;
         this.decimal = parseInt(decimal, 10) || 0;
@@ -159,6 +160,8 @@ export class WebDBFEngine {
         const recordLength = view.getUint16(10, true);
         const languageByte = bytes[29];
 
+        if(headerLength<33||headerLength>bytes.length||recordLength<1||bytes[headerLength-1]!==0x0d||headerLength+numRecords*recordLength>bytes.length)throw Error('Повреждён заголовок или обрезаны записи DBF');
+        if(numRecords>100000)throw Error('DBF больше 100 000 строк; разделите выгрузку');
         let activeEncoding = 'cp866';
         if (forcedEncoding !== 'auto') {
             activeEncoding = forcedEncoding.toLowerCase();
@@ -178,7 +181,7 @@ export class WebDBFEngine {
         }
 
         const isCp1251 = activeEncoding.includes('1251');
-        const decoder1251 = isCp1251 && window.TextDecoder ? new TextDecoder('windows-1251') : null;
+        const decoder1251 = isCp1251 && typeof TextDecoder==='function' ? new TextDecoder('windows-1251') : null;
 
         const fields = [];
         let curOffset = 1;
@@ -201,6 +204,7 @@ export class WebDBFEngine {
             pos += 32;
         }
 
+        if(!fields.length||curOffset!==recordLength||new Set(fields.map(f=>f.name)).size!==fields.length)throw Error('Некорректная структура DBF');
         const records = [];
         let recordPos = headerLength;
 
@@ -218,12 +222,7 @@ export class WebDBFEngine {
                 const rawStr = (isCp1251 && decoder1251) ? decoder1251.decode(slice).trim() : this.decodeCP866(slice).trim();
 
                 if (field.type === 'N' || field.type === 'F') {
-                    const cleanNum = rawStr.replace(',', '.').replace(/\s/g, '').replace(/\xa0/g, '');
-                    if (cleanNum && cleanNum !== '*' && cleanNum !== '?.??') {
-                        row[field.name] = field.decimal > 0 ? parseFloat(cleanNum) || 0.0 : parseInt(cleanNum, 10) || 0;
-                    } else {
-                        row[field.name] = field.decimal > 0 ? 0.0 : 0;
-                    }
+                    const n=decimal(rawStr);row[field.name]=Number.isFinite(n)?n:rawStr?rawStr:null;
                 } else if (field.type === 'D') {
                     if (rawStr && rawStr.length === 8 && !rawStr.startsWith('1990') && !rawStr.startsWith('1900') && !rawStr.startsWith('0000')) {
                         row[field.name] = `${rawStr.slice(0, 4)}-${rawStr.slice(4, 6)}-${rawStr.slice(6, 8)}`;
@@ -231,7 +230,7 @@ export class WebDBFEngine {
                         row[field.name] = null;
                     }
                 } else if (field.type === 'L') {
-                    row[field.name] = ['T', 'Y', '1'].includes(rawStr.toUpperCase());
+                    row[field.name] = ['T','Y','1'].includes(rawStr.toUpperCase())?true:['F','N','0'].includes(rawStr.toUpperCase())?false:null;
                 } else {
                     row[field.name] = rawStr;
                 }
@@ -246,6 +245,9 @@ export class WebDBFEngine {
 
     static writeDBF(fields, records, encoding = 'cp866', languageByte = null) {
         const is866 = encoding.toLowerCase().includes('866');
+        const checked=EdgeCaseGuard.dbf(fields,records,{encode:s=>is866?this.encodeCP866(s):this.encodeCP1251(s)});
+        if(checked.errors.length)throw Error(checked.errors[0].message);
+        if(checked.warnings.length)console.warn('[DBF] '+checked.warnings.length+' или более длинных строк будут обрезаны');
         const langByte = languageByte ?? (is866 ? this.LANG_DOS_CP866 : this.LANG_WIN_CP1251);
 
         let curOffset = 1;
@@ -297,20 +299,20 @@ export class WebDBFEngine {
                     fieldSlice.set(encoded.subarray(0, Math.min(encoded.length, f.length)));
                 } else if (f.type === 'N' || f.type === 'F') {
                     if (val !== null && val !== undefined && String(val).trim() !== '') {
-                        const numVal = parseFloat(val) || 0;
+                        const numVal = decimal(val);
                         const strNum = f.decimal > 0 ? numVal.toFixed(f.decimal) : Math.round(numVal).toString();
                         const encoded = asciiEncoder.encode(strNum.padStart(f.length, ' '));
                         fieldSlice.set(encoded.subarray(0, Math.min(encoded.length, f.length)));
                     }
                 } else if (f.type === 'D') {
                     if (val && String(val).trim() !== '' && !String(val).startsWith('1990') && !String(val).startsWith('1900')) {
-                        const dateDigits = String(val).replace(/\D/g, '').slice(0, 8);
+                        const dateDigits = (expiryDate(val)||'').replace(/\D/g,'');
                         if (dateDigits.length === 8) {
                             fieldSlice.set(asciiEncoder.encode(dateDigits));
                         }
                     }
                 } else if (f.type === 'L') {
-                    bytes[recPos + f.offset] = val ? 0x54 : 0x46;
+                    bytes[recPos + f.offset] = val==null||val===''?0x3f:[true,1,'1','T','Y','true'].includes(val)?0x54:0x46;
                 }
             });
 

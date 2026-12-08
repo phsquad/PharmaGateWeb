@@ -1,0 +1,314 @@
+PharmaGate Module 7 / 2026.2.23
+Node v22.16.0
+node --check: 58/58 PASS
+DOM IDs: 347 -> 371, removed=0 duplicates=0
+PWA paths retained: 65 new: {"'./js/services/print_forms_service.js'"}
+New classes: ['m7-button', 'm7-dialog', 'm7-dialog-header', 'm7-finance', 'm7-manual-prices', 'm7-note', 'm7-print-settings']
+Browser acceptance inline JS: PASS (syntax only)
+
+TAP version 13
+# Subtest: 50 demo items, unique and valid EAN; demo unknown not present
+ok 1 - 50 demo items, unique and valid EAN; demo unknown not present
+  ---
+  duration_ms: 3.00297
+  type: 'test'
+  ...
+# Subtest: GS1 serial case, batch, expiry and normalized GTIN
+ok 2 - GS1 serial case, batch, expiry and normalized GTIN
+  ---
+  duration_ms: 0.902227
+  type: 'test'
+  ...
+# Subtest: HRI and AIM prefix, leap-year month end, crypto tail
+ok 3 - HRI and AIM prefix, leap-year month end, crypto tail
+  ---
+  duration_ms: 1.274902
+  type: 'test'
+  ...
+# Subtest: invalid digit and incomplete GS1 rejected
+ok 4 - invalid digit and incomplete GS1 rejected
+  ---
+  duration_ms: 0.493754
+  type: 'test'
+  ...
+# Subtest: EAN-8, GTIN-14, Code128 case preserved
+ok 5 - EAN-8, GTIN-14, Code128 case preserved
+  ---
+  duration_ms: 0.455344
+  type: 'test'
+  ...
+# Subtest: expiry boundary 180, expired, malformed date
+ok 6 - expiry boundary 180, expired, malformed date
+  ---
+  duration_ms: 0.815833
+  type: 'test'
+  ...
+# Subtest: network mapping aliases and explicit template
+ok 7 - network mapping aliases and explicit template
+  ---
+  duration_ms: 2.087823
+  type: 'test'
+  ...
+# Subtest: quantity aggregation, no duplicate SGTIN, VAT invoice line
+ok 8 - quantity aggregation, no duplicate SGTIN, VAT invoice line
+  ---
+  duration_ms: 1.233241
+  type: 'test'
+  ...
+# Subtest: JNVLP estimate not falsely verified
+ok 9 - JNVLP estimate not falsely verified
+  ---
+  duration_ms: 0.926633
+  type: 'test'
+  ...
+# Subtest: CSV quoted newline, delimiter, escaped quotes, malformed
+ok 10 - CSV quoted newline, delimiter, escaped quotes, malformed
+  ---
+  duration_ms: 0.985178
+  type: 'test'
+  ...
+# Subtest: actual JSON and CSV file import
+ok 11 - actual JSON and CSV file import
+  ---
+  duration_ms: 5.296025
+  type: 'test'
+  ...
+# Subtest: DBF CP866 and CP1251 round-trip; no silent overflow
+ok 12 - DBF CP866 and CP1251 round-trip; no silent overflow
+  ---
+  duration_ms: 3.296538
+  type: 'test'
+  ...
+# Subtest: local catalogue priority, restart, duplicates, demo isolation
+ok 13 - local catalogue priority, restart, duplicates, demo isolation
+  ---
+  duration_ms: 11.698359
+  type: 'test'
+  ...
+# Subtest: opt-in network, GTIN only, failed provider fallback, cached offline
+ok 14 - opt-in network, GTIN only, failed provider fallback, cached offline
+  ---
+  duration_ms: 3.554858
+  type: 'test'
+  ...
+# Subtest: local EAN-8 bitmap and luminance decoding
+ok 15 - local EAN-8 bitmap and luminance decoding
+  ---
+  duration_ms: 1.03409
+  type: 'test'
+  ...
+# Subtest: Code128 checksum and local scanline
+ok 16 - Code128 checksum and local scanline
+  ---
+  duration_ms: 0.593087
+  type: 'test'
+  ...
+# Subtest: workspace sanitization removes invalid and duplicate ids
+ok 17 - workspace sanitization removes invalid and duplicate ids
+  ---
+  duration_ms: 0.384405
+  type: 'test'
+  ...
+# Subtest: DOM unique IDs, stylesheet order, cache manifest and relative local assets
+ok 18 - DOM unique IDs, stylesheet order, cache manifest and relative local assets
+  ---
+  duration_ms: 2.664557
+  type: 'test'
+  ...
+# Subtest: seed codes have unique canonical keys, source links and valid checksum; no invented JNVLP
+ok 19 - seed codes have unique canonical keys, source links and valid checksum; no invented JNVLP
+  ---
+  duration_ms: 13.242636
+  type: 'test'
+  ...
+# Subtest: Rengalin both known package codes, GTIN and GS1, zero network requests
+ok 20 - Rengalin both known package codes, GTIN and GS1, zero network requests
+  ---
+  duration_ms: 4.794646
+  type: 'test'
+  ...
+# Subtest: user reported codes display as unconfirmed, never silently resolve
+ok 21 - user reported codes display as unconfirmed, never silently resolve
+  ---
+  duration_ms: 2.573198
+  type: 'test'
+  ...
+# Subtest: name, INN, partial code and case/ё normalization
+ok 22 - name, INN, partial code and case/ё normalization
+  ---
+  duration_ms: 19.279668
+  type: 'test'
+  ...
+# Subtest: user source overrides seed; clearing restores base
+ok 23 - user source overrides seed; clearing restores base
+  ---
+  duration_ms: 4.486218
+  type: 'test'
+  ...
+# Subtest: official-style CSV headers, records without GTIN retained, explicit JNVLP tri-state
+ok 24 - official-style CSV headers, records without GTIN retained, explicit JNVLP tri-state
+  ---
+  duration_ms: 14.979408
+  type: 'test'
+  ...
+# Subtest: 30,000 synthetic registry entries survive import and search (not real product data)
+ok 25 - 30,000 synthetic registry entries survive import and search (not real product data)
+  ---
+  duration_ms: 625.86215
+  type: 'test'
+  ...
+# Subtest: GTIN variants and exact product matching, no checksum correction
+ok 26 - GTIN variants and exact product matching, no checksum correction
+  ---
+  duration_ms: 0.552876
+  type: 'test'
+  ...
+# Subtest: parallel facts requests send only variants and cache by canonical GTIN
+ok 27 - parallel facts requests send only variants and cache by canonical GTIN
+  ---
+  duration_ms: 14.934865
+  type: 'test'
+  ...
+# Subtest: conflicting web names do not add a product
+ok 28 - conflicting web names do not add a product
+  ---
+  duration_ms: 1.693795
+  type: 'test'
+  ...
+# Subtest: name search is explicitly requested, only valid codes from facts
+ok 29 - name search is explicitly requested, only valid codes from facts
+  ---
+  duration_ms: 2.148359
+  type: 'test'
+  ...
+# Subtest: gateway settings require HTTPS and explicit opt-in; configurable national card
+ok 30 - gateway settings require HTTPS and explicit opt-in; configurable national card
+  ---
+  duration_ms: 1.304553
+  type: 'test'
+  ...
+# Subtest: structured and table parsing require exact code (DOM fixture)
+ok 31 - structured and table parsing require exact code (DOM fixture)
+  ---
+  duration_ms: 0.66508
+  type: 'test'
+  ...
+# Subtest: timeouts resolve even when transport ignores abort
+ok 32 - timeouts resolve even when transport ignores abort
+  ---
+  duration_ms: 10.772579
+  type: 'test'
+  ...
+# Subtest: Worker denies arbitrary hosts, wrong origins, non-GET and private API paths
+ok 33 - Worker denies arbitrary hosts, wrong origins, non-GET and private API paths
+  ---
+  duration_ms: 30.804839
+  type: 'test'
+  ...
+# Subtest: DOM IDs preserved and unique, local cache manifest includes Module 6 and Access vendors
+ok 34 - DOM IDs preserved and unique, local cache manifest includes Module 6 and Access vendors
+  ---
+  duration_ms: 4.952144
+  type: 'test'
+  ...
+# Subtest: seed builder produces a separate expanded module from input CSV
+ok 35 - seed builder produces a separate expanded module from input CSV
+  ---
+  duration_ms: 115.30921
+  type: 'test'
+  ...
+# Subtest: 120–150 different pharmacy cards, unique real-format codes, unknown JNVLP
+ok 36 - 120–150 different pharmacy cards, unique real-format codes, unknown JNVLP
+  ---
+  duration_ms: 13.123411
+  type: 'test'
+  ...
+# Subtest: offline catalogue search and exact codes after expansion
+ok 37 - offline catalogue search and exact codes after expansion
+  ---
+  duration_ms: 25.148241
+  type: 'test'
+  ...
+# Subtest: amount parsing preserves missing values and decimal commas
+ok 38 - amount parsing preserves missing values and decimal commas
+  ---
+  duration_ms: 0.416147
+  type: 'test'
+  ...
+# Subtest: mixed VAT 0/10/20/22, package share and unknown rates
+ok 39 - mixed VAT 0/10/20/22, package share and unknown rates
+  ---
+  duration_ms: 2.082915
+  type: 'test'
+  ...
+# Subtest: financial summary uses booked amounts and detects inconsistency
+ok 40 - financial summary uses booked amounts and detects inconsistency
+  ---
+  duration_ms: 0.350627
+  type: 'test'
+  ...
+# Subtest: net-only price and kopeck totals
+ok 41 - net-only price and kopeck totals
+  ---
+  duration_ms: 0.285894
+  type: 'test'
+  ...
+# Subtest: scanner preserves unknown VAT and marking without inventing invoice data
+ok 42 - scanner preserves unknown VAT and marking without inventing invoice data
+  ---
+  duration_ms: 0.670117
+  type: 'test'
+  ...
+# Subtest: JNVLP protocol uses explicit status or registered price, not INN inference
+ok 43 - JNVLP protocol uses explicit status or registered price, not INN inference
+  ---
+  duration_ms: 1.718737
+  type: 'test'
+  ...
+# Subtest: retail calculations are explicit, not regulatory caps; no procurement price substitution
+ok 44 - retail calculations are explicit, not regulatory caps; no procurement price substitution
+  ---
+  duration_ms: 0.877071
+  type: 'test'
+  ...
+# Subtest: TORG-2 report only includes actual discrepancy events
+ok 45 - TORG-2 report only includes actual discrepancy events
+  ---
+  duration_ms: 2.724306
+  type: 'test'
+  ...
+# Subtest: label grid contains manufacturer, country, date, and explicit price or unknown
+ok 46 - label grid contains manufacturer, country, date, and explicit price or unknown
+  ---
+  duration_ms: 0.394118
+  type: 'test'
+  ...
+# Subtest: print generation is read-only, blocks demo and escapes user fields
+ok 47 - print generation is read-only, blocks demo and escapes user fields
+  ---
+  duration_ms: 0.722706
+  type: 'test'
+  ...
+# Subtest: summary markup distinguishes missing money and escaped values
+ok 48 - summary markup distinguishes missing money and escaped values
+  ---
+  duration_ms: 0.466977
+  type: 'test'
+  ...
+# Subtest: PWA and all print controls present, existing Access vendors retained, no duplicate IDs
+ok 49 - PWA and all print controls present, existing Access vendors retained, no duplicate IDs
+  ---
+  duration_ms: 3.747258
+  type: 'test'
+  ...
+1..49
+# tests 49
+# suites 0
+# pass 49
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 998.103601
+
+Chromium: timeout (exit 124); browser acceptance NOT VERIFIED. Full app vendor assets absent from source bundles.

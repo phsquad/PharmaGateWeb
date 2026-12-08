@@ -152,7 +152,7 @@ export class Torg12ExcelGenerator {
      * @param {Object} headerInfo - Реквизиты шапки (поставщик, покупатель, договор, дата)
      * @param {string} fileName - Имя выходного файла
      */
-    static generate(records, headerInfo = {}, fileName = "") {
+    static async generate(records, headerInfo = {}, fileName = "", archive = null) {
         if (!window.XLSX) {
             throw new Error("Библиотека SheetJS (xlsx.full.min.js) не подключена.");
         }
@@ -270,6 +270,7 @@ export class Torg12ExcelGenerator {
         window.XLSX.utils.book_append_sheet(wb, ws, sheetTitle);
 
         const outName = fileName || `ТОРГ12_№${ndoc}_${DateEngine.formatForDBF(datedoc)}.xlsx`;
+        if(archive)await archive(wb,outName);
         window.XLSX.writeFile(wb, outName);
         return true;
     }
@@ -474,9 +475,10 @@ export class UpdFns970Generator {
     /**
      * Запуск скачивания сгенерированного XML УПД 970@ в браузере
      */
-    static downloadXml(records, metaHeader = {}) {
+    static async downloadXml(records, metaHeader = {}, archive = null) {
         const { arrayBuffer, fileId } = this.generateXml(records, metaHeader);
         const blob = new Blob([arrayBuffer], { type: 'application/xml;charset=windows-1251' });
+        if(archive)await archive(`${fileId}.xml`,blob);
         const link = document.createElement('a');
         const blobUrl = URL.createObjectURL(blob);
         link.href = blobUrl;

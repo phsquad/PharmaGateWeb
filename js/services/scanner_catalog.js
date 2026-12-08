@@ -1,0 +1,65 @@
+import { EdgeCaseGuard } from '../engine/edge_case_guard.js';
+/** Local catalogue and opt-in public lookups. Only GTIN/EAN leaves the device. */
+import { WebDBFEngine } from '../engine/dbf_engine.js';
+import { UpdXmlImporter } from './upd_xml_importer.js';
+import { AccessWasmDriver } from './access_wasm_driver.js';
+import { SQLiteWasmService } from './sqlite_wasm_service.js';
+import { RU_PHARMA_CATALOG, RU_BASE_SOURCE, RU_UNCONFIRMED } from '../data/ru_pharma_catalog.js';
+import { registryMapping, registryProducts, searchProducts } from '../domain/scanner_registry.js';
+import { PUBLIC_PROVIDERS, gatewayProviders, codeVariants, bounded } from './scanner_online.js';
+import { mapProduct, suggestMapping, productKeys, lookupRows } from '../domain/scanner_engine.js';
+import { parseCSV, decodeCsv } from '../engine/csv_engine.js';
+export { parseCSV };
+function matrixToRows(matrix) { const maps=matrix.slice(0,20).map(row=>Object.values(registryMapping(row.map(String))));const hasName=m=>m.includes('NAME')||m.includes('TRADE');let i=maps.findIndex(m=>hasName(m)&&m.some(k=>['EAN13','GTIN','BARCODE'].includes(k)));if(i<0)i=maps.findIndex(m=>hasName(m)&&m.some(k=>['INN','FORM','REGNO','FIRM'].includes(k)));if(i<0)i=maps.findIndex(hasName);const idx=Math.max(0,i);const headers=(matrix[idx]||[]).map((v,j)=>String(v??'').trim()||`Колонка ${j+1}`);EdgeCaseGuard.table(headers,[{}]);return matrix.slice(idx+1).filter(row=>row.some(v=>v!=null&&v!=='')).map(row=>Object.fromEntries(headers.map((h,j)=>[h,row[j]??'']))); }
+export async function readCatalogFile(file,{encoding='auto',chooseTable=async names=>names[0]}={}) {
+    EdgeCaseGuard.file(file);
+    const ext=file.name.split('.').pop().toLowerCase(),buffer=await file.arrayBuffer();let rows;
+    if(ext==='dbf') rows=WebDBFEngine.readDBF(buffer,encoding==='auto'?'auto':encoding).records;
+    else if(ext==='xml')rows=UpdXmlImporter.parse(buffer).records;
+    else if(['xlsx','xls'].includes(ext)){if(!globalThis.XLSX)throw Error('Локальный SheetJS не загружен');const wb=XLSX.read(buffer,{type:'array',cellDates:true});const name=wb.SheetNames.length===1?wb.SheetNames[0]:await chooseTable(wb.SheetNames);if(!name)throw Error('Отменено');rows=matrixToRows(XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:'',raw:true}));}
+    else if(['mdb','accdb'].includes(ext)){const info=await AccessWasmDriver.inspectAccessDatabase(buffer);const name=await chooseTable(info.tables.filter(t=>!t.error).map(t=>t.name));if(!name)throw Error('Таблица не выбрана');rows=await AccessWasmDriver.readAccessTable(buffer,name);}
+    else if(ext==='json'){const value=JSON.parse(new TextDecoder().decode(buffer));rows=Array.isArray(value)?value:value.LINES||value.ITEMS||value.PRODUCTS||value.records||value.items||value.products;}
+    else if(ext==='csv'){rows=matrixToRows(parseCSV(decodeCsv(buffer,encoding)));}
+    else throw Error('Формат не поддерживается');
+    if(!Array.isArray(rows)||!rows.length||rows.some(r=>!r||typeof r!=='object'||Array.isArray(r)))throw Error('Нет табличных записей');EdgeCaseGuard.table([...new Set(rows.slice(0,100).flatMap(Object.keys))],rows);return rows;
+}
+export class ScannerStore {
+    constructor(name='pharmagate-scanner-v1'){this.promise=null;this.name=name;}
+    db(){if(!this.promise)this.promise=new Promise((resolve,reject)=>{if(!globalThis.indexedDB)return reject(Error('IndexedDB недоступна'));const r=indexedDB.open(this.name,1);r.onupgradeneeded=()=>{r.result.createObjectStore('catalog');r.result.createObjectStore('cache');};r.onsuccess=()=>{r.result.onversionchange=()=>{r.result.close();this.promise=null;};resolve(r.result);};r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('IndexedDB заблокирована'));}).catch(e=>{this.promise=null;throw e;});return this.promise;}
+    async run(store,mode,fn){const db=await this.db();return new Promise((resolve,reject)=>{const tx=db.transaction(store,mode);let req;try{req=fn(tx.objectStore(store));}catch(e){reject(e);return;}tx.oncomplete=()=>resolve(req?.result);tx.onabort=tx.onerror=()=>reject(tx.error||Error('Ошибка IndexedDB'));});}
+    get(store,key){return this.run(store,'readonly',s=>s.get(key));}
+    put(store,key,value){return this.run(store,'readwrite',s=>s.put(value,key));}
+    all(store){return this.run(store,'readonly',s=>s.getAll());}
+    clear(store){return this.run(store,'readwrite',s=>s.clear());}
+}
+export class ScannerCatalog {
+    constructor({store=new ScannerStore(),providers=PUBLIC_PROVIDERS,fetcher=globalThis.fetch?.bind(globalThis)}={}){this.store=store;this.providers=[...providers];this.fetcher=fetcher;this.rows=[];this.index=new Map();this.demo=[];this.seed=RU_PHARMA_CATALOG;this.seedIndex=new Map();for(const r of this.seed)for(const k of productKeys(r))this.seedIndex.set(k,r);this.gateways=[];}
+    registerProvider(provider){if(!provider?.name||typeof provider.lookup!=='function')throw Error('Провайдеру требуются name и lookup');this.providers.push(provider);}
+    rebuild(){this.index.clear();for(const r of this.rows)for(const key of productKeys(r)){const list=this.index.get(key)||[];list.push(r);this.index.set(key,list);}}
+    async restore(){const groups=await this.store.all('catalog');this.rows=groups.flat();this.rebuild();return this.rows.length;}
+    async import(rows,mapping,source){const products=rows.map(r=>({...mapProduct(r,mapping),catalogSource:source})).filter(r=>productKeys(r).length&&r.NAME);if(!products.length)throw Error('Нет строк с наименованием и корректным кодом');await this.store.put('catalog',source,products);this.rows=this.rows.filter(r=>r.catalogSource!==source).concat(products);this.rebuild();return {accepted:products.length,skipped:rows.length-products.length};}
+    configureOnline(config){this.gateways=gatewayProviders(config);}
+    async importRegistry(rows,mapping,source){const products=registryProducts(rows,mapping).map(p=>({...p,registryImport:true,catalogSource:source}));if(!products.length)throw Error('Нет строк с наименованием');await this.store.put('catalog',source,products);this.rows=this.rows.filter(r=>r.catalogSource!==source).concat(products);this.rebuild();return {accepted:products.length,withCode:products.filter(p=>!p.registryOnly).length,skipped:rows.length-products.length};}
+    search(query,{current=[],limit=24}={}){let erp=[];if(String(query).trim().length>=2&&SQLiteWasmService.db){try{erp=SQLiteWasmService.searchProductsPaginated(query,Math.min(limit*3,100),0).records.map(r=>Object.fromEntries(Object.entries(r).map(([k,v])=>[k.toUpperCase(),v])));}catch{/* ERP may be unavailable */}}return searchProducts([[this.rows.filter(r=>!r.registryImport),r=>'Локальная база · '+r.catalogSource],[current,'Открытый документ'],[erp,'Mini-ERP'],[this.rows.filter(r=>r.registryImport),r=>'Локальная база · '+r.catalogSource],[this.seed,RU_BASE_SOURCE]],query,limit);}
+    async searchOnline(query,{signal}={}){if(!this.fetcher||String(query).trim().length<3||/^\d+$/.test(query))return [];const all=await Promise.allSettled(this.providers.filter(p=>p.search).map(p=>bounded(async s=>(await p.search(query,this.fetcher,s)).map(product=>({product,source:p.name+' · открытая база'})),6000,signal)));return all.flatMap(r=>r.status==='fulfilled'?r.value:[]).slice(0,24);}
+    async clear(){await this.store.clear('catalog');this.rows=[];this.rebuild();this.demo=[];}
+    async lookup(scan,{current=[],online=false,demo=false}={}){
+        const indexed=(this.index.get(scan.key)||[]);const primary=indexed.filter(r=>!r.registryImport);const local=primary.length?primary:indexed;if(demo){const r=lookupRows(this.demo,scan.key);if(r)return {product:r,source:'ДЕМО · учебная база'};return {product:{},source:'ДЕМО · неизвестный товар'};}
+        if(local.length>1)return {product:{},source:`Локальная база: неоднозначно (${local.length})`,ambiguous:true};if(local.length)return {product:local[0],source:`Локальная база · ${local[0].catalogSource}`};
+        const open=lookupRows(current,scan.key);if(open?.ambiguous)return {product:{},source:`Открытый документ: неоднозначно (${open.count})`,ambiguous:true};if(open)return {product:open,source:'Открытый документ'};
+        if(scan.ean?.length===13&&!SQLiteWasmService.SQL){const row=SQLiteWasmService.lookupByEan13(scan.ean);if(row)return {product:Object.fromEntries(Object.entries(row).map(([k,v])=>[k.toUpperCase(),v])),source:'Mini-ERP · оперативная память'};}
+        if(scan.gtin&&SQLiteWasmService.SQL&&SQLiteWasmService.db){try{const db=SQLiteWasmService.db;const stmt=db.prepare('SELECT * FROM products WHERE gtin = ? OR ean13 = ? LIMIT 2');try{stmt.bind([scan.gtin,scan.ean||(/^0\d{13}$/.test(scan.gtin)?scan.gtin.slice(1):scan.gtin)]);const hits=[];while(stmt.step())hits.push(stmt.getAsObject());if(hits.length>1)return {product:{},source:'SQLite Mini-ERP: неоднозначно',ambiguous:true};if(hits.length){const p=hits[0];return {product:Object.fromEntries(Object.entries(p).map(([k,v])=>[k.toUpperCase(),v])),source:'SQLite Mini-ERP'};}}finally{stmt.free();}}catch{/* fallback DB may not support query */}}
+        const base=this.seedIndex.get(scan.key);if(base)return {product:base,source:RU_BASE_SOURCE};
+        const reported=RU_UNCONFIRMED[scan.gtin?.replace(/^0/,'')];
+        if(!scan.gtin)return {product:{},source:'Не найдено локально'};
+        const code=scan.gtin;let cached;try{cached=await this.store.get('cache',code)||await this.store.get('cache',scan.ean||code);}catch{}if(!reported&&cached&&Date.now()-cached.at<7*86400000)return {...cached.result,source:cached.result.source+' · кэш'};
+        const missing=source=>reported?{product:{...reported,NAME:reported.NAME+' (код не подтверждён)'},source:'Код сообщён пользователем · не подтверждён',ambiguous:true}:{product:{},source};
+        if(!online||!this.fetcher)return missing('Не найдено локально · веб-поиск выключен');
+        const jobs=[...this.providers,...this.gateways].flatMap(p=>(p.variants?codeVariants(scan):[scan.ean||scan.gtin]).map(c=>({p,c})));
+        const found=await Promise.allSettled(jobs.map(({p,c})=>bounded(s=>p.lookup(c,this.fetcher,s),6500)));
+        const hits=found.flatMap((r,i)=>r.status==='fulfilled'&&r.value?.NAME?[{product:r.value,source:jobs[i].p.name+' · '+(jobs[i].p.sourceLabel||'открытая база (не подтверждает статус МДЛП)')}]:[]);
+        if(hits.length){if(reported)return {product:{...reported,NAME:reported.NAME+' (код не подтверждён)'},source:'Код сообщён пользователем · веб-совпадения не подтверждены',ambiguous:true,alternatives:hits.map(h=>({NAME:h.product.NAME,source:h.source}))};const result=hits[0];const names=new Set(hits.map(h=>h.product.NAME.toLocaleLowerCase('ru').replace(/[^\p{L}\p{N}]+/gu,'')));if(names.size>1)return {product:{},source:'Веб-источники расходятся: '+[...new Set(hits.map(h=>h.source))].join('; '),ambiguous:true,alternatives:hits.map(h=>({NAME:h.product.NAME,source:h.source}))};result.alternatives=hits.slice(1).map(h=>({NAME:h.product.NAME,source:h.source}));try{await this.store.put('cache',code,{at:Date.now(),result});}catch{}return result;}
+        return missing(found.some(r=>r.status==='rejected')?'Нет результата; часть источников недоступна':'Не найдено в открытых базах');
+    }
+}
+export {ScannerCatalog as ScannerCatalogService};

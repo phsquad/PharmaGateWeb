@@ -2,8 +2,8 @@
 <html lang="ru" class="h-full overflow-hidden select-none">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>PharmaGate AccessForge Studio 2026</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PharmaGate Studio · Cloud Desktop OS 2026.3.2</title>
     
     <!-- PWA Manifest & System Meta -->
     <link rel="manifest" href="manifest.json">
@@ -15,6 +15,7 @@
     <!-- Стили и Библиотеки -->
     <link rel="stylesheet" href="./css/tailwind.built.css">
     <link rel="stylesheet" href="./css/webos_theme.css">
+    <link rel="stylesheet" href="./css/os_themes.css">
     <link rel="stylesheet" href="./css/tabulator_custom.css">
     <link rel="stylesheet" href="./css/vendor/tabulator_midnight.min.css">
     
@@ -25,7 +26,6 @@
 
     <style>
         :root {
-            --win-bg: rgba(11, 15, 25, 0.96);
             --win-border: rgba(51, 65, 85, 0.85);
             --win-header: linear-gradient(180deg, rgba(30, 41, 59, 0.95) 0%, rgba(15, 23, 42, 0.95) 100%);
             --accent-glow: rgba(59, 130, 246, 0.25);
@@ -56,9 +56,7 @@
             position: absolute;
             display: flex;
             flex-direction: column;
-            background: var(--win-bg);
-            backdrop-filter: blur(28px);
-            -webkit-backdrop-filter: blur(28px);
+            /* Window surface and blur are defined in the external theme sheets. */
             border: 1px solid var(--win-border);
             border-radius: 12px;
             box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.07);
@@ -184,17 +182,19 @@
         }
     </style>
 </head>
-<body class="h-full w-full overflow-hidden text-slate-100 flex flex-col desktop-canvas">
+<body class="h-full w-full overflow-hidden text-slate-100 flex flex-col desktop-canvas pg-ux32">
     
     <!-- ВЕРХНИЙ СТАТУС-БАР WEBOS -->
     <header id="osTopBar" class="w-full h-8 px-3 flex items-center justify-between gap-3 bg-slate-950/60 backdrop-blur-md border-b border-white/5 select-none shrink-0 z-40">
         <div class="flex items-center gap-1.5">
-            <button onclick="window.PharmaGate.toggleStartMenu()" class="flex items-center gap-1.5 px-2 py-0.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer">
+            <button type="button" data-pg-start aria-label="Пуск" onclick="window.PharmaGate.toggleStartMenu()" class="flex items-center gap-1.5 px-2 py-0.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer">
                 <span class="text-sm">⚕️</span>
                 <span class="text-xs font-extrabold tracking-wide text-white">PharmaGate <span class="text-blue-400 font-semibold">OS</span></span>
             </button>
         </div>
 
+        <div id="m5WorkspaceBar" aria-label="Рабочие столы"><button type="button" data-m5-workspace="1" title="Ctrl+Alt+1">1 · Приёмка</button><button type="button" data-m5-workspace="2" title="Ctrl+Alt+2">2 · Сканкод и Сверка</button><button type="button" data-m5-workspace="3" title="Ctrl+Alt+3">3 · Базы и Схемы</button></div>
+        <button id="m5NotificationsButton" type="button" aria-label="Уведомления" aria-expanded="false">🔔 <span id="m5NoticeCount">0</span></button>
         <button id="topBarDynamicIsland" onclick="window.PharmaGate.openApp('winEditor')" class="hidden sm:flex items-center gap-2 px-3 py-0.5 rounded-full bg-slate-900/80 border border-white/10 text-[11px] font-mono cursor-pointer hover:border-blue-500/50 transition-all">
             <span class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)] animate-pulse"></span>
             <span id="topBarDocName" class="font-sans font-semibold text-slate-200 max-w-[180px] truncate">Накладная_№407.dbf</span>
@@ -207,7 +207,7 @@
                 <span id="traySummaryEnc" class="text-blue-400">CP866</span>
                 <span id="traySummaryZoom" class="text-slate-300 hidden sm:inline">· 100%</span>
             </button>
-            <button id="btnToggleQuickControlCenter" class="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 flex items-center justify-center text-xs cursor-pointer" title="Быстрые настройки">🎛️</button>
+            <button type="button" id="pgShowDesktop" class="pg-top-button" title="Свернуть все окна" aria-label="Рабочий стол">⌂</button><button id="btnToggleQuickControlCenter" class="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 flex items-center justify-center text-xs cursor-pointer" title="Быстрые настройки">🎛️</button>
             <button id="systemClock" class="font-mono text-slate-200 hover:text-white hover:bg-white/10 px-2 py-1 rounded-lg cursor-pointer flex items-center gap-1.5 text-[11px]">
                 <span id="systemClockDate" class="text-slate-400 hidden md:inline">07.12.2026</span>
                 <span id="systemClockTime" class="font-bold text-white">12:00</span>
@@ -216,13 +216,17 @@
     </header>
 
     <!-- ПОВЕРХНОСТЬ РАБОЧЕГО СТОЛА -->
+    <div id="pgDesktopViewport">
     <main id="desktopArea" class="flex-1 relative overflow-hidden p-6">
         
         <!-- Силуэт Aero Snap -->
-        <div id="snapGhost"></div>
+        <div id="snapGhost" hidden></div>
+        <div id="windowSnapPreview" hidden aria-hidden="true"></div>
 
         <!-- ЯРЛЫКИ РАБОЧЕГО СТОЛА (Свободно перемещаются мышью и пальцем) -->
-        <div id="desktopIconsLayer" class="absolute inset-0 pointer-events-none z-0">
+        <div id="desktopIconsLayer" class="absolute inset-0 pointer-events-none z-0"><div data-app="winFiles" class="desktop-icon m5-desktop-icon" role="button" tabindex="0" aria-label="Файловый менеджер"><div>📁</div><span>Файлы</span></div>
+            <div data-app="winScanner" class="desktop-icon m5-desktop-icon" style="left: 220px; top: 118px;" role="button" tabindex="0" aria-label="Сканкод"><div>📷</div><span>Сканкод</span></div>
+            <div data-app="m5AppStack" class="desktop-icon m5-desktop-icon" style="left: 220px; top: 216px;" role="button" tabindex="0" aria-label="Инструменты сети"><div>📁</div><span>Инструменты Сети</span></div>
             
             <div data-app="winEditor" class="desktop-icon pointer-events-auto absolute flex flex-col items-center gap-1.5 p-2 rounded-xl hover:bg-white/10 transition-colors w-24 text-center cursor-pointer select-none" style="left: 16px; top: 16px;"
                  data-tooltip-title="📄 EDI-Редактор Накладных"
@@ -330,6 +334,13 @@
 
         </div>
 
+        <section id="pgMissionHub" aria-label="Центр управления сменой">
+          <div class="pg-mission-heading"><div><span class="pg-eyebrow">PHARMAGATE STUDIO / 2026.3.2</span><h1>Центр управления сменой</h1><p>Документы, приёмка и данные в одном рабочем пространстве.</p></div><span class="pg-network-chip" id="pgMissionNetwork">—</span></div>
+          <section class="pg-mission-card"><div class="pg-section-heading"><div><span class="pg-eyebrow">АКТИВНЫЙ ДОКУМЕНТ</span><h2 id="pgMissionDoc">Нет документа</h2></div><span id="pgMissionAudit" class="pg-status-chip">—</span></div><div class="pg-metrics"><div><span>Строк в EDI</span><strong id="pgMissionRows">0</strong></div><div><span>Сканировано, шт.</span><strong id="pgMissionScans">0</strong></div><div><span>С НДС</span><strong id="pgMissionTotal">0 ₽</strong></div></div><div class="pg-vat" id="pgMissionVat"></div><p id="pgPrintState" class="pg-muted"></p></section>
+          <section class="pg-mission-card"><div class="pg-section-heading"><h2>Конвейер приёмки</h2><span id="pgMissionProgress" class="pg-status-chip">0 / 5</span></div><div id="pgPipeline" class="pg-pipeline"></div><button type="button" id="pgNextAction" class="pg-primary pg-next">Начать приёмку →</button></section>
+          <section class="pg-mission-card pg-drop-card" data-pg-drop-zone><span class="pg-drop-symbol">↓</span><div><h2>Входящие документы</h2><p>Перетащите DBF, Excel, CSV, УПД или Access. Студия предложит маршрут и сохранит оригинал.</p></div><button type="button" id="pgHubUpload">Выбрать файл</button></section>
+          <section class="pg-mission-card"><div class="pg-section-heading"><h2>Последние файлы</h2><button type="button" id="pgHubFiles">Все файлы →</button></div><div id="pgRecentFiles"></div></section><div class="pg-mission-footer"><span id="pgStorageState">Открытие хранилища…</span><span>Cloud Desktop OS · данные на устройстве</span></div>
+        </section>
         <!-- Холст для фильтров размытия фона -->
         <div id="desktopWallpaperCanvas"></div>
 
@@ -440,14 +451,17 @@
                 <div class="flex items-center gap-2.5">
                     <div class="w-7 h-7 rounded-lg bg-gradient-to-tr from-fuchsia-500 to-pink-500 flex items-center justify-center text-base shadow-sm">🎨</div>
                     <div>
-                        <div class="text-xs font-bold leading-tight">Кастомизация Стола</div>
-                        <div class="text-[10px] text-slate-400">Темы, Dock, Виджеты & Оптимизация</div>
+                        <div class="text-xs font-bold leading-tight">Студия / Control Center</div>
+                        <div class="text-[10px] text-slate-400">Быстрые настройки</div>
                     </div>
                 </div>
                 <button id="btnToggleQuickWidget" class="text-slate-400 hover:text-white text-xs px-2 py-1 rounded-lg hover:bg-white/10 font-mono">_</button>
             </div>
 
-            <div id="quickWidgetContent" class="space-y-3">
+            <div id="quickWidgetContent" class="space-y-3">                <section id="pgControlCenter" class="pg-control-center"><div class="pg-section-heading"><h2>Пункт управления</h2><button type="button" id="pgSettingsOpen" aria-label="Открыть настройки">Настройки →</button></div><div class="pg-control-grid"><label><input id="pgControlSound" type="checkbox"> Звук</label><label><input id="pgControlVisual" type="checkbox"> Визуальные эффекты</label></div><div class="pg-control-grid"><label>Режим ФЛК<select id="pgControlFlk"><option value="realtime">Сразу</option><option value="debounce">С задержкой</option><option value="manual">Вручную · F5</option></select></label><label>Тема<select id="pgControlTheme"></select></label><label>Аптечная сеть<select id="pgControlProfile"></select></label><label>Непрозрачность <output id="pgControlOpacityValue">96%</output><input id="pgControlOpacity" type="range" min="88" max="100" value="96"></label></div><div class="pg-resilience-actions"><button type="button" id="pgVaultQuickSave">💾 Сохранить смену</button><button type="button" id="pgVaultQuickLoad">📂 Загрузить смену</button></div><p id="pgVaultQuickStatus" role="status">Session Vault</p></section>
+<details class="pg-legacy-controls"><summary>Дополнительная кастомизация</summary>
+                <div class="m5-controls" data-m5-customization></div>
+                <div class="m5-controls"><label><input id="chkQuickWidgetAutoDpi" type="checkbox"> Auto-DPI</label><div class="m5-row"><button type="button" id="btnQuickWidgetScaleReset">Масштаб 100%</button><button type="button" id="btnQuickWidgetToggleDensity">Плотность</button><button type="button" id="btnQuickWidgetOpenSettings">Все настройки</button></div></div>
                 <div>
                     <div class="text-[10px] font-semibold text-slate-300 uppercase tracking-wider mb-1.5 flex items-center justify-between">
                         <span>Темы оформления:</span>
@@ -485,11 +499,32 @@
                     </div>
                     <button id="btnQuickWidgetToggleLite" class="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px] shadow">Включить</button>
                 </div>
+                </details>
             </div>
         </div>
         <!-- ===================================================================== -->
         <!-- ОКНО 1: РЕДАКТОР НАКЛАДНОЙ И ПРАЙСОВ (MAIN EDI GRID VIEW)             -->
         <!-- ===================================================================== -->
+        <section id="winFiles" class="os-window minimized pg-files-window" style="top:32px;left:160px;width:1100px;height:690px;z-index:18" aria-label="Файловый менеджер">
+            <header class="win-header pg-window-header"><strong>Файлы студии <small>Локальный проводник · Ctrl+E</small></strong><div><button type="button" class="win-btn-min" aria-label="Свернуть">_</button><button type="button" class="win-btn-max" aria-label="Развернуть">□</button><button type="button" class="win-btn-close" aria-label="Закрыть">✕</button></div></header>
+            <div class="pg-file-toolbar"><button type="button" id="pgVfsUpload" class="pg-primary">＋ Импорт</button><button type="button" id="pgVfsNewFolder">Новая папка</button><button type="button" id="pgVfsRefresh">↻ Обновить</button><input id="pgVfsSearch" type="search" placeholder="Поиск по всем файлам" aria-label="Поиск файлов"><select id="pgVfsSort" aria-label="Сортировка"><option value="modified">Дата изменения</option><option value="name">Имя</option><option value="type">Тип</option><option value="size">Размер</option><option value="network">Сеть</option><option value="status">ФЛК</option></select><select id="pgVfsDirection" aria-label="Порядок"><option value="-1">↓ По убыванию</option><option value="1">↑ По возрастанию</option></select></div>
+            <div class="pg-files-layout"><nav id="pgVfsTree" aria-label="Дерево папок"></nav><section class="pg-files-main"><div class="pg-file-filter"><strong id="pgVfsPath">Файлы студии</strong><select id="pgVfsTagFilter" aria-label="Фильтр по метке"><option value="">Все метки</option><option value="blue">Синяя</option><option value="green">Зелёная</option><option value="amber">Янтарная</option><option value="rose">Розовая</option><option value="violet">Фиолетовая</option></select><select id="pgVfsStatusFilter" aria-label="Фильтр ФЛК"><option value="">Все статусы</option><option value="valid">100% валиден</option><option value="issues">Есть ошибки</option><option value="pending">Не проверен</option><option value="demo">Учебный</option></select></div><div class="pg-files-scroll"><table class="pg-file-table"><thead><tr><th>Имя</th><th>Тип</th><th>Изменён</th><th>Размер</th><th>Сеть</th><th>ФЛК</th></tr></thead><tbody id="pgVfsList"></tbody></table><p id="pgVfsEmpty" class="pg-muted">В этой папке пока нет файлов. Импортируйте документ.</p></div><div class="pg-file-status"><span id="pgVfsCount">0 объектов</span><span>Перетащите объект на папку</span></div></section><aside class="pg-files-inspector"><h3>Сведения</h3><div id="pgVfsMeta">Выберите объект</div><div class="pg-file-actions"><button id="pgVfsOpen" type="button" class="pg-primary">Открыть</button><button id="pgVfsRoute" type="button">Изменить маршрут</button><button id="pgVfsDownload" type="button">Скачать</button><button id="pgVfsRename" type="button">Переименовать</button><button id="pgVfsMove" type="button">Переместить</button><button id="pgVfsTag" type="button">Цветная метка</button><button id="pgVfsRestore" type="button">Восстановить</button><button id="pgVfsDelete" type="button" class="pg-danger">В корзину</button></div></aside></div>
+        </section>
+        <section id="winScanner" class="os-window minimized" style="top: 30px; left: 220px; width: 1000px; height: 680px; z-index: 19;" aria-label="PharmaScan">
+            <div class="win-header m5-window-header"><strong>📷 Сканкод / PharmaScan</strong><div><button type="button" class="win-btn-min" aria-label="Свернуть">_</button><button type="button" class="win-btn-max" aria-label="Развернуть">□</button><button type="button" class="win-btn-close" aria-label="Закрыть">✕</button></div></div>
+            <div class="m5-scanner-body">
+                <div class="m5-scan-bar"><label for="m5ScanInput">Штрихкод / DataMatrix / название / МНН</label><form id="m5ScanForm"><input id="m5ScanInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Ренгалин, Ибупрофен, EAN / GTIN…"><button type="submit" class="m5-primary">Проверить</button></form><div id="m6Suggestions" class="m6-suggestions" hidden aria-label="Результаты поиска"></div><p id="m6SearchStatus" role="status" class="m5-note"></p><div class="m5-row"><button type="button" id="m5CameraStart">📷 Камера</button><button type="button" id="m5CameraStop">Остановить</button><label><input id="m5Online" type="checkbox"> Искать в открытых веб-базах (передаётся GTIN/EAN или явно отправленный запрос по названию)</label></div><details class="m6-online"><summary>Настройки CORS и публичных карточек</summary><label>Персональный Worker HTTPS <input id="m6Proxy" type="url" placeholder="https://…workers.dev/"></label><label>Шаблон публичной карточки НК (с {gtin}) <input id="m6NationalTemplate" type="text" placeholder="HTTPS-адрес публичной карточки с {gtin}"></label><label><input id="m6PublicFallback" type="checkbox"> Разрешить сторонние публичные шлюзы (видят GTIN, без гарантии доступности)</label><button type="button" id="m6SaveOnline">Сохранить настройки</button><p class="m5-note">Только публичные страницы. Прокси не подтверждает подлинность КИЗ и не заменяет авторизацию ГРЛС/МДЛП.</p></details><p id="m5CameraStatus" class="m5-note" role="status">Камера выключена. USB/Bluetooth: режим HID, суффикс Enter.</p><div class="m8-camera-tools" aria-label="Управление камерой и фото">
+                    <label for="m8CameraSelect">Камера</label><select id="m8CameraSelect"><option value="">Авто (тыловая предпочтительно)</option></select>
+                    <button type="button" id="m8Torch" aria-pressed="false" disabled>🔦 Фонарик</button>
+                    <button type="button" id="m8PhotoStart">🖼 Распознать по фото</button><input id="m8PhotoFile" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
+                </div><div id="m8Viewfinder" class="m8-viewfinder" hidden><video id="m5Video" muted playsinline hidden></video><div class="m8-scan-overlay" aria-hidden="true"><div class="m8-scan-frame"><span class="m8-laser"></span></div></div><span class="m8-view-caption">Одна упаковка в кадре · приблизьте код</span></div>
+                <p id="m8PhotoStatus" class="m5-note" role="status" aria-live="polite">JPG / PNG / WebP · Ctrl+V: вставка скриншота в активном Сканкоде. Фото обрабатывается локально.</p></div>
+                <div id="m5ScanStatus" role="status" aria-live="polite" class="m5-note">Готов к сканированию.</div>
+                <div class="m5-scanner-grid"><section class="m5-panel m5-product-panel" aria-label="Карточка товара"><h3>Карточка товара</h3><span id="m5Source" class="m5-source">Нет сканирования</span><h2 id="m5ProductName">—</h2><dl id="m5ProductFields"></dl><p id="m5Expiry"></p><label>Регион <select id="m5Region"><option value="">Не указан</option></select></label><p id="m5Ceiling" class="m5-note"></p><details><summary>Видимые поля карточки</summary><div id="m5FieldSettings" class="m5-fields"></div></details></section>
+                <section class="m5-panel m5-catalog-panel" aria-label="База аптеки"><h3>База аптеки</h3><label>Сеть / шаблон <select id="m5Network"></select></label><label>Кодировка CSV/DBF <select id="m5Encoding"><option value="auto">Авто</option><option value="cp866">CP866</option><option value="cp1251">CP1251</option></select></label><div class="m5-drop">Перетащите файл в активное окно или <button type="button" id="m5PickFile">выберите файл</button><input id="m5CatalogFile" type="file" accept=".xlsx,.xls,.dbf,.csv,.json,.xml,.accdb,.mdb" hidden></div><div class="m6-registry"><button type="button" id="m6ImportRegistry">📥 Импорт выгрузки ГРЛС / ЕСКЛП</button><input id="m6RegistryFile" type="file" accept=".xlsx,.xls,.csv" hidden><a href="https://датамаркет.честныйзнак.рф/bi/opendata/7731376812-MDLPGtins" target="_blank" rel="noopener noreferrer">Открытый реестр GTIN ЦРПТ</a><p class="m5-note">Записи без GTIN доступны по названию, но не определяются по сканированию.</p></div><p id="m5CatalogStatus" role="status">Локальная база: загрузка…</p><button type="button" id="m5ClearCatalog">Очистить локальную базу</button><h3>Демо-тест</h3><button type="button" id="m5DemoLoad">Загрузить тестовую базу аптеки (50 позиций)</button><div class="m5-row"><button type="button" data-m5-demo="0">Лекарство ЖНВЛП</button><button type="button" data-m5-demo="1">Просрочка</button><button type="button" data-m5-demo="2">БАД / EAN-13</button><button type="button" data-m5-demo="3">Неизвестный товар</button></div><p class="m5-note">Учебные товары не являются реальными лекарствами и не передаются в производственные документы.</p></section></div>
+                <section class="m5-panel"><h3>Документ сканирования <span id="m5ScanTotal">0</span></h3><section id="m7ScannerFinance" class="m7-finance" aria-label="Финансовая сводка"></section><p class="m7-note">Для печати отметьте строки; без отметок используются все позиции документа.</p><div class="m5-table-scroll"><table class="m5-table"><thead><tr><th>Печать</th><th>Товар / код</th><th>Кол-во</th><th>Серия / срок</th><th>Источник</th><th>Действие</th></tr></thead><tbody id="m5ScanRows"></tbody></table></div><div class="m5-row"><button type="button" id="m7ScannerProtocol" class="m7-button">🖨 Протокол ЖНВЛП</button><button type="button" id="m7ScannerLabels" class="m7-button">🏷 Ценники</button><button type="button" id="m5ToEditor" class="m5-primary">Передать в Редактор Накладной</button><button type="button" id="m5ToReconcile">Сверить с Заказом</button><button type="button" id="m5ToErp">Сохранить в Mini-ERP</button><button type="button" id="m5ExportXlsx">XLSX</button><button type="button" id="m5ExportDbf">DBF</button><button type="button" id="m5ExportCsv">CSV</button><button type="button" id="m5ClearScans">Очистить документ</button></div></section>
+            </div>
+        </section>
         <div id="winEditor" class="os-window" style="top: 16px; left: 240px; width: 1120px; height: 640px; z-index: 10;">
             <!-- Шапка окна -->
             <div class="win-header px-4 py-2.5 flex items-center justify-between">
@@ -504,6 +539,7 @@
                     <button type="button" class="win-btn-close w-6 h-6 rounded hover:bg-red-600 flex items-center justify-center text-slate-400 hover:text-white text-xs font-bold">✕</button>
                 </div>
             </div>
+            <div class="pg-sync-bar"><span id="pgEditorSync"></span><button type="button" id="pgNewInvoice">Новая накладная</button><button type="button" id="pgEditorScanner">Сканкод →</button></div>
 
             <!-- Компактный тулбар редактора -->
             <div class="bg-[#0b0f19] border-b border-slate-800 px-3 py-1.5 flex items-center justify-between gap-2 text-xs shrink-0 min-w-0">
@@ -543,6 +579,7 @@
                     <button type="button" id="btnEditorRedo" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200 border border-slate-700 cursor-pointer flex items-center gap-1 shrink-0" title="Повторить действие">
                         <span>⏩</span> <span id="kbdRedoHint" class="text-[10px] text-slate-400 font-mono">Ctrl+Y</span>
                     </button>
+                    <button type="button" id="m7EditorProtocol" class="m7-button">🖨 Протокол ЖНВЛП</button><button type="button" id="m7EditorLabels" class="m7-button">🏷 Ценники</button>
                     <button type="button" id="btnExportTorg12" class="nakl-only px-2 py-1 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-300 border border-slate-700 cursor-pointer shrink-0">ТОРГ-12</button>
                     <button type="button" id="btnExportUpd" class="nakl-only px-2 py-1 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-300 border border-slate-700 cursor-pointer shrink-0">УПД 970@</button>
                 </div>
@@ -593,6 +630,7 @@
 
                 <!-- Сайдбар Советника ФЛК -->
                 <aside class="w-76 bg-[#0b0f19] border-l border-slate-800 p-3.5 flex flex-col gap-3 text-xs overflow-y-auto shrink-0 shadow-inner" id="advisorSidebar">
+                    <section id="m7EditorFinance" class="m7-finance" aria-label="Финансовая сводка"></section>
                     <div class="p-3 rounded-xl bg-[#030712] border border-slate-800 space-y-2">
                         <div class="flex justify-between font-bold text-slate-300 text-[11px]">
                             <span>Индекс приёмки сети:</span>
@@ -681,6 +719,7 @@
                     <button type="button" class="win-btn-close w-6 h-6 rounded hover:bg-red-600 flex items-center justify-center text-slate-400 hover:text-white text-xs font-bold">✕</button>
                 </div>
             </div>
+            <div class="pg-sync-bar"><span id="pgErpSync"></span><span id="pgErpState"></span><button type="button" id="pgErpImportScan">Документ Сканкода</button><button type="button" id="pgErpSaveEditor">Сохранить EDI</button></div>
 
             <div class="bg-[#0b0f19] border-b border-slate-800 px-3 py-1.5 flex items-center justify-between text-xs shrink-0 flex-wrap gap-2">
                 <div class="flex items-center gap-2">
@@ -722,6 +761,7 @@
                     <button type="button" class="win-btn-close w-6 h-6 rounded hover:bg-red-600 flex items-center justify-center text-slate-400 hover:text-white text-xs font-bold">✕</button>
                 </div>
             </div>
+            <div class="pg-sync-bar"><span id="pgReconcileSync"></span><span id="pgReconcileState"></span><button type="button" id="pgReconcileScanner">Сверить сканы</button></div>
 
             <div class="bg-[#0b0f19] border-b border-slate-800 px-3 py-1.5 flex items-center justify-between text-xs shrink-0 flex-wrap gap-2">
                 <div class="flex items-center gap-2">
@@ -729,6 +769,7 @@
                     <button type="button" id="btnLoadOrderFile" class="px-3 py-1 bg-blue-600 hover:bg-blue-500 rounded-lg text-white font-bold cursor-pointer transition-colors shadow-sm">📁 Загрузить Заказ (ORDER)</button>
                     <button type="button" id="btnRefreshReconcile" class="m4-button">↻ Пересчитать</button>
                     <button type="button" id="btnSaveOtkazDbf" class="px-2.5 py-1 bg-red-600 hover:bg-red-500 rounded-lg text-white font-bold disabled:opacity-30 cursor-pointer transition-colors" disabled>💾 otkaz.dbf</button>
+                    <button type="button" id="m7ReconcileTorg2" class="m7-button">🖨 Акт ТОРГ-2</button>
                     <button type="button" id="btnSaveReconcileActExcel" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-white font-bold disabled:opacity-30 cursor-pointer transition-colors" disabled>📄 Акт Excel</button>
                 </div>
                 <div class="flex items-center gap-4 font-mono text-[11px]">
@@ -738,6 +779,7 @@
             </div>
 
             <div class="flex-1 p-2 bg-[#030712]">
+                <div id="m5ReconcileSource" class="m5-row" hidden><span>Источник поставки: Сканкод</span><button type="button" id="m5ReconcileReset">Вернуться к накладной</button></div>
                 <div id="reconcilerGridContainer" class="w-full h-full rounded overflow-hidden"></div>
             </div>
         </div>
@@ -782,6 +824,7 @@
                     <button type="button" class="win-btn-close w-6 h-6 rounded hover:bg-red-600 flex items-center justify-center text-slate-400 hover:text-white text-xs font-bold">✕</button>
                 </div>
             </div>
+            <div class="pg-sync-bar"><span id="pgWizardSync"></span><button type="button" id="pgWizardFromScan">Из карточки Сканкода</button></div>
 
             <div class="flex-1 p-4 overflow-y-auto space-y-4 text-xs bg-[#030712]">
                 <div class="p-3 bg-[#090d16] rounded-xl border border-blue-600/50 space-y-2">
@@ -912,7 +955,7 @@
             <div class="flex-1 flex overflow-hidden bg-[#030712]">
                 <!-- Боковое меню разделов -->
                 <aside class="w-56 shrink-0 border-r border-slate-800 bg-[#070b14] p-3 flex flex-col justify-between overflow-y-auto">
-                    <nav class="space-y-1" id="settingsNavTabs">
+                    <div class="pg-settings-search"><label for="pgSettingsSearch">Поиск настроек</label><input id="pgSettingsSearch" type="search" placeholder="Тема, звук, НДС…"><div id="pgSettingsResults" hidden></div></div><nav class="space-y-1" id="settingsNavTabs">
                         <button type="button" data-tab="tabPersonalization" class="settings-tab-btn active w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-white bg-blue-600/20 text-blue-400 border border-blue-500/30 transition-all text-left">
                             <span>🎨</span> Оформление и Обои
                         </button>
@@ -952,7 +995,8 @@
                 <div class="flex-1 p-5 overflow-y-auto text-xs space-y-5 bg-[#030712]">
                     
                     <!-- 1. ВКЛАДКА: ОФОРМЛЕНИЕ И ОБОИ -->
-                    <div id="tabPersonalization" class="settings-panel space-y-5">
+                    <div id="tabPersonalization" class="settings-panel space-y-5"><section class="pg-settings-live"><div class="pg-preview-mini"><span></span><i></i><b>Studio</b></div><div><strong>Живой предпросмотр</strong><p id="pgSettingsPreview">Текущая тема</p></div></section>
+                        <section class="m5-controls" data-m5-customization></section>
                         <div class="p-3.5 bg-[#090d16] rounded-xl border border-slate-800 space-y-3">
                             <div class="flex items-center justify-between">
                                 <div>
@@ -1072,9 +1116,11 @@
 
                     <!-- 2. ВКЛАДКА: СТОЛ & DOCK -->
                     <div id="tabDesktop" class="settings-panel hidden space-y-4">
+                        <section class="m5-controls" data-m5-customization></section>
+                        <section class="m5-controls"><label><input id="chkShowDesktopIcons" type="checkbox"> Показывать ярлыки</label><div class="m5-row"><button type="button" id="btnArrangeGrid">Выровнять по сетке</button><button type="button" id="btnResetIconPos">Сбросить позиции ярлыков</button><button type="button" id="btnResetGadgetsPos">Сбросить позиции виджетов</button></div></section>
                         <div class="p-3.5 bg-[#090d16] rounded-xl border border-slate-800 space-y-3">
                             <h3 class="text-sm font-bold text-white flex items-center gap-2"><span>🪟</span> Положение и стиль Панели Задач</h3>
-                            <div class="grid grid-cols-4 gap-2">
+                            <div class="pg-taskbar-positions">
                                 <button type="button" data-set-tb="bottom" class="btn-setting-tb-pos active p-2.5 rounded-xl border-2 border-blue-500 bg-[#070b14] flex flex-col items-center gap-1 text-center">
                                     <span class="text-lg">⬇️</span><span class="font-bold text-white text-[11px]">Снизу</span>
                                 </button>
@@ -1083,6 +1129,9 @@
                                 </button>
                                 <button type="button" data-set-tb="left" class="btn-setting-tb-pos p-2.5 rounded-xl border border-slate-800 bg-[#070b14] flex flex-col items-center gap-1 text-center">
                                     <span class="text-lg">⬅️</span><span class="font-bold text-white text-[11px]">Слева</span>
+                                </button>
+                                <button type="button" data-set-tb="right" class="btn-setting-tb-pos p-2.5 rounded-xl border border-slate-800 bg-[#070b14] flex flex-col items-center gap-1 text-center">
+                                    <span class="text-lg">➡️</span><span class="font-bold text-white text-[11px]">Справа</span>
                                 </button>
                                 <button type="button" data-set-tb="macos-dock" class="btn-setting-tb-pos p-2.5 rounded-xl border border-slate-800 bg-[#070b14] flex flex-col items-center gap-1 text-center">
                                     <span class="text-lg">🍏</span><span class="font-bold text-white text-[11px]">Dock</span>
@@ -1117,6 +1166,7 @@
 
                     <!-- 4. ВКЛАДКА: ОПТИМИЗАЦИЯ ПОД УСТРОЙСТВО -->
                     <div id="tabOptimization" class="settings-panel hidden space-y-4">
+                        <p id="m5MotionStatus" class="m5-note"></p>
                         <div class="p-3.5 bg-[#090d16] rounded-xl border border-slate-800 space-y-3">
                             <h3 class="text-sm font-bold text-white flex items-center gap-2"><span>🚀</span> Пресеты под оборудование</h3>
                             <div class="grid grid-cols-3 gap-2.5">
@@ -1205,6 +1255,10 @@
 
                     <!-- 7. ВКЛАДКА: ПАМЯТЬ И СЕССИИ -->
                     <div id="tabStorage" class="settings-panel hidden space-y-4">
+                        <section class="pg-resilience-card" aria-labelledby="pgVaultTitle"><h3 id="pgVaultTitle">Session Vault · Контрольные точки</h3><p id="pgVaultStatus" role="status">Инициализация…</p><p>Автоснимок каждые 2 минуты. Переносимый Gzip-архив содержит документы и файлы VFS. Архив не зашифрован.</p><div class="pg-resilience-actions"><button type="button" id="pgVaultCheckpoint">Сохранить сейчас</button><button type="button" id="pgVaultFindRecovery">Найденная контрольная точка</button><button type="button" id="pgVaultSave">💾 Сохранить смену (.pgsession)</button><button type="button" id="pgVaultLoad">📂 Загрузить смену (.pgsession)</button></div><input id="pgVaultFile" type="file" accept=".pgsession,application/gzip" hidden></section>
+                        <section class="pg-resilience-card"><h3>🧠 Adaptive Pharma Brain</h3><p id="pgBrainSummary"></p><p id="pgBrainCandidate"></p><div class="pg-resilience-actions"><button type="button" id="pgBrainApprove" disabled>Создать правило</button><button type="button" id="pgBrainApply">Предпросмотр применения правил</button><button type="button" id="pgBrainExport">Экспорт знаний</button><button type="button" id="pgBrainReset">Сбросить знания</button></div></section>
+                        <section class="pg-resilience-card"><h3>Edge Case Guard</h3><div class="pg-resilience-actions"><button type="button" id="pgGuardAudit">Проверить накладную</button><button type="button" id="pgGuardExport">Экспорт отчёта</button></div><div id="pgGuardReport" role="status">Защитная проверка готова</div></section>
+
                         <div class="p-3.5 bg-[#090d16] rounded-xl border border-slate-800 space-y-3">
                             <h4 class="font-bold text-white text-xs">💾 Локальное хранилище и СУБД ERP</h4>
                             <div class="grid grid-cols-3 gap-2.5 text-center">
@@ -1413,11 +1467,12 @@
         </div>
 
     </main>
+    </div>
 
     <!-- ========================================================================= -->
     <!-- МЕНЮ ПУСК: WINDOWS 11 MINI-WINDOW + MACOS FINDER HYBRID                   -->
     <!-- ========================================================================= -->
-    <div id="startMenu" class="fixed bottom-14 left-3 w-[740px] max-w-[96vw] h-[580px] max-h-[calc(100vh-70px)] bg-slate-900/95 backdrop-blur-2xl border border-white/20 rounded-2xl shadow-2xl z-50 flex flex-col overflow-hidden text-white transition-all select-none">
+    <div id="startMenu" style="display:none" class="fixed bottom-14 left-3 w-[740px] max-w-[96vw] h-[580px] max-h-[calc(100vh-70px)] bg-slate-900/95 backdrop-blur-2xl border border-white/20 rounded-2xl shadow-2xl z-50 flex flex-col overflow-hidden text-white transition-all select-none">
         
         <!-- Заголовок меню Пуск -->
         <div id="startMenuHeader" class="px-4 py-2.5 bg-slate-950/80 border-b border-white/10 flex items-center justify-between cursor-move shrink-0">
@@ -1506,8 +1561,10 @@
                 
                 <!-- Вид: Приложения -->
                 <div id="startViewPinned" class="space-y-3">
-                    <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Все программы (11)</div>
+                    <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Все программы</div>
                     <div class="grid grid-cols-4 gap-2.5 text-center text-xs" id="startAppsGrid">
+                        <button type="button" class="start-app-item m5-start-item" onclick="window.PharmaGate.openApp('winFiles'); window.PharmaGate.toggleStartMenu();"><span>📁</span>Файловый менеджер</button><button type="button" class="start-app-item m5-start-item" onclick="window.PharmaGate.openApp('winScanner'); window.PharmaGate.toggleStartMenu();"><span>📷</span>Сканкод / PharmaScan</button>
+                        <button type="button" class="start-app-item m5-start-item" onclick="window.PharmaGate.openApp('m5AppStack'); window.PharmaGate.toggleStartMenu();"><span>📁</span>Инструменты Сети</button>
                         <button type="button" onclick="window.PharmaGate.openApp('winEditor'); window.PharmaGate.toggleStartMenu();" class="start-app-item flex flex-col items-center gap-1.5 p-2 rounded-xl hover:bg-slate-800/80 border border-transparent hover:border-slate-700 transition-all group">
                             <div class="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-500 text-white flex items-center justify-center text-2xl group-hover:scale-105 transition-transform shadow-md">📄</div>
                             <div class="font-semibold text-slate-200 text-[11px]">Накладная</div>
@@ -1627,30 +1684,23 @@
     <!-- ========================================================================= -->
     <!-- ПАНЕЛЬ ЗАДАЧ (TASKBAR & DOCK)                                             -->
     <!-- ========================================================================= -->
-    <footer id="taskbar" class="h-11 bg-slate-950/95 backdrop-blur-2xl border-t border-slate-800/90 px-3 flex items-center justify-between gap-2 shrink-0 z-50 shadow-2xl transition-all select-none">
-        <div class="flex items-center gap-1.5 min-w-0 flex-1">
-            <button type="button" id="btnStartMenu" onclick="window.PharmaGate.toggleStartMenu()" class="w-8 h-8 rounded-lg bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center text-sm shadow-md transition-all cursor-pointer shrink-0">🪟</button>
-            <button type="button" id="btnOpenSpotlight" class="flex items-center gap-1.5 px-2 py-1.5 bg-[#090d16] hover:bg-slate-800 text-slate-300 border border-slate-800 rounded-lg text-xs cursor-pointer transition-colors shrink-0">
-                <span>🔍</span><span id="kbdSpotlightHint" class="px-1 py-0.5 rounded bg-slate-900 text-blue-400 font-mono text-[10px] border border-slate-700 hidden sm:inline">⌘K</span>
-            </button>
-            <select id="strategySelect" class="bg-[#090d16] text-slate-300 border border-slate-800 rounded-lg px-2 py-1 text-xs font-semibold focus:outline-none cursor-pointer shrink-0 hidden md:block">
-                <option value="cascade">🪟 Каскад</option>
-                <option value="split_lr">🪟 Сплит 50/50</option>
-                <option value="grid_2x2">🪟 Сетка 2x2</option>
-                <option value="focus">🪟 Фокус</option>
-            </select>
-            <div class="h-5 w-px bg-slate-800 mx-0.5 shrink-0"></div>
-            <div id="taskbarAppsContainer" class="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0"></div>
-        </div>
-
-        <div class="flex items-center gap-1.5 text-xs font-medium text-slate-400 shrink-0">
-            <div id="hudFinancialSummary" class="hidden lg:flex items-center gap-2 bg-[#090d16] px-2.5 py-1 rounded-lg border border-slate-800 font-mono text-[11px] whitespace-nowrap">
-                <b id="hudTotalSum" class="text-emerald-400">0.00 ₽</b><span class="text-slate-600">·</span>
-                <span class="text-slate-300"><b id="hudItemsCount">0</b> поз.</span><span class="text-slate-600">·</span>
-                <span id="hudReadinessBadge" class="text-emerald-400 font-bold">100%</span>
+    <footer id="taskbar" aria-label="Dock 2.0">
+        <nav id="dockBar" aria-label="Приложения и открытые окна">
+            <div class="pg-dock-group pg-dock-pins">
+                <button type="button" id="btnStartMenu" class="pg-dock-icon pg-dock-start" aria-label="Пуск" data-tooltip-title="Пуск">▦</button>
+                <div id="pgDockPinned" class="pg-dock-group" aria-label="Закреплённые приложения"></div>
             </div>
-            <button type="button" onclick="document.querySelectorAll('.os-window:not(.minimized)').forEach(w => window.PharmaGate.minimizeApp(w.id))" class="w-8 h-8 rounded-lg bg-[#090d16] border border-slate-800 hover:bg-slate-800 flex items-center justify-center text-sm cursor-pointer transition-colors" title="Свернуть все окна">🖥️</button>
-        </div>
+            <span class="pg-dock-divider" aria-hidden="true"></span>
+            <div id="taskbarAppsContainer" class="pg-dock-tasks" aria-label="Открытые и свёрнутые окна"></div>
+            <span class="pg-dock-divider" aria-hidden="true"></span>
+            <div class="pg-dock-group pg-dock-actions">
+                <select id="strategySelect" aria-label="Стратегия окон" title="Стратегия окон"><option value="cascade">Каскад</option><option value="split_lr">50/50</option><option value="grid_2x2">2×2</option><option value="focus">Фокус</option></select>
+                <button type="button" id="pgDockHome" class="pg-dock-icon" aria-label="Свернуть все" data-tooltip-title="Свернуть все окна">⌂</button>
+                <button type="button" id="btnOpenSpotlight" class="pg-dock-icon" aria-label="Spotlight" data-tooltip-title="Spotlight" data-tooltip-shortcut="Ctrl / ⌘ K">⌕<span id="kbdSpotlightHint">⌘K</span></button>
+                <button type="button" id="pgDockExitZen" class="pg-dock-icon" aria-label="Выйти из Zen" data-tooltip-title="Выйти из Zen">↗</button>
+            </div>
+        </nav>
+        <div id="hudFinancialSummary" hidden aria-hidden="true"><b id="hudTotalSum">0.00 ₽</b><b id="hudItemsCount">0</b><span id="hudReadinessBadge">100%</span></div>
     </footer>
 
     <!-- ВСПЛЫВАЮЩИЙ ЦЕНТР ВРЕМЕНИ И КАЛЕНДАРЬ -->
@@ -1716,6 +1766,27 @@
         <footer class="access-explorer-footer">Локальная обработка · Исходный файл не изменяется</footer>
     </dialog>
 
+    <aside id="m5NotificationCenter" class="m5-flyout" hidden aria-label="Центр уведомлений"><header class="m5-row"><strong>Уведомления</strong><button type="button" id="m5ClearNotifications">Очистить</button><button type="button" id="m5CloseNotifications" aria-label="Закрыть">✕</button></header><ol id="m5NotificationList"></ol></aside>
+    <dialog id="m5StackDialog" class="m5-dialog"><header class="m5-row"><strong>📁 Инструменты Сети</strong><button type="button" data-m5-close aria-label="Закрыть">✕</button></header><div class="m5-stack-grid"><button type="button" data-m5-open="winScanner">📷 Сканкод</button><button type="button" data-m5-open="winReconcile">⚖️ Сверка</button><button type="button" data-m5-open="winSchema">📐 Схемы</button><button type="button" data-m5-open="winDb">🗄️ Mini-ERP</button><button type="button" data-m5-open="winInspector">🛠️ ФЛК</button><button type="button" data-m5-open="winKb">📚 База знаний</button></div></dialog>
+    <dialog id="m5MappingDialog" class="m5-dialog" aria-labelledby="m5MappingTitle"><form id="m5MappingForm"><h2 id="m5MappingTitle">Сопоставление колонок</h2><p id="m5MappingFile" class="m5-note"></p><div id="m5MappingRows"></div><label><input id="m5SaveMapping" type="checkbox" checked> Сохранить шаблон сети</label><div class="m5-row"><button type="submit" class="m5-primary">Импортировать</button><button type="button" id="m5MappingCancel">Отмена</button></div></form></dialog>
+    <dialog id="m5TableDialog" class="m5-dialog"><form id="m5TableForm"><h2>Выберите таблицу / лист</h2><select id="m5TableSelect" aria-label="Таблица"></select><div class="m5-row"><button type="submit">Выбрать</button><button type="button" id="m5TableCancel">Отмена</button></div></form></dialog>
+    <nav id="m5MobileNav" aria-label="Мобильная навигация"><button type="button" data-m5-open="winFiles">📁 Файлы</button><button type="button" data-m5-open="winScanner">📷 Сканкод</button><button type="button" data-m5-open="winEditor">📄 Приёмка</button><button type="button" data-m5-open="winReconcile">⚖️ Сверка</button><button type="button" data-m5-open="winSettings">⚙️ Настройки</button><button type="button" id="m5MobileStart">☰</button></nav>
+    <dialog id="m7PrintDialog" class="m7-dialog" aria-labelledby="m7PrintTitle">
+      <header class="m7-dialog-header"><h2 id="m7PrintTitle">Печатная форма</h2><button type="button" id="m7PrintClose" class="m7-button" aria-label="Закрыть">✕</button></header>
+      <form id="m7PrintForm" class="m7-print-settings">
+        <label>Документ / номер <input id="m7DocNumber" type="text"></label><label>Дата <input id="m7DocDate" type="text"></label>
+        <label>Поставщик <input id="m7Supplier" type="text"></label><label>Аптека <input id="m7Buyer" type="text"></label>
+        <label>Основание / регион <input id="m7Basis" type="text"></label>
+        <fieldset id="m7PriceOptions"><legend>Необязательный расчёт розничной цены</legend><label>Надбавка, % <input id="m7Markup" type="number" min="0" max="1000" step="0.01" placeholder="Не задана"></label><label>НДС розницы, % <input id="m7RetailVat" type="number" min="0" max="100" step="0.01" placeholder="Не задан"></label><p class="m7-note">Для ЖНВЛП надбавка к фактической цене производителя; для остальных ценников — к оптовой цене без НДС. Не нормативный предел. Если цена розницы отсутствует, введите оба параметра.</p></fieldset>
+        <details id="m7ManualPrices" class="m7-manual-prices"><summary>Розничные цены по строкам (не изменяют накладную)</summary><div id="m7PriceRows"></div></details><button type="submit" class="m7-button">Обновить предпросмотр</button><button type="button" id="m7DoPrint" class="m7-button" disabled>🖨 Печать / PDF</button>
+      </form><p id="m7PrintStatus" role="status" aria-live="polite"></p>
+      <iframe id="m7PrintFrame" title="Предпросмотр печатной формы" sandbox="allow-same-origin allow-modals"></iframe>
+    </dialog>
+
+    <input id="pgVfsInput" type="file" multiple accept=".dbf,.xlsx,.xls,.csv,.json,.xml,.mdb,.accdb,.sqlite,.sqlite3,.db,.pdf,.html,.png,.jpg,.webp" hidden>
+    <dialog id="pgStudioDialog" class="pg-os-dialog" aria-labelledby="pgStudioDialogTitle"><form><header><span class="pg-eyebrow">PHARMAGATE STUDIO</span><h2 id="pgStudioDialogTitle">Подтверждение</h2></header><div data-pg-dialog-content></div><footer><button type="button" data-pg-dialog-cancel onclick="this.closest('dialog').close()">Отмена · Esc</button><button type="submit" data-pg-dialog-submit class="pg-primary">Продолжить</button></footer></form></dialog>
+    <aside id="pgVaultRecovery" class="pg-resilience-recovery" hidden role="region" aria-labelledby="pgVaultRecoveryTitle"><h3 id="pgVaultRecoveryTitle">Восстановить предыдущую рабочую смену?</h3><p id="pgVaultRecoveryText"></p><div class="pg-resilience-actions"><button type="button" id="pgVaultRestore">Восстановить</button><button type="button" id="pgVaultLater">Позже</button><button type="button" id="pgVaultDiscard">Удалить снимок</button></div></aside>
+    <dialog id="pgVfsPreview" class="pg-os-dialog pg-file-preview" aria-labelledby="pgVfsPreviewTitle"><header><h2 id="pgVfsPreviewTitle">Предпросмотр</h2><button type="button" onclick="this.closest('dialog').close();this.closest('dialog').querySelector('iframe').srcdoc=''">Закрыть</button></header><iframe id="pgVfsPreviewFrame" sandbox title="Изолированный предпросмотр документа"></iframe></dialog>
     <!-- ПОДКЛЮЧЕНИЕ ГЛАВНОГО КООРДИНАТОРА WEBOS -->
     <script type="module" src="js/app.js"></script>
 </body>

@@ -13,15 +13,9 @@ export class PipelineSanitizers {
     static isGhostRow(row) {
         if (!row || typeof row !== 'object') return true;
 
-        for (const [k, v] of Object.entries(row)) {
-            if (!k) continue;
-            const kUpper = k.toUpperCase();
-            if (['NAME', 'НАИМЕНОВАНИЕ', 'ТОВАР', 'CODE', 'КОД', 'АРТИКУЛ', 'EAN', 'ШТРИХ'].some(m => kUpper.includes(m))) {
-                const valStr = String(v !== null && v !== undefined ? v : '').trim().replace(/[\xa0\u200b]/g, '');
-                if (valStr) return false;
-            }
-        }
-        return true;
+        // A nonstandard supplier header may have no known name/code synonym.
+        // Only truly empty rows can be dropped before the manual mapper.
+        return !Object.entries(row).some(([k,v])=>k&&v!==null&&v!==undefined&&(typeof v!=='string'||v.replace(/[\s\u200b\ufeff]/g,'')!==''));
     }
 
     static sanitizeRow(row) {
@@ -34,7 +28,7 @@ export class PipelineSanitizers {
         return cleaned;
     }
 
-    static cleanBatch(records) {
+    static cleanBatch(records,{preserveHeaders=false}={}) {
         const cleaned = [];
         let ghostsCount = 0;
 
@@ -43,7 +37,7 @@ export class PipelineSanitizers {
                 ghostsCount++;
                 continue;
             }
-            cleaned.push(this.sanitizeRow(r));
+            cleaned.push(preserveHeaders?{...r}:this.sanitizeRow(r));
         }
         return { records: cleaned, ghostsCount };
     }

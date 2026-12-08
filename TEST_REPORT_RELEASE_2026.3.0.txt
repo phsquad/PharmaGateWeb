@@ -1,0 +1,576 @@
+PharmaGate Cloud Desktop OS Edition — 2026.3.0
+Node v22.16.0
+Node tests: 90/90 PASS (70 prior + 20 new).
+Syntax: 67/67 JS/MJS (excludes omitted vendor).
+DOM IDs: 377 → 447; removed 0; duplicates 0.
+PWA: 69 → 75; removed 0.
+Chromium isolated: 9 layout/live UI checks per viewport (1440×1000 and 390×844); Enter/Esc, CSV classification with Russian name, VFS visual table in both; no page errors. Test fixture substitutes app state, VFS list and missing utility CSS. Latest per-form status enhancement was Node-tested; isolated screenshots predate it.
+Full browser acceptance not run: navigation policy blocked localhost/test origin, IndexedDB denied in about:blank, vendor omitted. Acceptance page supplied; actual storage and integrated runtime must be tested on installed app.
+
+=== Node TAP output ===
+TAP version 13
+# Subtest: safe opacity bounds and invalid values
+ok 1 - safe opacity bounds and invalid values
+  ---
+  duration_ms: 5.769071
+  type: 'test'
+  ...
+# Subtest: restore legacy preferences, persist migration and synchronize both range outputs
+ok 2 - restore legacy preferences, persist migration and synchronize both range outputs
+  ---
+  duration_ms: 4.2057
+  type: 'test'
+  ...
+# Subtest: settings range and direct CSS alpha, solid fallback for no blur
+ok 3 - settings range and direct CSS alpha, solid fallback for no blur
+  ---
+  duration_ms: 1.053225
+  type: 'test'
+  ...
+# Subtest: scanner panels, existing 377 IDs and stylesheet order preserved
+ok 4 - scanner panels, existing 377 IDs and stylesheet order preserved
+  ---
+  duration_ms: 25.550574
+  type: 'test'
+  ...
+# Subtest: PWA version and 69 existing resources, including local ZXing and Access
+ok 5 - PWA version and 69 existing resources, including local ZXing and Access
+  ---
+  duration_ms: 8.836208
+  type: 'test'
+  ...
+# Subtest: 50 demo items, unique and valid EAN; demo unknown not present
+ok 6 - 50 demo items, unique and valid EAN; demo unknown not present
+  ---
+  duration_ms: 5.836412
+  type: 'test'
+  ...
+# Subtest: GS1 serial case, batch, expiry and normalized GTIN
+ok 7 - GS1 serial case, batch, expiry and normalized GTIN
+  ---
+  duration_ms: 1.300181
+  type: 'test'
+  ...
+# Subtest: HRI and AIM prefix, leap-year month end, crypto tail
+ok 8 - HRI and AIM prefix, leap-year month end, crypto tail
+  ---
+  duration_ms: 1.445175
+  type: 'test'
+  ...
+# Subtest: invalid digit and incomplete GS1 rejected
+ok 9 - invalid digit and incomplete GS1 rejected
+  ---
+  duration_ms: 4.690284
+  type: 'test'
+  ...
+# Subtest: EAN-8, GTIN-14, Code128 case preserved
+ok 10 - EAN-8, GTIN-14, Code128 case preserved
+  ---
+  duration_ms: 1.499358
+  type: 'test'
+  ...
+# Subtest: expiry boundary 180, expired, malformed date
+ok 11 - expiry boundary 180, expired, malformed date
+  ---
+  duration_ms: 3.046155
+  type: 'test'
+  ...
+# Subtest: network mapping aliases and explicit template
+ok 12 - network mapping aliases and explicit template
+  ---
+  duration_ms: 2.966619
+  type: 'test'
+  ...
+# Subtest: quantity aggregation, no duplicate SGTIN, VAT invoice line
+ok 13 - quantity aggregation, no duplicate SGTIN, VAT invoice line
+  ---
+  duration_ms: 1.479744
+  type: 'test'
+  ...
+# Subtest: JNVLP estimate not falsely verified
+ok 14 - JNVLP estimate not falsely verified
+  ---
+  duration_ms: 1.46693
+  type: 'test'
+  ...
+# Subtest: CSV quoted newline, delimiter, escaped quotes, malformed
+ok 15 - CSV quoted newline, delimiter, escaped quotes, malformed
+  ---
+  duration_ms: 1.289772
+  type: 'test'
+  ...
+# Subtest: actual JSON and CSV file import
+ok 16 - actual JSON and CSV file import
+  ---
+  duration_ms: 8.337463
+  type: 'test'
+  ...
+# Subtest: DBF CP866 and CP1251 round-trip; no silent overflow
+ok 17 - DBF CP866 and CP1251 round-trip; no silent overflow
+  ---
+  duration_ms: 8.73523
+  type: 'test'
+  ...
+# Subtest: local catalogue priority, restart, duplicates, demo isolation
+ok 18 - local catalogue priority, restart, duplicates, demo isolation
+  ---
+  duration_ms: 18.107152
+  type: 'test'
+  ...
+# Subtest: opt-in network, GTIN only, failed provider fallback, cached offline
+ok 19 - opt-in network, GTIN only, failed provider fallback, cached offline
+  ---
+  duration_ms: 4.734573
+  type: 'test'
+  ...
+# Subtest: local EAN-8 bitmap and luminance decoding
+ok 20 - local EAN-8 bitmap and luminance decoding
+  ---
+  duration_ms: 1.741965
+  type: 'test'
+  ...
+# Subtest: Code128 checksum and local scanline
+ok 21 - Code128 checksum and local scanline
+  ---
+  duration_ms: 0.488398
+  type: 'test'
+  ...
+# Subtest: workspace sanitization removes invalid and duplicate ids
+ok 22 - workspace sanitization removes invalid and duplicate ids
+  ---
+  duration_ms: 0.572456
+  type: 'test'
+  ...
+# Subtest: DOM unique IDs, stylesheet order, cache manifest and relative local assets
+ok 23 - DOM unique IDs, stylesheet order, cache manifest and relative local assets
+  ---
+  duration_ms: 3.514538
+  type: 'test'
+  ...
+# Subtest: seed codes have unique canonical keys, source links and valid checksum; no invented JNVLP
+ok 24 - seed codes have unique canonical keys, source links and valid checksum; no invented JNVLP
+  ---
+  duration_ms: 25.069456
+  type: 'test'
+  ...
+# Subtest: Rengalin both known package codes, GTIN and GS1, zero network requests
+ok 25 - Rengalin both known package codes, GTIN and GS1, zero network requests
+  ---
+  duration_ms: 8.955588
+  type: 'test'
+  ...
+# Subtest: user reported codes display as unconfirmed, never silently resolve
+ok 26 - user reported codes display as unconfirmed, never silently resolve
+  ---
+  duration_ms: 2.246469
+  type: 'test'
+  ...
+# Subtest: name, INN, partial code and case/ё normalization
+ok 27 - name, INN, partial code and case/ё normalization
+  ---
+  duration_ms: 25.699899
+  type: 'test'
+  ...
+# Subtest: user source overrides seed; clearing restores base
+ok 28 - user source overrides seed; clearing restores base
+  ---
+  duration_ms: 4.014678
+  type: 'test'
+  ...
+# Subtest: official-style CSV headers, records without GTIN retained, explicit JNVLP tri-state
+ok 29 - official-style CSV headers, records without GTIN retained, explicit JNVLP tri-state
+  ---
+  duration_ms: 18.226352
+  type: 'test'
+  ...
+# Subtest: 30,000 synthetic registry entries survive import and search (not real product data)
+ok 30 - 30,000 synthetic registry entries survive import and search (not real product data)
+  ---
+  duration_ms: 1374.032834
+  type: 'test'
+  ...
+# Subtest: GTIN variants and exact product matching, no checksum correction
+ok 31 - GTIN variants and exact product matching, no checksum correction
+  ---
+  duration_ms: 0.573769
+  type: 'test'
+  ...
+# Subtest: parallel facts requests send only variants and cache by canonical GTIN
+ok 32 - parallel facts requests send only variants and cache by canonical GTIN
+  ---
+  duration_ms: 25.005369
+  type: 'test'
+  ...
+# Subtest: conflicting web names do not add a product
+ok 33 - conflicting web names do not add a product
+  ---
+  duration_ms: 2.50679
+  type: 'test'
+  ...
+# Subtest: name search is explicitly requested, only valid codes from facts
+ok 34 - name search is explicitly requested, only valid codes from facts
+  ---
+  duration_ms: 6.600764
+  type: 'test'
+  ...
+# Subtest: gateway settings require HTTPS and explicit opt-in; configurable national card
+ok 35 - gateway settings require HTTPS and explicit opt-in; configurable national card
+  ---
+  duration_ms: 2.956113
+  type: 'test'
+  ...
+# Subtest: structured and table parsing require exact code (DOM fixture)
+ok 36 - structured and table parsing require exact code (DOM fixture)
+  ---
+  duration_ms: 1.977258
+  type: 'test'
+  ...
+# Subtest: timeouts resolve even when transport ignores abort
+ok 37 - timeouts resolve even when transport ignores abort
+  ---
+  duration_ms: 14.378148
+  type: 'test'
+  ...
+# Subtest: Worker denies arbitrary hosts, wrong origins, non-GET and private API paths
+ok 38 - Worker denies arbitrary hosts, wrong origins, non-GET and private API paths
+  ---
+  duration_ms: 60.406973
+  type: 'test'
+  ...
+# Subtest: DOM IDs preserved and unique, local cache manifest includes Module 6 and Access vendors
+ok 39 - DOM IDs preserved and unique, local cache manifest includes Module 6 and Access vendors
+  ---
+  duration_ms: 14.948373
+  type: 'test'
+  ...
+# Subtest: seed builder produces a separate expanded module from input CSV
+ok 40 - seed builder produces a separate expanded module from input CSV
+  ---
+  duration_ms: 121.175345
+  type: 'test'
+  ...
+# Subtest: 120–150 different pharmacy cards, unique real-format codes, unknown JNVLP
+ok 41 - 120–150 different pharmacy cards, unique real-format codes, unknown JNVLP
+  ---
+  duration_ms: 28.185547
+  type: 'test'
+  ...
+# Subtest: offline catalogue search and exact codes after expansion
+ok 42 - offline catalogue search and exact codes after expansion
+  ---
+  duration_ms: 35.468147
+  type: 'test'
+  ...
+# Subtest: amount parsing preserves missing values and decimal commas
+ok 43 - amount parsing preserves missing values and decimal commas
+  ---
+  duration_ms: 1.285569
+  type: 'test'
+  ...
+# Subtest: mixed VAT 0/10/20/22, package share and unknown rates
+ok 44 - mixed VAT 0/10/20/22, package share and unknown rates
+  ---
+  duration_ms: 1.839144
+  type: 'test'
+  ...
+# Subtest: financial summary uses booked amounts and detects inconsistency
+ok 45 - financial summary uses booked amounts and detects inconsistency
+  ---
+  duration_ms: 0.685837
+  type: 'test'
+  ...
+# Subtest: net-only price and kopeck totals
+ok 46 - net-only price and kopeck totals
+  ---
+  duration_ms: 0.475426
+  type: 'test'
+  ...
+# Subtest: scanner preserves unknown VAT and marking without inventing invoice data
+ok 47 - scanner preserves unknown VAT and marking without inventing invoice data
+  ---
+  duration_ms: 0.550394
+  type: 'test'
+  ...
+# Subtest: JNVLP protocol uses explicit status or registered price, not INN inference
+ok 48 - JNVLP protocol uses explicit status or registered price, not INN inference
+  ---
+  duration_ms: 2.024958
+  type: 'test'
+  ...
+# Subtest: retail calculations are explicit, not regulatory caps; no procurement price substitution
+ok 49 - retail calculations are explicit, not regulatory caps; no procurement price substitution
+  ---
+  duration_ms: 0.741176
+  type: 'test'
+  ...
+# Subtest: TORG-2 report only includes actual discrepancy events
+ok 50 - TORG-2 report only includes actual discrepancy events
+  ---
+  duration_ms: 5.224995
+  type: 'test'
+  ...
+# Subtest: label grid contains manufacturer, country, date, and explicit price or unknown
+ok 51 - label grid contains manufacturer, country, date, and explicit price or unknown
+  ---
+  duration_ms: 0.450375
+  type: 'test'
+  ...
+# Subtest: print generation is read-only, blocks demo and escapes user fields
+ok 52 - print generation is read-only, blocks demo and escapes user fields
+  ---
+  duration_ms: 0.457195
+  type: 'test'
+  ...
+# Subtest: summary markup distinguishes missing money and escaped values
+ok 53 - summary markup distinguishes missing money and escaped values
+  ---
+  duration_ms: 0.639148
+  type: 'test'
+  ...
+# Subtest: PWA and all print controls present, existing Access vendors retained, no duplicate IDs
+ok 54 - PWA and all print controls present, existing Access vendors retained, no duplicate IDs
+  ---
+  duration_ms: 3.014356
+  type: 'test'
+  ...
+# Subtest: ZXing hints: exact five formats, FNC1 conversion, harder photo mode
+ok 55 - ZXing hints: exact five formats, FNC1 conversion, harder photo mode
+  ---
+  duration_ms: 3.274794
+  type: 'test'
+  ...
+# Subtest: all ZXing formats translated; raw text and real GS untouched
+ok 56 - all ZXing formats translated; raw text and real GS untouched
+  ---
+  duration_ms: 0.575265
+  type: 'test'
+  ...
+# Subtest: DataMatrix FNC1/GS survives parser and SCANCODE export, including literal [GS]
+ok 57 - DataMatrix FNC1/GS survives parser and SCANCODE export, including literal [GS]
+  ---
+  duration_ms: 2.015035
+  type: 'test'
+  ...
+# Subtest: optical GS1 does not guess missing separators in cryptotail
+ok 58 - optical GS1 does not guess missing separators in cryptotail
+  ---
+  duration_ms: 1.180343
+  type: 'test'
+  ...
+# Subtest: GS1-128, GS1 QR, EAN and generic QR/DataMatrix reach existing keys without navigation
+ok 59 - GS1-128, GS1 QR, EAN and generic QR/DataMatrix reach existing keys without navigation
+  ---
+  duration_ms: 1.175896
+  type: 'test'
+  ...
+# Subtest: debounce suppresses held code, allows immediately different package and same after 1500 ms
+ok 60 - debounce suppresses held code, allows immediately different package and same after 1500 ms
+  ---
+  duration_ms: 0.641593
+  type: 'test'
+  ...
+# Subtest: debounce normalizes AIM/leading GS only and respects serial case
+ok 61 - debounce normalizes AIM/leading GS only and respects serial case
+  ---
+  duration_ms: 0.37477
+  type: 'test'
+  ...
+# Subtest: camera constraints and feature detection
+ok 62 - camera constraints and feature detection
+  ---
+  duration_ms: 0.334984
+  type: 'test'
+  ...
+# Subtest: camera uses local reader first, switches device, releases tracks and torch
+ok 63 - camera uses local reader first, switches device, releases tracks and torch
+  ---
+  duration_ms: 8.032269
+  type: 'test'
+  ...
+# Subtest: late getUserMedia result is stopped and cannot replace newer camera
+ok 64 - late getUserMedia result is stopped and cannot replace newer camera
+  ---
+  duration_ms: 1.124278
+  type: 'test'
+  ...
+# Subtest: permission/stream stopped during asynchronous ZXing load, no stale result
+ok 65 - permission/stream stopped during asynchronous ZXing load, no stale result
+  ---
+  duration_ms: 0.959725
+  type: 'test'
+  ...
+# Subtest: camera continuous callback is nonblocking, same raw not repeated
+ok 66 - camera continuous callback is nonblocking, same raw not repeated
+  ---
+  duration_ms: 2.875303
+  type: 'test'
+  ...
+# Subtest: missing ZXing falls back to native; multiple distinct native codes rejected
+ok 67 - missing ZXing falls back to native; multiple distinct native codes rejected
+  ---
+  duration_ms: 0.921552
+  type: 'test'
+  ...
+# Subtest: clipboard image only, file MIME and size limits
+ok 68 - clipboard image only, file MIME and size limits
+  ---
+  duration_ms: 1.116904
+  type: 'test'
+  ...
+# Subtest: optical queue preserves exact payload, refuses inactive/busy/overloaded work
+ok 69 - optical queue preserves exact payload, refuses inactive/busy/overloaded work
+  ---
+  duration_ms: 0.469741
+  type: 'test'
+  ...
+# Subtest: PWA version, local imports, old and new DOM IDs, original cache assets preserved
+ok 70 - PWA version, local imports, old and new DOM IDs, original cache assets preserved
+  ---
+  duration_ms: 4.66289
+  type: 'test'
+  ...
+# Subtest: Bus owns live document references without silently merging scanner and EDI
+ok 71 - Bus owns live document references without silently merging scanner and EDI
+  ---
+  duration_ms: 2.584298
+  type: 'test'
+  ...
+# Subtest: revisioned immutable projections; unsubscribe and listener isolation
+ok 72 - revisioned immutable projections; unsubscribe and listener isolation
+  ---
+  duration_ms: 2.032587
+  type: 'test'
+  ...
+# Subtest: queued nested event delivery remains ordered
+ok 73 - queued nested event delivery remains ordered
+  ---
+  duration_ms: 3.760678
+  type: 'test'
+  ...
+# Subtest: financial projection retains historical and current VAT and marks pending audit
+ok 74 - financial projection retains historical and current VAT and marks pending audit
+  ---
+  duration_ms: 0.555809
+  type: 'test'
+  ...
+# Subtest: stale FLK result cannot mark a newer revision as valid
+ok 75 - stale FLK result cannot mark a newer revision as valid
+  ---
+  duration_ms: 0.433643
+  type: 'test'
+  ...
+# Subtest: next action follows scan, audit, reconciliation, ERP and print
+ok 76 - next action follows scan, audit, reconciliation, ERP and print
+  ---
+  duration_ms: 1.629833
+  type: 'test'
+  ...
+# Subtest: demo rows and scanner-only ERP cannot falsely complete the EDI workflow
+ok 77 - demo rows and scanner-only ERP cannot falsely complete the EDI workflow
+  ---
+  duration_ms: 0.564904
+  type: 'test'
+  ...
+# Subtest: scanner card preview does not increment document revision or expose crypto tail in projection
+ok 78 - scanner card preview does not increment document revision or expose crypto tail in projection
+  ---
+  duration_ms: 1.430173
+  type: 'test'
+  ...
+# Subtest: FLK status-only changes preserve EDI revision; reconciliation discrepancies are tracked
+ok 79 - FLK status-only changes preserve EDI revision; reconciliation discrepancies are tracked
+  ---
+  duration_ms: 1.265833
+  type: 'test'
+  ...
+# Subtest: VFS nested folders, rename and collision protection
+ok 80 - VFS nested folders, rename and collision protection
+  ---
+  duration_ms: 2.950958
+  type: 'test'
+  ...
+# Subtest: VFS fixed system folders and path validation
+ok 81 - VFS fixed system folders and path validation
+  ---
+  duration_ms: 0.725369
+  type: 'test'
+  ...
+# Subtest: VFS original versions remain separate; update keeps chosen folder/tag/name
+ok 82 - VFS original versions remain separate; update keeps chosen folder/tag/name
+  ---
+  duration_ms: 0.931245
+  type: 'test'
+  ...
+# Subtest: VFS trash subtree, restore and permanent purge
+ok 83 - VFS trash subtree, restore and permanent purge
+  ---
+  duration_ms: 1.084858
+  type: 'test'
+  ...
+# Subtest: VFS sort, global search, status/tag/network filters
+ok 84 - VFS sort, global search, status/tag/network filters
+  ---
+  duration_ms: 2.539615
+  type: 'test'
+  ...
+# Subtest: VFS failure is explicit when IndexedDB unavailable
+ok 85 - VFS failure is explicit when IndexedDB unavailable
+  ---
+  duration_ms: 0.630467
+  type: 'test'
+  ...
+# Subtest: classifier identifies real schema and distinguishes orders, registries, databases
+ok 86 - classifier identifies real schema and distinguishes orders, registries, databases
+  ---
+  duration_ms: 1.928474
+  type: 'test'
+  ...
+# Subtest: shell commits editor changes once, audit-only events do not increment document revision
+ok 87 - shell commits editor changes once, audit-only events do not increment document revision
+  ---
+  duration_ms: 7.602722
+  type: 'test'
+  ...
+# Subtest: all actual 2026.2.25 DOM IDs and PWA assets retained; six new modules cached
+ok 88 - all actual 2026.2.25 DOM IDs and PWA assets retained; six new modules cached
+  ---
+  duration_ms: 8.751132
+  type: 'test'
+  ...
+# Subtest: UTF-8 CSV and CP1251 fallback preserve Russian and quoted delimiters
+ok 89 - UTF-8 CSV and CP1251 fallback preserve Russian and quoted delimiters
+  ---
+  duration_ms: 5.054789
+  type: 'test'
+  ...
+# Subtest: ERP and each printed form are tracked independently; discrepancies require current TORG-2
+ok 90 - ERP and each printed form are tracked independently; discrepancies require current TORG-2
+  ---
+  duration_ms: 0.61428
+  type: 'test'
+  ...
+1..90
+# tests 90
+# suites 0
+# pass 90
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2058.900575
+
+=== Isolated Chromium output ===
+modules ['js/ui/studio_shell.js', 'js/engine/studio_bus.js', 'js/ui/studio_dialogs.js', 'js/domain/models.js', 'js/domain/formats/format_registry.js', 'js/services/universal_importer.js', 'js/domain/studio_file_classifier.js']
+1440 1000 {"checks": {"groups": true, "apps": true, "stages": true, "rows": true, "files": true, "next": true, "currency": true, "noOverlap": true, "desktopVisible": true}, "rects": {"l": {"x": 12, "y": 44, "width": 218, "height": 896, "top": 44, "right": 230, "bottom": 940, "left": 12}, "m": {"x": 242, "y": 44, "width": 854, "height": 896, "top": 44, "right": 1096, "bottom": 940, "left": 242}, "g": {"x": 1108, "y": 44, "width": 320, "height": 896, "top": 44, "right": 1428, "bottom": 940, "left": 1108}}, "toast": null}
+CSV {'route': 'price', 'folder': 'prices', 'reason': 'Похоже: прайс-лист · отсутствуют реквизиты накладной (NDOC / DATEDOC / SUMSTR), структура похожа на прайс-лист', 'count': 1, 'sample': [{'NAME': 'Товар', 'PRICE': '12', 'EAN13': '4607009582023'}], 'routes': [{'value': 'edi', 'label': 'Редактор накладной (NAKL)'}, {'value': 'price', 'label': 'Редактор прайса (PRICE)'}, {'value': 'otkaz', 'label': 'Редактор отказов (OTKAZ)'}, {'value': 'scanner', 'label': 'Каталог Сканкода'}, {'value': 'registry', 'label': 'Импорт ГРЛС / ЕСКЛП'}, {'value': 'order', 'label': 'Заказ для сверки'}, {'value': 'erp', 'label': 'Mini-ERP · импорт таблицы без изменения остатков'}, {'value': 'archive', 'label': 'Только сохранить'}]}
+PASS Enter
+PASS Escape
+VFS visual ▤ Протек_декабрь.dbf	Накладная	08.12.2026, 14:50	1000 Б	neofarm	100% валиден (локальная ФЛК)
+pageErrors []
+modules ['js/ui/studio_shell.js', 'js/engine/studio_bus.js', 'js/ui/studio_dialogs.js', 'js/domain/models.js', 'js/domain/formats/format_registry.js', 'js/services/universal_importer.js', 'js/domain/studio_file_classifier.js']
+390 844 {"checks": {"groups": true, "apps": true, "stages": true, "rows": true, "files": true, "next": true, "currency": true, "noOverlap": true, "desktopVisible": true}, "rects": {"l": {"x": 8, "y": 40, "width": 374, "height": 112, "top": 40, "right": 382, "bottom": 152, "left": 8}, "m": {"x": 8, "y": 162, "width": 374, "height": 626, "top": 162, "right": 382, "bottom": 788, "left": 8}, "g": {"x": 0, "y": 0, "width": 0, "height": 0, "top": 0, "right": 0, "bottom": 0, "left": 0}}, "toast": null}
+CSV {'route': 'price', 'folder': 'prices', 'reason': 'Похоже: прайс-лист · отсутствуют реквизиты накладной (NDOC / DATEDOC / SUMSTR), структура похожа на прайс-лист', 'count': 1, 'sample': [{'NAME': 'Товар', 'PRICE': '12', 'EAN13': '4607009582023'}], 'routes': [{'value': 'edi', 'label': 'Редактор накладной (NAKL)'}, {'value': 'price', 'label': 'Редактор прайса (PRICE)'}, {'value': 'otkaz', 'label': 'Редактор отказов (OTKAZ)'}, {'value': 'scanner', 'label': 'Каталог Сканкода'}, {'value': 'registry', 'label': 'Импорт ГРЛС / ЕСКЛП'}, {'value': 'order', 'label': 'Заказ для сверки'}, {'value': 'erp', 'label': 'Mini-ERP · импорт таблицы без изменения остатков'}, {'value': 'archive', 'label': 'Только сохранить'}]}
+PASS Enter
+PASS Escape
+VFS visual ▤ Протек_декабрь.dbf	Накладная	08.12.2026, 14:50	1000 Б	neofarm	100% валиден (локальная ФЛК)
+pageErrors []

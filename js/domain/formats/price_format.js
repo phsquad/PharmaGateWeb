@@ -1,3 +1,4 @@
+import { expiryDate } from '../../engine/edge_case_guard.js';
 /**
  * js/domain/formats/price_format.js - Драйвер прайс-листа PRICE.DBF (11 полей, CP866).
  * Developed by Alexander Talents Agency
@@ -61,7 +62,7 @@ export const PriceFormatDriver = {
         targetSchema.fields.forEach(f => {
             const val = r[f.name.toUpperCase()] ?? r[f.name] ?? '';
             normalized[f.name.toUpperCase()] = f.type === 'D'
-                ? (DateEngine.parseAnyDate(val) || '')
+                ? (expiryDate(val)||String(val??''))
                 : (val === null || val === undefined ? '' : String(val).trim());
         });
         return normalized;
@@ -75,7 +76,7 @@ export const PriceFormatDriver = {
                 const key = f.name.toUpperCase();
                 const val = r[key];
                 if (f.type === 'D') {
-                    out[key] = DateEngine.parseAnyDate(val) || null;
+                    out[key] = expiryDate(val) || (val == null || val === '' ? null : val);
                 } else {
                     out[key] = val === null || val === undefined ? '' : String(val).trim();
                 }
@@ -89,7 +90,7 @@ export const PriceFormatDriver = {
         let rawVal = cell.getValue();
 
         if (fieldName === 'GDATE') {
-            rowData[fieldName] = DateEngine.parseAnyDate(rawVal) || '';
+            rowData[fieldName] = expiryDate(rawVal)||String(rawVal??'');
         } else {
             rowData[fieldName] = rawVal === null || rawVal === undefined ? '' : String(rawVal).trim();
         }

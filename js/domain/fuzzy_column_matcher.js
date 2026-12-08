@@ -73,7 +73,7 @@ export class FuzzyColumnMatcher {
     /**
      * Автоподбор соответствия для одной колонки
      */
-    static matchColumn(header, sampleValues = [], schema = null) {
+    static matchColumn(header, sampleValues = [], schema = null, {useLearned=true}={}) {
         const rawH = String(header || '').trim();
         const cleanH = rawH.toLowerCase().replace(/[_\-.]/g, ' ').trim();
         const samplesStr = sampleValues.map(v => String(v !== null && v !== undefined ? v : '').trim()).slice(0, 5);
@@ -81,7 +81,7 @@ export class FuzzyColumnMatcher {
         // 1. Память самообучения (localStorage) - 99%
         try {
             const stored = JSON.parse(localStorage.getItem(this.STORAGE_KEY) || "{}");
-            if (stored[cleanH]) {
+            if (useLearned && stored[cleanH]) {
                 const target = stored[cleanH];
                 return new ColumnMatchSuggestion(
                     rawH, target, 99, "LEARNED", samplesStr,

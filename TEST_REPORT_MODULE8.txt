@@ -1,0 +1,467 @@
+PharmaGate AccessForge Studio — Module 8 / 2026.2.24
+Source: uploaded FULL snapshot generated 2026-12-08 16:32:17.
+Node.js v22.16.0. All 65 tests PASS: 18 M5, 17 M6, 14 M7, 16 M8.
+Syntax: 59 JS/MJS checked, zero errors; Module7 and Module8 browser inline module syntax passed.
+DOM: 371 → 377 unique IDs; removed 0, duplicates 0. Added m8CameraSelect, m8PhotoFile, m8PhotoStart, m8PhotoStatus, m8Torch, m8Viewfinder.
+PWA: 67 → 69 unique asset paths; removed 0; added ./js/vendor/zxing.standalone.js and ./js/vendor/zxing-library.standalone.js.
+Vendor modules absent from supplied Vendor Filtered bundles, no network download available. ZXing tests use dependency-injected mocks; tagged upstream API verified separately. Full browser navigation to localhost: net::ERR_BLOCKED_BY_ADMINISTRATOR. Independent Chromium context tested actual PNG fallback and real Canvas / DataTransfer via page.set_content and source module data URI (no vendor files, no full application). Six PASS, details below. Physical cameras, torch, real ZXing 2D decode, full application and PWA offline require user-side acceptance.
+
+CHROMIUM INDEPENDENT TESTS:
+[
+  {
+    "name": "EAN-13 · Ренгалин",
+    "pass": true,
+    "actual": {
+      "rawValue": "4607009582023",
+      "format": "ean_13",
+      "decoder": "локальный 1D"
+    }
+  },
+  {
+    "name": "EAN-8",
+    "pass": true,
+    "actual": {
+      "rawValue": "96385074",
+      "format": "ean_8",
+      "decoder": "локальный 1D"
+    }
+  },
+  {
+    "name": "Code 128 · регистрозависимый идентификатор",
+    "pass": true,
+    "actual": {
+      "rawValue": "AbC-M8-1234",
+      "format": "code_128",
+      "decoder": "локальный 1D"
+    }
+  },
+  {
+    "name": "GS1-128 · FNC1",
+    "pass": true,
+    "actual": {
+      "rawValue": "]C1010460700958202321M8aBc12345678\u001d10LOT8",
+      "format": "code_128",
+      "decoder": "локальный 1D"
+    }
+  },
+  {
+    "name": "Canvas retry, real scaled PNG",
+    "pass": true,
+    "calls": [
+      [
+        264,
+        264
+      ],
+      [
+        528,
+        528
+      ]
+    ]
+  },
+  {
+    "name": "DataTransfer",
+    "pass": true
+  }
+]
+
+NODE TEST OUTPUT:
+TAP version 13
+# Subtest: 50 demo items, unique and valid EAN; demo unknown not present
+ok 1 - 50 demo items, unique and valid EAN; demo unknown not present
+  ---
+  duration_ms: 5.531072
+  type: 'test'
+  ...
+# Subtest: GS1 serial case, batch, expiry and normalized GTIN
+ok 2 - GS1 serial case, batch, expiry and normalized GTIN
+  ---
+  duration_ms: 1.344
+  type: 'test'
+  ...
+# Subtest: HRI and AIM prefix, leap-year month end, crypto tail
+ok 3 - HRI and AIM prefix, leap-year month end, crypto tail
+  ---
+  duration_ms: 1.123352
+  type: 'test'
+  ...
+# Subtest: invalid digit and incomplete GS1 rejected
+ok 4 - invalid digit and incomplete GS1 rejected
+  ---
+  duration_ms: 0.913252
+  type: 'test'
+  ...
+# Subtest: EAN-8, GTIN-14, Code128 case preserved
+ok 5 - EAN-8, GTIN-14, Code128 case preserved
+  ---
+  duration_ms: 0.645641
+  type: 'test'
+  ...
+# Subtest: expiry boundary 180, expired, malformed date
+ok 6 - expiry boundary 180, expired, malformed date
+  ---
+  duration_ms: 2.661838
+  type: 'test'
+  ...
+# Subtest: network mapping aliases and explicit template
+ok 7 - network mapping aliases and explicit template
+  ---
+  duration_ms: 1.411326
+  type: 'test'
+  ...
+# Subtest: quantity aggregation, no duplicate SGTIN, VAT invoice line
+ok 8 - quantity aggregation, no duplicate SGTIN, VAT invoice line
+  ---
+  duration_ms: 1.22321
+  type: 'test'
+  ...
+# Subtest: JNVLP estimate not falsely verified
+ok 9 - JNVLP estimate not falsely verified
+  ---
+  duration_ms: 1.098406
+  type: 'test'
+  ...
+# Subtest: CSV quoted newline, delimiter, escaped quotes, malformed
+ok 10 - CSV quoted newline, delimiter, escaped quotes, malformed
+  ---
+  duration_ms: 1.295126
+  type: 'test'
+  ...
+# Subtest: actual JSON and CSV file import
+ok 11 - actual JSON and CSV file import
+  ---
+  duration_ms: 5.024143
+  type: 'test'
+  ...
+# Subtest: DBF CP866 and CP1251 round-trip; no silent overflow
+ok 12 - DBF CP866 and CP1251 round-trip; no silent overflow
+  ---
+  duration_ms: 3.877816
+  type: 'test'
+  ...
+# Subtest: local catalogue priority, restart, duplicates, demo isolation
+ok 13 - local catalogue priority, restart, duplicates, demo isolation
+  ---
+  duration_ms: 12.928993
+  type: 'test'
+  ...
+# Subtest: opt-in network, GTIN only, failed provider fallback, cached offline
+ok 14 - opt-in network, GTIN only, failed provider fallback, cached offline
+  ---
+  duration_ms: 3.992699
+  type: 'test'
+  ...
+# Subtest: local EAN-8 bitmap and luminance decoding
+ok 15 - local EAN-8 bitmap and luminance decoding
+  ---
+  duration_ms: 1.497042
+  type: 'test'
+  ...
+# Subtest: Code128 checksum and local scanline
+ok 16 - Code128 checksum and local scanline
+  ---
+  duration_ms: 0.300399
+  type: 'test'
+  ...
+# Subtest: workspace sanitization removes invalid and duplicate ids
+ok 17 - workspace sanitization removes invalid and duplicate ids
+  ---
+  duration_ms: 0.577811
+  type: 'test'
+  ...
+# Subtest: DOM unique IDs, stylesheet order, cache manifest and relative local assets
+ok 18 - DOM unique IDs, stylesheet order, cache manifest and relative local assets
+  ---
+  duration_ms: 9.42492
+  type: 'test'
+  ...
+# Subtest: seed codes have unique canonical keys, source links and valid checksum; no invented JNVLP
+ok 19 - seed codes have unique canonical keys, source links and valid checksum; no invented JNVLP
+  ---
+  duration_ms: 32.087473
+  type: 'test'
+  ...
+# Subtest: Rengalin both known package codes, GTIN and GS1, zero network requests
+ok 20 - Rengalin both known package codes, GTIN and GS1, zero network requests
+  ---
+  duration_ms: 12.772173
+  type: 'test'
+  ...
+# Subtest: user reported codes display as unconfirmed, never silently resolve
+ok 21 - user reported codes display as unconfirmed, never silently resolve
+  ---
+  duration_ms: 6.027878
+  type: 'test'
+  ...
+# Subtest: name, INN, partial code and case/ё normalization
+ok 22 - name, INN, partial code and case/ё normalization
+  ---
+  duration_ms: 27.795613
+  type: 'test'
+  ...
+# Subtest: user source overrides seed; clearing restores base
+ok 23 - user source overrides seed; clearing restores base
+  ---
+  duration_ms: 3.030161
+  type: 'test'
+  ...
+# Subtest: official-style CSV headers, records without GTIN retained, explicit JNVLP tri-state
+ok 24 - official-style CSV headers, records without GTIN retained, explicit JNVLP tri-state
+  ---
+  duration_ms: 9.271583
+  type: 'test'
+  ...
+# Subtest: 30,000 synthetic registry entries survive import and search (not real product data)
+ok 25 - 30,000 synthetic registry entries survive import and search (not real product data)
+  ---
+  duration_ms: 658.161218
+  type: 'test'
+  ...
+# Subtest: GTIN variants and exact product matching, no checksum correction
+ok 26 - GTIN variants and exact product matching, no checksum correction
+  ---
+  duration_ms: 0.618053
+  type: 'test'
+  ...
+# Subtest: parallel facts requests send only variants and cache by canonical GTIN
+ok 27 - parallel facts requests send only variants and cache by canonical GTIN
+  ---
+  duration_ms: 16.562398
+  type: 'test'
+  ...
+# Subtest: conflicting web names do not add a product
+ok 28 - conflicting web names do not add a product
+  ---
+  duration_ms: 2.118403
+  type: 'test'
+  ...
+# Subtest: name search is explicitly requested, only valid codes from facts
+ok 29 - name search is explicitly requested, only valid codes from facts
+  ---
+  duration_ms: 2.683241
+  type: 'test'
+  ...
+# Subtest: gateway settings require HTTPS and explicit opt-in; configurable national card
+ok 30 - gateway settings require HTTPS and explicit opt-in; configurable national card
+  ---
+  duration_ms: 0.832925
+  type: 'test'
+  ...
+# Subtest: structured and table parsing require exact code (DOM fixture)
+ok 31 - structured and table parsing require exact code (DOM fixture)
+  ---
+  duration_ms: 0.750009
+  type: 'test'
+  ...
+# Subtest: timeouts resolve even when transport ignores abort
+ok 32 - timeouts resolve even when transport ignores abort
+  ---
+  duration_ms: 11.470171
+  type: 'test'
+  ...
+# Subtest: Worker denies arbitrary hosts, wrong origins, non-GET and private API paths
+ok 33 - Worker denies arbitrary hosts, wrong origins, non-GET and private API paths
+  ---
+  duration_ms: 27.981722
+  type: 'test'
+  ...
+# Subtest: DOM IDs preserved and unique, local cache manifest includes Module 6 and Access vendors
+ok 34 - DOM IDs preserved and unique, local cache manifest includes Module 6 and Access vendors
+  ---
+  duration_ms: 3.478867
+  type: 'test'
+  ...
+# Subtest: seed builder produces a separate expanded module from input CSV
+ok 35 - seed builder produces a separate expanded module from input CSV
+  ---
+  duration_ms: 184.425636
+  type: 'test'
+  ...
+# Subtest: 120–150 different pharmacy cards, unique real-format codes, unknown JNVLP
+ok 36 - 120–150 different pharmacy cards, unique real-format codes, unknown JNVLP
+  ---
+  duration_ms: 17.700529
+  type: 'test'
+  ...
+# Subtest: offline catalogue search and exact codes after expansion
+ok 37 - offline catalogue search and exact codes after expansion
+  ---
+  duration_ms: 33.767349
+  type: 'test'
+  ...
+# Subtest: amount parsing preserves missing values and decimal commas
+ok 38 - amount parsing preserves missing values and decimal commas
+  ---
+  duration_ms: 1.379674
+  type: 'test'
+  ...
+# Subtest: mixed VAT 0/10/20/22, package share and unknown rates
+ok 39 - mixed VAT 0/10/20/22, package share and unknown rates
+  ---
+  duration_ms: 2.900179
+  type: 'test'
+  ...
+# Subtest: financial summary uses booked amounts and detects inconsistency
+ok 40 - financial summary uses booked amounts and detects inconsistency
+  ---
+  duration_ms: 0.780345
+  type: 'test'
+  ...
+# Subtest: net-only price and kopeck totals
+ok 41 - net-only price and kopeck totals
+  ---
+  duration_ms: 0.721726
+  type: 'test'
+  ...
+# Subtest: scanner preserves unknown VAT and marking without inventing invoice data
+ok 42 - scanner preserves unknown VAT and marking without inventing invoice data
+  ---
+  duration_ms: 0.606289
+  type: 'test'
+  ...
+# Subtest: JNVLP protocol uses explicit status or registered price, not INN inference
+ok 43 - JNVLP protocol uses explicit status or registered price, not INN inference
+  ---
+  duration_ms: 3.518569
+  type: 'test'
+  ...
+# Subtest: retail calculations are explicit, not regulatory caps; no procurement price substitution
+ok 44 - retail calculations are explicit, not regulatory caps; no procurement price substitution
+  ---
+  duration_ms: 0.966268
+  type: 'test'
+  ...
+# Subtest: TORG-2 report only includes actual discrepancy events
+ok 45 - TORG-2 report only includes actual discrepancy events
+  ---
+  duration_ms: 4.589201
+  type: 'test'
+  ...
+# Subtest: label grid contains manufacturer, country, date, and explicit price or unknown
+ok 46 - label grid contains manufacturer, country, date, and explicit price or unknown
+  ---
+  duration_ms: 0.536515
+  type: 'test'
+  ...
+# Subtest: print generation is read-only, blocks demo and escapes user fields
+ok 47 - print generation is read-only, blocks demo and escapes user fields
+  ---
+  duration_ms: 0.702681
+  type: 'test'
+  ...
+# Subtest: summary markup distinguishes missing money and escaped values
+ok 48 - summary markup distinguishes missing money and escaped values
+  ---
+  duration_ms: 1.145462
+  type: 'test'
+  ...
+# Subtest: PWA and all print controls present, existing Access vendors retained, no duplicate IDs
+ok 49 - PWA and all print controls present, existing Access vendors retained, no duplicate IDs
+  ---
+  duration_ms: 6.927461
+  type: 'test'
+  ...
+# Subtest: ZXing hints: exact five formats, FNC1 conversion, harder photo mode
+ok 50 - ZXing hints: exact five formats, FNC1 conversion, harder photo mode
+  ---
+  duration_ms: 2.341228
+  type: 'test'
+  ...
+# Subtest: all ZXing formats translated; raw text and real GS untouched
+ok 51 - all ZXing formats translated; raw text and real GS untouched
+  ---
+  duration_ms: 0.361111
+  type: 'test'
+  ...
+# Subtest: DataMatrix FNC1/GS survives parser and SCANCODE export, including literal [GS]
+ok 52 - DataMatrix FNC1/GS survives parser and SCANCODE export, including literal [GS]
+  ---
+  duration_ms: 2.346284
+  type: 'test'
+  ...
+# Subtest: optical GS1 does not guess missing separators in cryptotail
+ok 53 - optical GS1 does not guess missing separators in cryptotail
+  ---
+  duration_ms: 1.601736
+  type: 'test'
+  ...
+# Subtest: GS1-128, GS1 QR, EAN and generic QR/DataMatrix reach existing keys without navigation
+ok 54 - GS1-128, GS1 QR, EAN and generic QR/DataMatrix reach existing keys without navigation
+  ---
+  duration_ms: 1.257878
+  type: 'test'
+  ...
+# Subtest: debounce suppresses held code, allows immediately different package and same after 1500 ms
+ok 55 - debounce suppresses held code, allows immediately different package and same after 1500 ms
+  ---
+  duration_ms: 0.434176
+  type: 'test'
+  ...
+# Subtest: debounce normalizes AIM/leading GS only and respects serial case
+ok 56 - debounce normalizes AIM/leading GS only and respects serial case
+  ---
+  duration_ms: 0.289943
+  type: 'test'
+  ...
+# Subtest: camera constraints and feature detection
+ok 57 - camera constraints and feature detection
+  ---
+  duration_ms: 0.986937
+  type: 'test'
+  ...
+# Subtest: camera uses local reader first, switches device, releases tracks and torch
+ok 58 - camera uses local reader first, switches device, releases tracks and torch
+  ---
+  duration_ms: 3.025137
+  type: 'test'
+  ...
+# Subtest: late getUserMedia result is stopped and cannot replace newer camera
+ok 59 - late getUserMedia result is stopped and cannot replace newer camera
+  ---
+  duration_ms: 0.627825
+  type: 'test'
+  ...
+# Subtest: permission/stream stopped during asynchronous ZXing load, no stale result
+ok 60 - permission/stream stopped during asynchronous ZXing load, no stale result
+  ---
+  duration_ms: 0.420319
+  type: 'test'
+  ...
+# Subtest: camera continuous callback is nonblocking, same raw not repeated
+ok 61 - camera continuous callback is nonblocking, same raw not repeated
+  ---
+  duration_ms: 1.686907
+  type: 'test'
+  ...
+# Subtest: missing ZXing falls back to native; multiple distinct native codes rejected
+ok 62 - missing ZXing falls back to native; multiple distinct native codes rejected
+  ---
+  duration_ms: 0.526385
+  type: 'test'
+  ...
+# Subtest: clipboard image only, file MIME and size limits
+ok 63 - clipboard image only, file MIME and size limits
+  ---
+  duration_ms: 1.112561
+  type: 'test'
+  ...
+# Subtest: optical queue preserves exact payload, refuses inactive/busy/overloaded work
+ok 64 - optical queue preserves exact payload, refuses inactive/busy/overloaded work
+  ---
+  duration_ms: 0.366687
+  type: 'test'
+  ...
+# Subtest: PWA version, local imports, old and new DOM IDs, original cache assets preserved
+ok 65 - PWA version, local imports, old and new DOM IDs, original cache assets preserved
+  ---
+  duration_ms: 3.886381
+  type: 'test'
+  ...
+1..65
+# tests 65
+# suites 0
+# pass 65
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1277.98523

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PharmaGate 2026.2.25 — приёмка читаемости окон</title>
+<link rel="stylesheet" href="../css/webos_theme.css"><link rel="stylesheet" href="../css/os_themes.css">
+<style>
+/* Test harness only; the tested surface, layer and panel styles come from the application CSS. */
+body{font:15px/1.5 system-ui,sans-serif;background:#f8fafc;color:#172033;margin:16px;}
+#desktopArea{width:min(760px,100%);height:380px;overflow:hidden;background:repeating-linear-gradient(45deg,#fda4af 0 25px,#155e75 25px 50px);}
+#desktopArea .os-window{position:absolute;display:flex;flex-direction:column;box-sizing:border-box;min-width:0;min-height:0;color:#e2e8f0;}
+#desktopArea .os-window.minimized{display:none!important;}
+#desktopArea #winEditor{left:10px;top:10px;width:75%;height:88%;z-index:10;}
+#desktopArea #winScanner{left:40px;top:35px;width:85%;height:85%;z-index:30;}
+#desktopIconsLayer .desktop-icon,#desktopGadgetsLayer .desktop-gadget,#desktopWidgetsLayer .desktop-gadget{position:absolute;left:55px;top:55px;background:#ffe500;color:#000;font-weight:900;width:180px;height:80px;z-index:999999;}
+#desktopWidgetsLayer .desktop-gadget{left:65px;top:60px;background:#ff00ae;}
+#desktopArea .win-header{padding:8px;flex-shrink:0;}
+#results li{margin:4px 0;} #results .pass{color:#047857;} #results .fail{color:#b91c1c;} #results .skip{color:#854d0e;} .manual label{display:block;margin:6px 0;} 
+</style></head><body>
+<h1>Проверка 2026.2.25</h1><p>Изолированный стенд проверяет фактические стили и слои без загрузки vendor-библиотек. Настройки вашего приложения не изменяются.</p>
+<main id="desktopArea">
+ <div id="desktopIconsLayer"><div class="desktop-icon">ЯРЛЫК</div></div>
+ <div id="desktopGadgetsLayer"><div class="desktop-gadget">ГАДЖЕТ</div></div>
+ <div id="desktopWidgetsLayer"><div class="desktop-gadget">ВИДЖЕТ (проверка алиаса)</div></div>
+ <div id="winEditor" class="os-window"><header class="win-header">Редактор</header></div>
+ <section id="winScanner" class="os-window active-window"><header class="win-header">📷 Сканкод</header><div class="m5-scanner-body"><div class="m5-scanner-grid"><section class="m5-panel m5-product-panel"><h3>Карточка товара</h3><span>Справочник РФ (Базовый)</span><h2 id="m5ProductName">Ренгалин</h2><dl id="m5ProductFields"><dt>EAN-13</dt><dd>4607009582023</dd></dl></section><section class="m5-panel m5-catalog-panel"><h3>База аптеки</h3><button>Выберите файл</button><input value="Ренгалин"></section></div></div></section>
+</main>
+<h2>Автоматические проверки</h2><p id="summary" role="status">Выполняются…</p><ol id="results"></ol>
+<h2>Ручная проверка в настоящем приложении</h2><div class="manual">
+<label><input type="checkbox"> Открыть Сканкод над ярлыком и часами; поиск Ренгалина, карточка товара и база читаемы.</label>
+<label><input type="checkbox"> Переключать темы, передвинуть окно и гаджет; неактивное окно тоже перекрывает рабочий стол.</label>
+<label><input type="checkbox"> Установить 88%, 100%, перезагрузить страницу; значения в настройках и быстром виджете совпадают.</label>
+<label><input type="checkbox"> Выключить размытие / включить Turbo и Zen; фон плотный. Выйти из Zen и проверить Пуск, Spotlight, печать.</label>
+<label><input type="checkbox"> Проверить мобильную ширину до 900px, прокрутку карточки, распознавание фото и Ctrl+V.</label>
+<label><input type="checkbox"> DevTools → Application → Cache Storage: pharmagate-pwa-v2026.2.25; обе ZXing-библиотеки доступны офлайн.</label>
+</div>
+<script type="module">
+import {normalizeGlassOpacity} from '../js/services/webos_module5.js';
+const root=document.documentElement,body=document.body,scanner=document.getElementById('winScanner'),editor=document.getElementById('winEditor'),results=document.getElementById('results');
+let pass=0,fail=0,skip=0;
+const supported=CSS.supports('backdrop-filter','blur(18px)')&&CSS.supports('background','rgba(15, 23, 42, clamp(.88, .96, 1))');
+const bg=e=>getComputedStyle(e).backgroundColor;
+const alpha=e=>{const s=bg(e);return s.startsWith('rgba(')?Number(s.slice(5,-1).split(',').at(-1)):1;};
+const near=(a,b)=>Math.abs(a-b)<.006;
+const check=(condition,msg)=>{if(!condition)throw Error(msg);};
+const theme=name=>{root.className=name?'theme-'+name:'';};
+const value=n=>n===null?root.style.removeProperty('--m5-glass-opacity'):root.style.setProperty('--m5-glass-opacity',String(n));
+function run(name,fn){const li=document.createElement('li');try{fn();li.textContent='PASS · '+name;li.className='pass';pass++;}catch(e){li.textContent='FAIL · '+name+': '+e.message;li.className='fail';fail++;}results.append(li);}
+function skipped(name){const li=document.createElement('li');li.textContent='SKIP · '+name;li.className='skip';results.append(li);skip++;}
+run('Прямой альфа-канал: Fluent Dark / macOS',()=>{for(const t of ['fluent-dark','macos']){theme(t);value(null);check(bg(editor).startsWith(supported?'rgba(15, 23, 42':'rgb(15, 23, 42'),bg(editor));check(near(alpha(editor),supported?.96:1),bg(editor));check(getComputedStyle(editor).opacity==='1','opacity текста');if(supported)check(getComputedStyle(editor).backdropFilter==='blur(18px)',getComputedStyle(editor).backdropFilter);}});
+run('Светлая тема: белый фон 97% по умолчанию',()=>{theme('pharma-light');value(null);check(bg(editor).startsWith(supported?'rgba(255, 255, 255':'rgb(255, 255, 255'),bg(editor));check(near(alpha(editor),supported?.97:1),bg(editor));});
+run('Палитры Matrix и Nebula сохраняются',()=>{for(const [t,rgb] of [['cyber-matrix','3, 15, 8'],['midnight-nebula','12, 14, 34']]){theme(t);value(.92);check(bg(editor).includes(rgb),bg(editor));check(near(alpha(editor),supported?.92:1),bg(editor));}});
+run('CSS ограничивает даже старое значение 45% и значение >100%',()=>{theme('fluent-dark');value(.45);check(near(alpha(editor),supported?.88:1),bg(editor));value(1.3);check(alpha(editor)===1,bg(editor));});
+run('JS миграция и безопасные границы',()=>{check(normalizeGlassOpacity(.45)===.88,'legacy');check(normalizeGlassOpacity(.92)===.92,'valid');check(normalizeGlassOpacity(2)===1,'upper bound');check(normalizeGlassOpacity('NaN')===.96,'invalid');});
+run('Без размытия, Turbo, Zen, Lite: фон непрозрачен',()=>{theme('fluent-dark');value(.88);for(const c of ['no-backdrop-blur','win-blur-none','kernel-visual-fx-off','zen-focus-mode','lite-mode']){body.classList.add(c);check(alpha(editor)===1,c+' '+bg(editor));check(getComputedStyle(editor).backdropFilter==='none',c);body.classList.remove(c);}});
+run('Win95 сохраняет непрозрачный серый фон',()=>{theme('retro-win95');value(.88);check(bg(editor)==='rgb(192, 192, 192)',bg(editor));check(getComputedStyle(editor).backdropFilter==='none','blur');});
+run('Карточка товара и база аптеки непрозрачны во всех шести темах',()=>{for(const t of ['fluent-dark','macos','pharma-light','cyber-matrix','retro-win95','midnight-nebula']){theme(t);value(.88);for(const e of scanner.querySelectorAll('.m5-scanner-body,.m5-panel')){check(alpha(e)===1,t+' '+bg(e));if(e.matches('.m5-panel'))check(parseFloat(getComputedStyle(e).borderTopWidth)>=1,t+' border');}}});
+run('Ярлыки и оба слоя гаджетов ниже окон при z-index дочернего элемента 999999',()=>{theme('fluent-dark');value(.88);check(Number(getComputedStyle(editor).zIndex)>Number(getComputedStyle(document.getElementById('desktopGadgetsLayer')).zIndex),'layer');const r=document.getElementById('desktopArea').getBoundingClientRect();const hit=()=>document.elementFromPoint(r.left+80,r.top+80)?.closest('.os-window');check(hit()===scanner,'front scanner');editor.style.zIndex='60';check(hit()===editor,'front editor');editor.style.zIndex='10';scanner.classList.add('minimized');check(hit()===editor,'minimized scanner');editor.classList.add('minimized');const exposed=document.elementFromPoint(r.left+80,r.top+80);if(innerWidth>900)check(exposed?.closest('#desktopWidgetsLayer'),'desktop restored: '+exposed?.id);editor.classList.remove('minimized');scanner.classList.remove('minimized');});
+run('Мобильная сетка: одна колонка при ширине до 900px',()=>{const cols=getComputedStyle(scanner.querySelector('.m5-scanner-grid')).gridTemplateColumns.split(' ');check(cols.length===(innerWidth<=900?1:2),'columns '+cols.join(' '));});
+if(!supported)skipped('Полупрозрачное стекло: браузер использует предусмотренный сплошной fallback');
+theme('fluent-dark');value(.96);body.className='';document.getElementById('summary').textContent=`${pass} PASS · ${fail} FAIL · ${skip} SKIP`;window.hotfixResults={pass,fail,skip};
+</script></body></html>

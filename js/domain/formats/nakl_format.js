@@ -1,3 +1,4 @@
+import { decimal, vatRate, expiryDate } from '../../engine/edge_case_guard.js';
 /**
  * js/domain/formats/nakl_format.js - Драйвер приходной накладной (EDI, ФЛК, ТОРГ-12, УПД).
  * Developed by Alexander Talents Agency
@@ -45,16 +46,16 @@ export const NaklFormatDriver = {
 
         if (fieldRule) {
             if (['N', 'F'].includes(fieldRule.type)) {
-                rowData[fieldName] = PharmaMath.cleanDecimal(rawVal, 0.0);
+                const n=fieldName==='NDS'?vatRate(rawVal):decimal(rawVal);rowData[fieldName]=Number.isFinite(n)?n:rawVal??null;
             } else if (fieldRule.type === 'D') {
-                rowData[fieldName] = DateEngine.parseAnyDate(rawVal);
+                rowData[fieldName] = (expiryDate(rawVal)||(rawVal??null));
             } else if (fieldRule.type === 'C') {
                 if (fieldName === 'CODEPST') {
-                    rowData[fieldName] = EncodingGuard.sanitizeCodepstProtek(String(rawVal || ''));
+                    rowData[fieldName]=String(rawVal??'').trim();
                 } else if (['EAN13', 'GTIN'].includes(fieldName)) {
                     rowData[fieldName] = EncodingGuard.sanitizeBarcode(rawVal);
                 } else if (fieldName === 'SER') {
-                    rowData[fieldName] = EncodingGuard.sanitizeSerial(rawVal);
+                    rowData[fieldName]=String(rawVal??'');
                 } else {
                     rowData[fieldName] = EncodingGuard.sanitizeText366(String(rawVal || ''));
                 }
@@ -63,14 +64,16 @@ export const NaklFormatDriver = {
 
         // Автобалансировка сумм и ставок НДС
         if (rules.chkAutoMath && ['QNT', 'PRICE2', 'PRICE2N', 'NDS'].includes(fieldName)) {
-            const qnt = PharmaMath.cleanDecimal(rowData.QNT, 1.0);
-            let p2 = PharmaMath.cleanDecimal(rowData.PRICE2, 0.0);
-            let p2n = PharmaMath.cleanDecimal(rowData.PRICE2N, 0.0);
+            const qnt = decimal(rowData.QNT);
+            let p2 = decimal(rowData.PRICE2);
+            let p2n = decimal(rowData.PRICE2N);
+            if (!(qnt > 0) || !Number.isFinite(qnt)) return rowData;
             const ndsRaw = rowData.NDS;
 
-            const parsedNds = parseInt(ndsRaw, 10);
-            let nds = Number.isInteger(parsedNds) && String(ndsRaw ?? '').trim() !== '' ? parsedNds : 10;
-            if (rules.chkZeroVat && p2 > 0 && Math.abs(p2 - p2n) < 0.01) nds = 0;
+            const parsedNds = vatRate(ndsRaw);
+            if(!Number.isFinite(parsedNds))return rowData;
+            let nds = parsedNds;
+            if (fieldName!=='NDS' && rules.chkZeroVat && p2 > 0 && Number.isFinite(p2n) && Math.abs(p2 - p2n) < 0.01) nds = 0;
 
             if (fieldName === 'PRICE2N' && p2n > 0) {
                 const ndsRate = 1.0 + (nds / 100.0);
@@ -78,7 +81,7 @@ export const NaklFormatDriver = {
                 rowData.PRICE2 = p2;
             }
 
-            if (p2 > 0) {
+            if (Number.isFinite(p2) && p2 > 0) {
                 const fin = PharmaMath.calculateLine(qnt, p2, nds);
                 rowData.PRICE2N = fin.price2n;
                 rowData.SUMSTR = fin.sumstr;
