@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PharmaGate Studio · Cloud Desktop OS 2026.3.2</title>
+    <title>PharmaGate Studio · Cloud Desktop OS 2026.3.3</title>
     
     <!-- PWA Manifest & System Meta -->
     <link rel="manifest" href="manifest.json">
@@ -335,7 +335,7 @@
         </div>
 
         <section id="pgMissionHub" aria-label="Центр управления сменой">
-          <div class="pg-mission-heading"><div><span class="pg-eyebrow">PHARMAGATE STUDIO / 2026.3.2</span><h1>Центр управления сменой</h1><p>Документы, приёмка и данные в одном рабочем пространстве.</p></div><span class="pg-network-chip" id="pgMissionNetwork">—</span></div>
+          <div class="pg-mission-heading"><div><span class="pg-eyebrow">PHARMAGATE STUDIO / 2026.3.3</span><h1>Центр управления сменой</h1><p>Документы, приёмка и данные в одном рабочем пространстве.</p></div><div class="pg-tour-mission-actions"><span class="pg-network-chip" id="pgMissionNetwork">—</span><button type="button" class="pg-tour-launch" id="pgTourMission">🎬 Демо-тур</button></div></div>
           <section class="pg-mission-card"><div class="pg-section-heading"><div><span class="pg-eyebrow">АКТИВНЫЙ ДОКУМЕНТ</span><h2 id="pgMissionDoc">Нет документа</h2></div><span id="pgMissionAudit" class="pg-status-chip">—</span></div><div class="pg-metrics"><div><span>Строк в EDI</span><strong id="pgMissionRows">0</strong></div><div><span>Сканировано, шт.</span><strong id="pgMissionScans">0</strong></div><div><span>С НДС</span><strong id="pgMissionTotal">0 ₽</strong></div></div><div class="pg-vat" id="pgMissionVat"></div><p id="pgPrintState" class="pg-muted"></p></section>
           <section class="pg-mission-card"><div class="pg-section-heading"><h2>Конвейер приёмки</h2><span id="pgMissionProgress" class="pg-status-chip">0 / 5</span></div><div id="pgPipeline" class="pg-pipeline"></div><button type="button" id="pgNextAction" class="pg-primary pg-next">Начать приёмку →</button></section>
           <section class="pg-mission-card pg-drop-card" data-pg-drop-zone><span class="pg-drop-symbol">↓</span><div><h2>Входящие документы</h2><p>Перетащите DBF, Excel, CSV, УПД или Access. Студия предложит маршрут и сохранит оригинал.</p></div><button type="button" id="pgHubUpload">Выбрать файл</button></section>
@@ -1361,6 +1361,7 @@
 
             <div class="bg-[#0b0f19] border-b border-slate-800 px-3 py-1.5 flex items-center justify-between gap-2 text-xs shrink-0 flex-wrap">
                 <div class="flex items-center gap-1.5" id="guideNavTabs">
+                    <button type="button" class="pg-tour-launch" id="pgTourGuide">🎬 Демо-тур</button>
                     <button type="button" data-tab="tutorial" onclick="window.PharmaGate.guideService.switchTab('tutorial')" class="guide-tab-btn active px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white shadow-sm border border-blue-500 cursor-pointer">
                         <span>📚</span> <span class="guide-label-tab-tut">Пошаговый гид</span>
                     </button>
@@ -1563,6 +1564,7 @@
                 <div id="startViewPinned" class="space-y-3">
                     <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Все программы</div>
                     <div class="grid grid-cols-4 gap-2.5 text-center text-xs" id="startAppsGrid">
+                        <button type="button" id="pgTourStartMenu" class="start-app-item pg-tour-launch pg-tour-start-item"><span>🎬</span>Демо-тур</button>
                         <button type="button" class="start-app-item m5-start-item" onclick="window.PharmaGate.openApp('winFiles'); window.PharmaGate.toggleStartMenu();"><span>📁</span>Файловый менеджер</button><button type="button" class="start-app-item m5-start-item" onclick="window.PharmaGate.openApp('winScanner'); window.PharmaGate.toggleStartMenu();"><span>📷</span>Сканкод / PharmaScan</button>
                         <button type="button" class="start-app-item m5-start-item" onclick="window.PharmaGate.openApp('m5AppStack'); window.PharmaGate.toggleStartMenu();"><span>📁</span>Инструменты Сети</button>
                         <button type="button" onclick="window.PharmaGate.openApp('winEditor'); window.PharmaGate.toggleStartMenu();" class="start-app-item flex flex-col items-center gap-1.5 p-2 rounded-xl hover:bg-slate-800/80 border border-transparent hover:border-slate-700 transition-all group">
@@ -1787,6 +1789,23 @@
     <dialog id="pgStudioDialog" class="pg-os-dialog" aria-labelledby="pgStudioDialogTitle"><form><header><span class="pg-eyebrow">PHARMAGATE STUDIO</span><h2 id="pgStudioDialogTitle">Подтверждение</h2></header><div data-pg-dialog-content></div><footer><button type="button" data-pg-dialog-cancel onclick="this.closest('dialog').close()">Отмена · Esc</button><button type="submit" data-pg-dialog-submit class="pg-primary">Продолжить</button></footer></form></dialog>
     <aside id="pgVaultRecovery" class="pg-resilience-recovery" hidden role="region" aria-labelledby="pgVaultRecoveryTitle"><h3 id="pgVaultRecoveryTitle">Восстановить предыдущую рабочую смену?</h3><p id="pgVaultRecoveryText"></p><div class="pg-resilience-actions"><button type="button" id="pgVaultRestore">Восстановить</button><button type="button" id="pgVaultLater">Позже</button><button type="button" id="pgVaultDiscard">Удалить снимок</button></div></aside>
     <dialog id="pgVfsPreview" class="pg-os-dialog pg-file-preview" aria-labelledby="pgVfsPreviewTitle"><header><h2 id="pgVfsPreviewTitle">Предпросмотр</h2><button type="button" onclick="this.closest('dialog').close();this.closest('dialog').querySelector('iframe').srcdoc=''">Закрыть</button></header><iframe id="pgVfsPreviewFrame" sandbox title="Изолированный предпросмотр документа"></iframe></dialog>
+    <!-- 2026.3.3: read-only presentation layer, outside the scaled desktop. -->
+    <aside id="pgTourInvite" class="pg-tour-invite" hidden role="region" aria-labelledby="pgTourInviteTitle">
+        <p class="pg-tour-kicker">PHARMAGATE STUDIO · ОБЗОР</p>
+        <h2 id="pgTourInviteTitle">🎬 Впервые в PharmaGate AccessForge Studio 2026?</h2>
+        <p>Показать ключевые возможности для аптек и сетей за 60 секунд на безопасных демо-данных?</p>
+        <div class="pg-tour-actions"><button type="button" class="pg-tour-button pg-tour-primary" id="pgTourAccept">▶ Запустить обзор (6 шагов)</button><button type="button" class="pg-tour-button" id="pgTourDismiss">Нет, спасибо</button></div>
+    </aside>
+    <dialog id="pgDemoTourDialog" class="pg-tour-dialog" aria-labelledby="pgTourTitle" aria-describedby="pgTourDescription" aria-modal="true">
+        <div id="pgTourMaskTop" class="pg-tour-mask" aria-hidden="true"></div><div id="pgTourMaskRight" class="pg-tour-mask" aria-hidden="true"></div><div id="pgTourMaskBottom" class="pg-tour-mask" aria-hidden="true"></div><div id="pgTourMaskLeft" class="pg-tour-mask" aria-hidden="true"></div>
+        <div id="pgTourSpotlight" class="pg-tour-spotlight" hidden aria-hidden="true"></div>
+        <section id="pgTourCard" class="pg-tour-card">
+            <header class="pg-tour-header"><div><p class="pg-tour-kicker">CLIENT DEMO · ТОЛЬКО ПРОСМОТР</p><p id="pgTourStep" class="pg-tour-step" aria-live="polite">Шаг 1 из 6</p></div><button type="button" class="pg-tour-button" id="pgTourFinish" aria-label="Завершить обзор (Esc)">Завершить · Esc</button></header>
+            <progress id="pgTourProgress" max="6" value="1" aria-label="Прогресс демо-тура"></progress>
+            <div class="pg-tour-body"><p id="pgTourSubtitle" class="pg-tour-kicker"></p><h2 id="pgTourTitle"></h2><p id="pgTourDescription"></p><div id="pgTourContent"></div></div>
+            <footer class="pg-tour-footer"><span class="pg-tour-safe">🔒 Рабочие документы не изменяются</span><div class="pg-tour-actions"><button type="button" class="pg-tour-button" id="pgTourBack">← Назад</button><button type="button" class="pg-tour-button" id="pgTourPlay" aria-pressed="false">▶ Авто-обзор</button><button type="button" class="pg-tour-button pg-tour-primary" id="pgTourNext">Далее →</button></div></footer>
+        </section>
+    </dialog>
     <!-- ПОДКЛЮЧЕНИЕ ГЛАВНОГО КООРДИНАТОРА WEBOS -->
     <script type="module" src="js/app.js"></script>
 </body>

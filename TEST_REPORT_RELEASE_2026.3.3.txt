@@ -1,0 +1,1574 @@
+PharmaGate 2026.3.3 — TEST REPORT
+Source: uploaded 2026.3.2 snapshot, 2026-12-08 19:06:23.
+Node 22.16.0: 256/256 PASS (233 regression + 23 release).
+Syntax: 77/77 PASS (node --check).
+DOM: 478/478 prior IDs preserved, 502 unique, no duplicates.
+PWA: 81/81 prior paths preserved, 82 unique, new demo_tour_service.js.
+Protected JS: 61/61 match source SHA-256 normalized line endings and trailing whitespace.
+Browser: isolated real CSS and modules, not full vendor/WASM runtime. No real user IndexedDB used.
+Modules 31 stand bytes 589087
+1280 800 {'pass': 22, 'fail': 0, 'skip': 1}
+  SKIP · ZXing: реальный оптический GS1 DataMatrix — Локальные ZXing vendor-файлы не доступны в стенде
+390 844 {'pass': 22, 'fail': 0, 'skip': 1}
+  SKIP · ZXing: реальный оптический GS1 DataMatrix — Локальные ZXing vendor-файлы не доступны в стенде
+1366 768 {'pass': 22, 'fail': 0, 'skip': 1}
+  SKIP · ZXing: реальный оптический GS1 DataMatrix — Локальные ZXing vendor-файлы не доступны в стенде
+1920 1080 {'pass': 22, 'fail': 0, 'skip': 1}
+  SKIP · ZXing: реальный оптический GS1 DataMatrix — Локальные ZXing vendor-файлы не доступны в стенде
+2560 1440 {'pass': 22, 'fail': 0, 'skip': 1}
+  SKIP · ZXing: реальный оптический GS1 DataMatrix — Локальные ZXing vendor-файлы не доступны в стенде
+
+Additional real keyboard/theme check:
+Modules 31 stand bytes 589087
+1280 800 {'pass': 22, 'fail': 0, 'skip': 1}
+  SKIP · ZXing: реальный оптический GS1 DataMatrix — Локальные ZXing vendor-файлы не доступны в стенде
+Real keyboard Enter/ArrowLeft/Shift+Tab/Escape + 6 theme geometries PASS
+
+Full Node test output:
+TAP version 13
+# Subtest: safe opacity bounds and invalid values
+ok 1 - safe opacity bounds and invalid values
+  ---
+  duration_ms: 1.3658
+  type: 'test'
+  ...
+# Subtest: restore legacy preferences, persist migration and synchronize both range outputs
+ok 2 - restore legacy preferences, persist migration and synchronize both range outputs
+  ---
+  duration_ms: 2.336319
+  type: 'test'
+  ...
+# Subtest: settings range and direct CSS alpha, solid fallback for no blur
+ok 3 - settings range and direct CSS alpha, solid fallback for no blur
+  ---
+  duration_ms: 2.344319
+  type: 'test'
+  ...
+# Subtest: scanner panels, existing 377 IDs and stylesheet order preserved
+ok 4 - scanner panels, existing 377 IDs and stylesheet order preserved
+  ---
+  duration_ms: 3.352544
+  type: 'test'
+  ...
+# Subtest: PWA version and 69 existing resources, including local ZXing and Access
+ok 5 - PWA version and 69 existing resources, including local ZXing and Access
+  ---
+  duration_ms: 1.478297
+  type: 'test'
+  ...
+# Subtest: 50 demo items, unique and valid EAN; demo unknown not present
+ok 6 - 50 demo items, unique and valid EAN; demo unknown not present
+  ---
+  duration_ms: 4.889359
+  type: 'test'
+  ...
+# Subtest: GS1 serial case, batch, expiry and normalized GTIN
+ok 7 - GS1 serial case, batch, expiry and normalized GTIN
+  ---
+  duration_ms: 0.76518
+  type: 'test'
+  ...
+# Subtest: HRI and AIM prefix, leap-year month end, crypto tail
+ok 8 - HRI and AIM prefix, leap-year month end, crypto tail
+  ---
+  duration_ms: 0.760466
+  type: 'test'
+  ...
+# Subtest: invalid digit and incomplete GS1 rejected
+ok 9 - invalid digit and incomplete GS1 rejected
+  ---
+  duration_ms: 0.412769
+  type: 'test'
+  ...
+# Subtest: EAN-8, GTIN-14, Code128 case preserved
+ok 10 - EAN-8, GTIN-14, Code128 case preserved
+  ---
+  duration_ms: 0.593337
+  type: 'test'
+  ...
+# Subtest: expiry boundary 180, expired, malformed date
+ok 11 - expiry boundary 180, expired, malformed date
+  ---
+  duration_ms: 0.967204
+  type: 'test'
+  ...
+# Subtest: network mapping aliases and explicit template
+ok 12 - network mapping aliases and explicit template
+  ---
+  duration_ms: 2.498656
+  type: 'test'
+  ...
+# Subtest: quantity aggregation, no duplicate SGTIN, VAT invoice line
+ok 13 - quantity aggregation, no duplicate SGTIN, VAT invoice line
+  ---
+  duration_ms: 2.248771
+  type: 'test'
+  ...
+# Subtest: JNVLP estimate not falsely verified
+ok 14 - JNVLP estimate not falsely verified
+  ---
+  duration_ms: 1.016173
+  type: 'test'
+  ...
+# Subtest: CSV quoted newline, delimiter, escaped quotes, malformed
+ok 15 - CSV quoted newline, delimiter, escaped quotes, malformed
+  ---
+  duration_ms: 1.288856
+  type: 'test'
+  ...
+# Subtest: actual JSON and CSV file import
+ok 16 - actual JSON and CSV file import
+  ---
+  duration_ms: 6.438246
+  type: 'test'
+  ...
+# Subtest: DBF CP866 and CP1251 round-trip; no silent overflow
+ok 17 - DBF CP866 and CP1251 round-trip; no silent overflow
+  ---
+  duration_ms: 5.859838
+  type: 'test'
+  ...
+# Subtest: local catalogue priority, restart, duplicates, demo isolation
+ok 18 - local catalogue priority, restart, duplicates, demo isolation
+  ---
+  duration_ms: 11.400787
+  type: 'test'
+  ...
+# Subtest: opt-in network, GTIN only, failed provider fallback, cached offline
+ok 19 - opt-in network, GTIN only, failed provider fallback, cached offline
+  ---
+  duration_ms: 4.64888
+  type: 'test'
+  ...
+# Subtest: local EAN-8 bitmap and luminance decoding
+ok 20 - local EAN-8 bitmap and luminance decoding
+  ---
+  duration_ms: 2.838466
+  type: 'test'
+  ...
+# Subtest: Code128 checksum and local scanline
+ok 21 - Code128 checksum and local scanline
+  ---
+  duration_ms: 0.255789
+  type: 'test'
+  ...
+# Subtest: workspace sanitization removes invalid and duplicate ids
+ok 22 - workspace sanitization removes invalid and duplicate ids
+  ---
+  duration_ms: 0.257506
+  type: 'test'
+  ...
+# Subtest: DOM unique IDs, stylesheet order, cache manifest and relative local assets
+ok 23 - DOM unique IDs, stylesheet order, cache manifest and relative local assets
+  ---
+  duration_ms: 2.404425
+  type: 'test'
+  ...
+# Subtest: seed codes have unique canonical keys, source links and valid checksum; no invented JNVLP
+ok 24 - seed codes have unique canonical keys, source links and valid checksum; no invented JNVLP
+  ---
+  duration_ms: 21.752809
+  type: 'test'
+  ...
+# Subtest: Rengalin both known package codes, GTIN and GS1, zero network requests
+ok 25 - Rengalin both known package codes, GTIN and GS1, zero network requests
+  ---
+  duration_ms: 3.746028
+  type: 'test'
+  ...
+# Subtest: user reported codes display as unconfirmed, never silently resolve
+ok 26 - user reported codes display as unconfirmed, never silently resolve
+  ---
+  duration_ms: 2.019944
+  type: 'test'
+  ...
+# Subtest: name, INN, partial code and case/ё normalization
+ok 27 - name, INN, partial code and case/ё normalization
+  ---
+  duration_ms: 19.15692
+  type: 'test'
+  ...
+# Subtest: user source overrides seed; clearing restores base
+ok 28 - user source overrides seed; clearing restores base
+  ---
+  duration_ms: 2.681429
+  type: 'test'
+  ...
+# Subtest: official-style CSV headers, records without GTIN retained, explicit JNVLP tri-state
+ok 29 - official-style CSV headers, records without GTIN retained, explicit JNVLP tri-state
+  ---
+  duration_ms: 15.549965
+  type: 'test'
+  ...
+# Subtest: 30,000 synthetic registry entries survive import and search (not real product data)
+ok 30 - 30,000 synthetic registry entries survive import and search (not real product data)
+  ---
+  duration_ms: 727.390084
+  type: 'test'
+  ...
+# Subtest: GTIN variants and exact product matching, no checksum correction
+ok 31 - GTIN variants and exact product matching, no checksum correction
+  ---
+  duration_ms: 0.554868
+  type: 'test'
+  ...
+# Subtest: parallel facts requests send only variants and cache by canonical GTIN
+ok 32 - parallel facts requests send only variants and cache by canonical GTIN
+  ---
+  duration_ms: 15.9126
+  type: 'test'
+  ...
+# Subtest: conflicting web names do not add a product
+ok 33 - conflicting web names do not add a product
+  ---
+  duration_ms: 1.925351
+  type: 'test'
+  ...
+# Subtest: name search is explicitly requested, only valid codes from facts
+ok 34 - name search is explicitly requested, only valid codes from facts
+  ---
+  duration_ms: 2.068066
+  type: 'test'
+  ...
+# Subtest: gateway settings require HTTPS and explicit opt-in; configurable national card
+ok 35 - gateway settings require HTTPS and explicit opt-in; configurable national card
+  ---
+  duration_ms: 0.80868
+  type: 'test'
+  ...
+# Subtest: structured and table parsing require exact code (DOM fixture)
+ok 36 - structured and table parsing require exact code (DOM fixture)
+  ---
+  duration_ms: 0.557285
+  type: 'test'
+  ...
+# Subtest: timeouts resolve even when transport ignores abort
+ok 37 - timeouts resolve even when transport ignores abort
+  ---
+  duration_ms: 10.065464
+  type: 'test'
+  ...
+# Subtest: Worker denies arbitrary hosts, wrong origins, non-GET and private API paths
+ok 38 - Worker denies arbitrary hosts, wrong origins, non-GET and private API paths
+  ---
+  duration_ms: 26.676252
+  type: 'test'
+  ...
+# Subtest: DOM IDs preserved and unique, local cache manifest includes Module 6 and Access vendors
+ok 39 - DOM IDs preserved and unique, local cache manifest includes Module 6 and Access vendors
+  ---
+  duration_ms: 2.120524
+  type: 'test'
+  ...
+# Subtest: seed builder produces a separate expanded module from input CSV
+ok 40 - seed builder produces a separate expanded module from input CSV
+  ---
+  duration_ms: 224.464606
+  type: 'test'
+  ...
+# Subtest: 120–150 different pharmacy cards, unique real-format codes, unknown JNVLP
+ok 41 - 120–150 different pharmacy cards, unique real-format codes, unknown JNVLP
+  ---
+  duration_ms: 20.237058
+  type: 'test'
+  ...
+# Subtest: offline catalogue search and exact codes after expansion
+ok 42 - offline catalogue search and exact codes after expansion
+  ---
+  duration_ms: 39.371596
+  type: 'test'
+  ...
+# Subtest: amount parsing preserves missing values and decimal commas
+ok 43 - amount parsing preserves missing values and decimal commas
+  ---
+  duration_ms: 0.509809
+  type: 'test'
+  ...
+# Subtest: mixed VAT 0/10/20/22, package share and unknown rates
+ok 44 - mixed VAT 0/10/20/22, package share and unknown rates
+  ---
+  duration_ms: 2.172378
+  type: 'test'
+  ...
+# Subtest: financial summary uses booked amounts and detects inconsistency
+ok 45 - financial summary uses booked amounts and detects inconsistency
+  ---
+  duration_ms: 0.447283
+  type: 'test'
+  ...
+# Subtest: net-only price and kopeck totals
+ok 46 - net-only price and kopeck totals
+  ---
+  duration_ms: 0.549076
+  type: 'test'
+  ...
+# Subtest: scanner preserves unknown VAT and marking without inventing invoice data
+ok 47 - scanner preserves unknown VAT and marking without inventing invoice data
+  ---
+  duration_ms: 0.53464
+  type: 'test'
+  ...
+# Subtest: JNVLP protocol uses explicit status or registered price, not INN inference
+ok 48 - JNVLP protocol uses explicit status or registered price, not INN inference
+  ---
+  duration_ms: 2.186
+  type: 'test'
+  ...
+# Subtest: retail calculations are explicit, not regulatory caps; no procurement price substitution
+ok 49 - retail calculations are explicit, not regulatory caps; no procurement price substitution
+  ---
+  duration_ms: 0.698371
+  type: 'test'
+  ...
+# Subtest: TORG-2 report only includes actual discrepancy events
+ok 50 - TORG-2 report only includes actual discrepancy events
+  ---
+  duration_ms: 5.719036
+  type: 'test'
+  ...
+# Subtest: label grid contains manufacturer, country, date, and explicit price or unknown
+ok 51 - label grid contains manufacturer, country, date, and explicit price or unknown
+  ---
+  duration_ms: 1.422916
+  type: 'test'
+  ...
+# Subtest: print generation is read-only, blocks demo and escapes user fields
+ok 52 - print generation is read-only, blocks demo and escapes user fields
+  ---
+  duration_ms: 0.914293
+  type: 'test'
+  ...
+# Subtest: summary markup distinguishes missing money and escaped values
+ok 53 - summary markup distinguishes missing money and escaped values
+  ---
+  duration_ms: 1.1198
+  type: 'test'
+  ...
+# Subtest: PWA and all print controls present, existing Access vendors retained, no duplicate IDs
+ok 54 - PWA and all print controls present, existing Access vendors retained, no duplicate IDs
+  ---
+  duration_ms: 6.513665
+  type: 'test'
+  ...
+# Subtest: ZXing hints: exact five formats, FNC1 conversion, harder photo mode
+ok 55 - ZXing hints: exact five formats, FNC1 conversion, harder photo mode
+  ---
+  duration_ms: 4.32296
+  type: 'test'
+  ...
+# Subtest: all ZXing formats translated; raw text and real GS untouched
+ok 56 - all ZXing formats translated; raw text and real GS untouched
+  ---
+  duration_ms: 1.853044
+  type: 'test'
+  ...
+# Subtest: DataMatrix FNC1/GS survives parser and SCANCODE export, including literal [GS]
+ok 57 - DataMatrix FNC1/GS survives parser and SCANCODE export, including literal [GS]
+  ---
+  duration_ms: 3.682053
+  type: 'test'
+  ...
+# Subtest: optical GS1 does not guess missing separators in cryptotail
+ok 58 - optical GS1 does not guess missing separators in cryptotail
+  ---
+  duration_ms: 1.232791
+  type: 'test'
+  ...
+# Subtest: GS1-128, GS1 QR, EAN and generic QR/DataMatrix reach existing keys without navigation
+ok 59 - GS1-128, GS1 QR, EAN and generic QR/DataMatrix reach existing keys without navigation
+  ---
+  duration_ms: 2.968087
+  type: 'test'
+  ...
+# Subtest: debounce suppresses held code, allows immediately different package and same after 1500 ms
+ok 60 - debounce suppresses held code, allows immediately different package and same after 1500 ms
+  ---
+  duration_ms: 0.562675
+  type: 'test'
+  ...
+# Subtest: debounce normalizes AIM/leading GS only and respects serial case
+ok 61 - debounce normalizes AIM/leading GS only and respects serial case
+  ---
+  duration_ms: 0.332259
+  type: 'test'
+  ...
+# Subtest: camera constraints and feature detection
+ok 62 - camera constraints and feature detection
+  ---
+  duration_ms: 0.362429
+  type: 'test'
+  ...
+# Subtest: camera uses local reader first, switches device, releases tracks and torch
+ok 63 - camera uses local reader first, switches device, releases tracks and torch
+  ---
+  duration_ms: 2.80902
+  type: 'test'
+  ...
+# Subtest: late getUserMedia result is stopped and cannot replace newer camera
+ok 64 - late getUserMedia result is stopped and cannot replace newer camera
+  ---
+  duration_ms: 1.069721
+  type: 'test'
+  ...
+# Subtest: permission/stream stopped during asynchronous ZXing load, no stale result
+ok 65 - permission/stream stopped during asynchronous ZXing load, no stale result
+  ---
+  duration_ms: 0.667256
+  type: 'test'
+  ...
+# Subtest: camera continuous callback is nonblocking, same raw not repeated
+ok 66 - camera continuous callback is nonblocking, same raw not repeated
+  ---
+  duration_ms: 7.086078
+  type: 'test'
+  ...
+# Subtest: missing ZXing falls back to native; multiple distinct native codes rejected
+ok 67 - missing ZXing falls back to native; multiple distinct native codes rejected
+  ---
+  duration_ms: 1.439432
+  type: 'test'
+  ...
+# Subtest: clipboard image only, file MIME and size limits
+ok 68 - clipboard image only, file MIME and size limits
+  ---
+  duration_ms: 1.632757
+  type: 'test'
+  ...
+# Subtest: optical queue preserves exact payload, refuses inactive/busy/overloaded work
+ok 69 - optical queue preserves exact payload, refuses inactive/busy/overloaded work
+  ---
+  duration_ms: 0.413862
+  type: 'test'
+  ...
+# Subtest: PWA version, local imports, old and new DOM IDs, original cache assets preserved
+ok 70 - PWA version, local imports, old and new DOM IDs, original cache assets preserved
+  ---
+  duration_ms: 3.682038
+  type: 'test'
+  ...
+# Subtest: Bus owns live document references without silently merging scanner and EDI
+ok 71 - Bus owns live document references without silently merging scanner and EDI
+  ---
+  duration_ms: 4.39198
+  type: 'test'
+  ...
+# Subtest: revisioned immutable projections; unsubscribe and listener isolation
+ok 72 - revisioned immutable projections; unsubscribe and listener isolation
+  ---
+  duration_ms: 3.924269
+  type: 'test'
+  ...
+# Subtest: queued nested event delivery remains ordered
+ok 73 - queued nested event delivery remains ordered
+  ---
+  duration_ms: 1.158297
+  type: 'test'
+  ...
+# Subtest: financial projection retains historical and current VAT and marks pending audit
+ok 74 - financial projection retains historical and current VAT and marks pending audit
+  ---
+  duration_ms: 0.569036
+  type: 'test'
+  ...
+# Subtest: stale FLK result cannot mark a newer revision as valid
+ok 75 - stale FLK result cannot mark a newer revision as valid
+  ---
+  duration_ms: 0.34501
+  type: 'test'
+  ...
+# Subtest: next action follows scan, audit, reconciliation, ERP and print
+ok 76 - next action follows scan, audit, reconciliation, ERP and print
+  ---
+  duration_ms: 0.856358
+  type: 'test'
+  ...
+# Subtest: demo rows and scanner-only ERP cannot falsely complete the EDI workflow
+ok 77 - demo rows and scanner-only ERP cannot falsely complete the EDI workflow
+  ---
+  duration_ms: 0.702766
+  type: 'test'
+  ...
+# Subtest: scanner card preview does not increment document revision or expose crypto tail in projection
+ok 78 - scanner card preview does not increment document revision or expose crypto tail in projection
+  ---
+  duration_ms: 0.688822
+  type: 'test'
+  ...
+# Subtest: FLK status-only changes preserve EDI revision; reconciliation discrepancies are tracked
+ok 79 - FLK status-only changes preserve EDI revision; reconciliation discrepancies are tracked
+  ---
+  duration_ms: 1.095463
+  type: 'test'
+  ...
+# Subtest: VFS nested folders, rename and collision protection
+ok 80 - VFS nested folders, rename and collision protection
+  ---
+  duration_ms: 4.459055
+  type: 'test'
+  ...
+# Subtest: VFS fixed system folders and path validation
+ok 81 - VFS fixed system folders and path validation
+  ---
+  duration_ms: 0.48789
+  type: 'test'
+  ...
+# Subtest: VFS original versions remain separate; update keeps chosen folder/tag/name
+ok 82 - VFS original versions remain separate; update keeps chosen folder/tag/name
+  ---
+  duration_ms: 0.466944
+  type: 'test'
+  ...
+# Subtest: VFS trash subtree, restore and permanent purge
+ok 83 - VFS trash subtree, restore and permanent purge
+  ---
+  duration_ms: 0.666586
+  type: 'test'
+  ...
+# Subtest: VFS sort, global search, status/tag/network filters
+ok 84 - VFS sort, global search, status/tag/network filters
+  ---
+  duration_ms: 1.635049
+  type: 'test'
+  ...
+# Subtest: VFS failure is explicit when IndexedDB unavailable
+ok 85 - VFS failure is explicit when IndexedDB unavailable
+  ---
+  duration_ms: 0.411795
+  type: 'test'
+  ...
+# Subtest: classifier identifies real schema and distinguishes orders, registries, databases
+ok 86 - classifier identifies real schema and distinguishes orders, registries, databases
+  ---
+  duration_ms: 1.165005
+  type: 'test'
+  ...
+# Subtest: shell commits editor changes once, audit-only events do not increment document revision
+ok 87 - shell commits editor changes once, audit-only events do not increment document revision
+  ---
+  duration_ms: 2.977445
+  type: 'test'
+  ...
+# Subtest: all actual 2026.2.25 DOM IDs and PWA assets retained; six new modules cached
+ok 88 - all actual 2026.2.25 DOM IDs and PWA assets retained; six new modules cached
+  ---
+  duration_ms: 4.643918
+  type: 'test'
+  ...
+# Subtest: UTF-8 CSV and CP1251 fallback preserve Russian and quoted delimiters
+ok 89 - UTF-8 CSV and CP1251 fallback preserve Russian and quoted delimiters
+  ---
+  duration_ms: 3.934678
+  type: 'test'
+  ...
+# Subtest: ERP and each printed form are tracked independently; discrepancies require current TORG-2
+ok 90 - ERP and each printed form are tracked independently; discrepancies require current TORG-2
+  ---
+  duration_ms: 0.530277
+  type: 'test'
+  ...
+# [DBF] 1 или более длинных строк будут обрезаны
+# Subtest: [Строки 01] UTF-8 BOM: кириллица сохранена
+ok 91 - [Строки 01] UTF-8 BOM: кириллица сохранена
+  ---
+  duration_ms: 4.320573
+  type: 'test'
+  ...
+# Subtest: [Строки 02] CP866 явно выбран
+ok 92 - [Строки 02] CP866 явно выбран
+  ---
+  duration_ms: 0.655197
+  type: 'test'
+  ...
+# Subtest: [Строки 03] CP1251 явно выбран
+ok 93 - [Строки 03] CP1251 явно выбран
+  ---
+  duration_ms: 0.434376
+  type: 'test'
+  ...
+# Subtest: [Строки 04] CP866: распознавание русской шапки
+ok 94 - [Строки 04] CP866: распознавание русской шапки
+  ---
+  duration_ms: 1.137987
+  type: 'test'
+  ...
+# Subtest: [Строки 05] CP1251: распознавание русской шапки
+ok 95 - [Строки 05] CP1251: распознавание русской шапки
+  ---
+  duration_ms: 0.622975
+  type: 'test'
+  ...
+# Subtest: [Строки 06] UTF-16LE BOM
+ok 96 - [Строки 06] UTF-16LE BOM
+  ---
+  duration_ms: 0.704502
+  type: 'test'
+  ...
+# Subtest: [Строки 07] NBSP в наименовании
+ok 97 - [Строки 07] NBSP в наименовании
+  ---
+  duration_ms: 1.293205
+  type: 'test'
+  ...
+# Subtest: [Строки 08] Узкий NBSP в описании
+ok 98 - [Строки 08] Узкий NBSP в описании
+  ---
+  duration_ms: 0.419889
+  type: 'test'
+  ...
+# Subtest: [Строки 09] Перенос CRLF внутри ячейки
+ok 99 - [Строки 09] Перенос CRLF внутри ячейки
+  ---
+  duration_ms: 1.429627
+  type: 'test'
+  ...
+# Subtest: [Строки 10] Перенос LF
+ok 100 - [Строки 10] Перенос LF
+  ---
+  duration_ms: 0.797625
+  type: 'test'
+  ...
+# Subtest: [Строки 11] Табуляция в тексте
+ok 101 - [Строки 11] Табуляция в тексте
+  ---
+  duration_ms: 0.343764
+  type: 'test'
+  ...
+# Subtest: [Строки 12] Невидимый zero-width
+ok 102 - [Строки 12] Невидимый zero-width
+  ---
+  duration_ms: 0.26025
+  type: 'test'
+  ...
+# Subtest: [Строки 13] NUL: предупреждение без угадывания
+ok 103 - [Строки 13] NUL: предупреждение без угадывания
+  ---
+  duration_ms: 0.187099
+  type: 'test'
+  ...
+# Subtest: [Строки 14] DEL: управляющий символ
+ok 104 - [Строки 14] DEL: управляющий символ
+  ---
+  duration_ms: 0.133779
+  type: 'test'
+  ...
+# Subtest: [Строки 15] HTML-сущность не интерпретируется
+ok 105 - [Строки 15] HTML-сущность не интерпретируется
+  ---
+  duration_ms: 0.512649
+  type: 'test'
+  ...
+# Subtest: [Строки 16] Смешанные алфавиты в серии
+ok 106 - [Строки 16] Смешанные алфавиты в серии
+  ---
+  duration_ms: 0.371107
+  type: 'test'
+  ...
+# Subtest: [Строки 17] Пробел в артикуле не удаляется автоматически
+ok 107 - [Строки 17] Пробел в артикуле не удаляется автоматически
+  ---
+  duration_ms: 0.318428
+  type: 'test'
+  ...
+# Subtest: [Строки 18] U+FFFD: повреждение кодировки
+ok 108 - [Строки 18] U+FFFD: повреждение кодировки
+  ---
+  duration_ms: 0.156714
+  type: 'test'
+  ...
+# Subtest: [Строки 19] BOM в начале поля
+ok 109 - [Строки 19] BOM в начале поля
+  ---
+  duration_ms: 0.245772
+  type: 'test'
+  ...
+# Subtest: [Строки 20] Идентификатор сохраняет регистр
+ok 110 - [Строки 20] Идентификатор сохраняет регистр
+  ---
+  duration_ms: 0.256469
+  type: 'test'
+  ...
+# Subtest: [Финансы 01] Отрицательное количество
+ok 111 - [Финансы 01] Отрицательное количество
+  ---
+  duration_ms: 1.505232
+  type: 'test'
+  ...
+# Subtest: [Финансы 02] Нулевое количество
+ok 112 - [Финансы 02] Нулевое количество
+  ---
+  duration_ms: 0.800376
+  type: 'test'
+  ...
+# Subtest: [Финансы 03] Отрицательная закупочная цена
+ok 113 - [Финансы 03] Отрицательная закупочная цена
+  ---
+  duration_ms: 0.296001
+  type: 'test'
+  ...
+# Subtest: [Финансы 04] Нулевая цена
+ok 114 - [Финансы 04] Нулевая цена
+  ---
+  duration_ms: 0.217508
+  type: 'test'
+  ...
+# Subtest: [Финансы 05] Десятичная запятая
+ok 115 - [Финансы 05] Десятичная запятая
+  ---
+  duration_ms: 0.219002
+  type: 'test'
+  ...
+# Subtest: [Финансы 06] Разделитель разрядов NBSP
+ok 116 - [Финансы 06] Разделитель разрядов NBSP
+  ---
+  duration_ms: 0.423292
+  type: 'test'
+  ...
+# Subtest: [Финансы 07] Неоднозначная строка числа
+ok 117 - [Финансы 07] Неоднозначная строка числа
+  ---
+  duration_ms: 0.675148
+  type: 'test'
+  ...
+# Subtest: [Финансы 08] NaN
+ok 118 - [Финансы 08] NaN
+  ---
+  duration_ms: 0.238913
+  type: 'test'
+  ...
+# Subtest: [Финансы 09] Infinity
+ok 119 - [Финансы 09] Infinity
+  ---
+  duration_ms: 0.50155
+  type: 'test'
+  ...
+# Subtest: [Финансы 10] Пустая цена
+ok 120 - [Финансы 10] Пустая цена
+  ---
+  duration_ms: 0.438797
+  type: 'test'
+  ...
+# Subtest: [Финансы 11] Расхождение на копейку
+ok 121 - [Финансы 11] Расхождение на копейку
+  ---
+  duration_ms: 0.21723
+  type: 'test'
+  ...
+# Subtest: [Финансы 12] Точная сумма не помечается
+ok 122 - [Финансы 12] Точная сумма не помечается
+  ---
+  duration_ms: 0.172
+  type: 'test'
+  ...
+# Subtest: [Финансы 13] Ставка 0%
+ok 123 - [Финансы 13] Ставка 0%
+  ---
+  duration_ms: 0.222973
+  type: 'test'
+  ...
+# Subtest: [Финансы 14] Ставка 10%
+ok 124 - [Финансы 14] Ставка 10%
+  ---
+  duration_ms: 0.162913
+  type: 'test'
+  ...
+# Subtest: [Финансы 15] Ставка 20% историческая
+ok 125 - [Финансы 15] Ставка 20% историческая
+  ---
+  duration_ms: 0.589502
+  type: 'test'
+  ...
+# Subtest: [Финансы 16] Ставка 22%
+ok 126 - [Финансы 16] Ставка 22%
+  ---
+  duration_ms: 0.142128
+  type: 'test'
+  ...
+# Subtest: [Финансы 17] Ставка 18% историческая
+ok 127 - [Финансы 17] Ставка 18% историческая
+  ---
+  duration_ms: 4.4627
+  type: 'test'
+  ...
+# Subtest: [Финансы 18] Без НДС не подменяется ставкой 0%
+ok 128 - [Финансы 18] Без НДС не подменяется ставкой 0%
+  ---
+  duration_ms: 0.382065
+  type: 'test'
+  ...
+# Subtest: [Финансы 19] Пустая / недопустимая ставка
+ok 129 - [Финансы 19] Пустая / недопустимая ставка
+  ---
+  duration_ms: 0.143297
+  type: 'test'
+  ...
+# Subtest: [Финансы 20] Превышение только подтвержденного потолка
+ok 130 - [Финансы 20] Превышение только подтвержденного потолка
+  ---
+  duration_ms: 0.111528
+  type: 'test'
+  ...
+# Subtest: [Коды 01] EAN-13 Ренгалин
+ok 131 - [Коды 01] EAN-13 Ренгалин
+  ---
+  duration_ms: 0.130985
+  type: 'test'
+  ...
+# Subtest: [Коды 02] Ведущий ноль GTIN-14 сохраняется
+ok 132 - [Коды 02] Ведущий ноль GTIN-14 сохраняется
+  ---
+  duration_ms: 1.197816
+  type: 'test'
+  ...
+# Subtest: [Коды 03] EAN-8
+ok 133 - [Коды 03] EAN-8
+  ---
+  duration_ms: 0.08565
+  type: 'test'
+  ...
+# Subtest: [Коды 04] Неверная контрольная цифра
+ok 134 - [Коды 04] Неверная контрольная цифра
+  ---
+  duration_ms: 0.210766
+  type: 'test'
+  ...
+# Subtest: [Коды 05] Слишком короткий код
+ok 135 - [Коды 05] Слишком короткий код
+  ---
+  duration_ms: 0.089223
+  type: 'test'
+  ...
+# Subtest: [Коды 06] Числовая ячейка Excel
+ok 136 - [Коды 06] Числовая ячейка Excel
+  ---
+  duration_ms: 0.114637
+  type: 'test'
+  ...
+# Subtest: [Коды 07] Научная нотация Excel
+ok 137 - [Коды 07] Научная нотация Excel
+  ---
+  duration_ms: 0.635373
+  type: 'test'
+  ...
+# Subtest: [Коды 08] Число с потерянной точностью
+ok 138 - [Коды 08] Число с потерянной точностью
+  ---
+  duration_ms: 0.09381
+  type: 'test'
+  ...
+# Subtest: [Коды 09] Пробел внутри EAN
+ok 139 - [Коды 09] Пробел внутри EAN
+  ---
+  duration_ms: 0.115015
+  type: 'test'
+  ...
+# Subtest: [Коды 10] Кириллица в SGTIN
+ok 140 - [Коды 10] Кириллица в SGTIN
+  ---
+  duration_ms: 0.288706
+  type: 'test'
+  ...
+# Subtest: [Коды 11] Пробел в SGTIN
+ok 141 - [Коды 11] Пробел в SGTIN
+  ---
+  duration_ms: 0.227128
+  type: 'test'
+  ...
+# Subtest: [Коды 12] GS/FNC1 проходит без изменения
+ok 142 - [Коды 12] GS/FNC1 проходит без изменения
+  ---
+  duration_ms: 0.383559
+  type: 'test'
+  ...
+# Subtest: [Коды 13] Повтор SGTIN между строками
+ok 143 - [Коды 13] Повтор SGTIN между строками
+  ---
+  duration_ms: 0.17145
+  type: 'test'
+  ...
+# Subtest: [Коды 14] Два представления одного КИЗ не ложный дубль строки
+ok 144 - [Коды 14] Два представления одного КИЗ не ложный дубль строки
+  ---
+  duration_ms: 0.144041
+  type: 'test'
+  ...
+# Subtest: [Коды 15] Дубли внутри списка КИЗ
+ok 145 - [Коды 15] Дубли внутри списка КИЗ
+  ---
+  duration_ms: 0.08534
+  type: 'test'
+  ...
+# Subtest: [Коды 16] AI17 YYMMDD / день 00
+ok 146 - [Коды 16] AI17 YYMMDD / день 00
+  ---
+  duration_ms: 0.451682
+  type: 'test'
+  ...
+# Subtest: [Коды 17] DD.MM.YYYY
+ok 147 - [Коды 17] DD.MM.YYYY
+  ---
+  duration_ms: 0.170047
+  type: 'test'
+  ...
+# Subtest: [Коды 18] MM/YYYY, конец месяца
+ok 148 - [Коды 18] MM/YYYY, конец месяца
+  ---
+  duration_ms: 0.080769
+  type: 'test'
+  ...
+# Subtest: [Коды 19] Несуществующая дата
+ok 149 - [Коды 19] Несуществующая дата
+  ---
+  duration_ms: 0.140184
+  type: 'test'
+  ...
+# Subtest: [Коды 20] Истекший срок
+ok 150 - [Коды 20] Истекший срок
+  ---
+  duration_ms: 0.071722
+  type: 'test'
+  ...
+# Subtest: [DBF и 1С 01] Имя поля более 10 символов
+ok 151 - [DBF и 1С 01] Имя поля более 10 символов
+  ---
+  duration_ms: 1.106759
+  type: 'test'
+  ...
+# Subtest: [DBF и 1С 02] Дубли полей без учета регистра
+ok 152 - [DBF и 1С 02] Дубли полей без учета регистра
+  ---
+  duration_ms: 0.27712
+  type: 'test'
+  ...
+# Subtest: [DBF и 1С 03] Ширина поля вне dBase
+ok 153 - [DBF и 1С 03] Ширина поля вне dBase
+  ---
+  duration_ms: 0.175449
+  type: 'test'
+  ...
+# Subtest: [DBF и 1С 04] Недопустимая точность
+ok 154 - [DBF и 1С 04] Недопустимая точность
+  ---
+  duration_ms: 0.080808
+  type: 'test'
+  ...
+# Subtest: [DBF и 1С 05] Логические true/false/null
+ok 155 - [DBF и 1С 05] Логические true/false/null
+  ---
+  duration_ms: 1.92795
+  type: 'test'
+  ...
+# Subtest: [DBF и 1С 06] Числовые null/undefined не становятся нулём
+ok 156 - [DBF и 1С 06] Числовые null/undefined не становятся нулём
+  ---
+  duration_ms: 0.431772
+  type: 'test'
+  ...
+# Subtest: [DBF и 1С 07] NaN запрещён при записи
+ok 157 - [DBF и 1С 07] NaN запрещён при записи
+  ---
+  duration_ms: 0.157384
+  type: 'test'
+  ...
+# Subtest: [DBF и 1С 08] Infinity запрещён при записи
+ok 158 - [DBF и 1С 08] Infinity запрещён при записи
+  ---
+  duration_ms: 0.085639
+  type: 'test'
+  ...
+# Subtest: [DBF и 1С 09] Переполнение числового поля не обрезается
+ok 159 - [DBF и 1С 09] Переполнение числового поля не обрезается
+  ---
+  duration_ms: 0.109833
+  type: 'test'
+  ...
+# Subtest: [DBF и 1С 10] Длинная строка: предупреждение и нет мутации оригинала
+ok 160 - [DBF и 1С 10] Длинная строка: предупреждение и нет мутации оригинала
+  ---
+  duration_ms: 1.459995
+  type: 'test'
+  ...
+# Subtest: [DBF и 1С 11] Непредставимый символ в CP866
+ok 161 - [DBF и 1С 11] Непредставимый символ в CP866
+  ---
+  duration_ms: 0.326222
+  type: 'test'
+  ...
+# Subtest: [DBF и 1С 12] Неверная дата DBF блокирует экспорт
+ok 162 - [DBF и 1С 12] Неверная дата DBF блокирует экспорт
+  ---
+  duration_ms: 0.179846
+  type: 'test'
+  ...
+# Subtest: [DBF и 1С 13] Пустые NDOC и DATEDOC обнаруживаются
+ok 163 - [DBF и 1С 13] Пустые NDOC и DATEDOC обнаруживаются
+  ---
+  duration_ms: 0.29181
+  type: 'test'
+  ...
+# Subtest: [DBF и 1С 14] Битый короткий заголовок
+ok 164 - [DBF и 1С 14] Битый короткий заголовок
+  ---
+  duration_ms: 0.085445
+  type: 'test'
+  ...
+# Subtest: [DBF и 1С 15] Обрезанные бинарные записи
+ok 165 - [DBF и 1С 15] Обрезанные бинарные записи
+  ---
+  duration_ms: 0.34174
+  type: 'test'
+  ...
+# Subtest: [Файлы и таблицы 01] Нулевой файл
+ok 166 - [Файлы и таблицы 01] Нулевой файл
+  ---
+  duration_ms: 0.467724
+  type: 'test'
+  ...
+# Subtest: [Файлы и таблицы 02] Большой файл >100 МиБ
+ok 167 - [Файлы и таблицы 02] Большой файл >100 МиБ
+  ---
+  duration_ms: 0.147214
+  type: 'test'
+  ...
+# Subtest: [Файлы и таблицы 03] Ровно 100 МиБ
+ok 168 - [Файлы и таблицы 03] Ровно 100 МиБ
+  ---
+  duration_ms: 0.254233
+  type: 'test'
+  ...
+# Subtest: [Файлы и таблицы 04] Пустой лист
+ok 169 - [Файлы и таблицы 04] Пустой лист
+  ---
+  duration_ms: 0.315419
+  type: 'test'
+  ...
+# Subtest: [Файлы и таблицы 05] Только шапка
+ok 170 - [Файлы и таблицы 05] Только шапка
+  ---
+  duration_ms: 0.856935
+  type: 'test'
+  ...
+# Subtest: [Файлы и таблицы 06] Мусорные 5 строк до заголовка
+ok 171 - [Файлы и таблицы 06] Мусорные 5 строк до заголовка
+  ---
+  duration_ms: 0.85358
+  type: 'test'
+  ...
+# Subtest: [Файлы и таблицы 07] Объединенная/пустая ячейка шапки не размножает значения
+ok 172 - [Файлы и таблицы 07] Объединенная/пустая ячейка шапки не размножает значения
+  ---
+  duration_ms: 0.118757
+  type: 'test'
+  ...
+# Subtest: [Файлы и таблицы 08] Дубли заголовков в разных регистрах
+ok 173 - [Файлы и таблицы 08] Дубли заголовков в разных регистрах
+  ---
+  duration_ms: 0.201965
+  type: 'test'
+  ...
+# Subtest: [Файлы и таблицы 09] Дубли после нормализации Unicode
+ok 174 - [Файлы и таблицы 09] Дубли после нормализации Unicode
+  ---
+  duration_ms: 0.111167
+  type: 'test'
+  ...
+# Subtest: [Файлы и таблицы 10] Запрещенное свойство заголовка
+ok 175 - [Файлы и таблицы 10] Запрещенное свойство заголовка
+  ---
+  duration_ms: 0.126065
+  type: 'test'
+  ...
+# Subtest: [Файлы и таблицы 11] CSV: перенос и разделитель внутри кавычек
+ok 176 - [Файлы и таблицы 11] CSV: перенос и разделитель внутри кавычек
+  ---
+  duration_ms: 0.618087
+  type: 'test'
+  ...
+# Subtest: [Файлы и таблицы 12] CSV: строка титула без разделителя
+ok 177 - [Файлы и таблицы 12] CSV: строка титула без разделителя
+  ---
+  duration_ms: 0.214895
+  type: 'test'
+  ...
+# Subtest: [Файлы и таблицы 13] 100000 строк допускаются
+ok 178 - [Файлы и таблицы 13] 100000 строк допускаются
+  ---
+  duration_ms: 95.053527
+  type: 'test'
+  ...
+# Subtest: [Файлы и таблицы 14] 100001 строк отклоняются
+ok 179 - [Файлы и таблицы 14] 100001 строк отклоняются
+  ---
+  duration_ms: 4.596451
+  type: 'test'
+  ...
+# Subtest: [Файлы и таблицы 15] Неизвестные заголовки не теряются до маппинга
+ok 180 - [Файлы и таблицы 15] Неизвестные заголовки не теряются до маппинга
+  ---
+  duration_ms: 6.196894
+  type: 'test'
+  ...
+# Subtest: [Среда и сеть 01] Квота localStorage: ошибка не ломает brain
+ok 181 - [Среда и сеть 01] Квота localStorage: ошибка не ломает brain
+  ---
+  duration_ms: 1.189473
+  type: 'test'
+  ...
+# Subtest: [Среда и сеть 02] IndexedDB недоступна
+ok 182 - [Среда и сеть 02] IndexedDB недоступна
+  ---
+  duration_ms: 1.065161
+  type: 'test'
+  ...
+# Subtest: [Среда и сеть 03] Заблокированная IndexedDB
+ok 183 - [Среда и сеть 03] Заблокированная IndexedDB
+  ---
+  duration_ms: 0.551287
+  type: 'test'
+  ...
+# Subtest: [Среда и сеть 04] Сетевой обрыв: локальный поиск остаётся доступен
+ok 184 - [Среда и сеть 04] Сетевой обрыв: локальный поиск остаётся доступен
+  ---
+  duration_ms: 7.6643
+  type: 'test'
+  ...
+# Subtest: [Среда и сеть 05] Тайм-аут сетевого запроса
+ok 185 - [Среда и сеть 05] Тайм-аут сетевого запроса
+  ---
+  duration_ms: 81.74231
+  type: 'test'
+  ...
+# Subtest: [Среда и сеть 06] Отмена сетевого запроса
+ok 186 - [Среда и сеть 06] Отмена сетевого запроса
+  ---
+  duration_ms: 0.451236
+  type: 'test'
+  ...
+# Subtest: [Среда и сеть 07] Gzip-архив смены проходит круговую запись
+ok 187 - [Среда и сеть 07] Gzip-архив смены проходит круговую запись
+  ---
+  duration_ms: 26.56089
+  type: 'test'
+  ...
+# Subtest: [Среда и сеть 08] Поврежденный Gzip отклоняется
+ok 188 - [Среда и сеть 08] Поврежденный Gzip отклоняется
+  ---
+  duration_ms: 2.941628
+  type: 'test'
+  ...
+# Subtest: [Среда и сеть 09] Некорректная версия снимка не применяется
+ok 189 - [Среда и сеть 09] Некорректная версия снимка не применяется
+  ---
+  duration_ms: 0.341202
+  type: 'test'
+  ...
+# Subtest: [Среда и сеть 10] Параллельные вкладки имеют разные ключи снимков
+ok 190 - [Среда и сеть 10] Параллельные вкладки имеют разные ключи снимков
+  ---
+  duration_ms: 3.233762
+  type: 'test'
+  ...
+# Subtest: Сессия сохраняет NaN, Infinity, undefined, Date и BigInt без подмены значений
+ok 191 - Сессия сохраняет NaN, Infinity, undefined, Date и BigInt без подмены значений
+  ---
+  duration_ms: 7.600822
+  type: 'test'
+  ...
+# Subtest: История Undo/Redo переживает перенос
+ok 192 - История Undo/Redo переживает перенос
+  ---
+  duration_ms: 6.575301
+  type: 'test'
+  ...
+# Subtest: VFS: перенос бинарных файлов и метаданных
+ok 193 - VFS: перенос бинарных файлов и метаданных
+  ---
+  duration_ms: 12.28943
+  type: 'test'
+  ...
+# Subtest: VFS отклоняет неправильный размер и системный ID
+ok 194 - VFS отклоняет неправильный размер и системный ID
+  ---
+  duration_ms: 0.665181
+  type: 'test'
+  ...
+# Subtest: Архив с опасными ключами отвергается
+ok 195 - Архив с опасными ключами отвергается
+  ---
+  duration_ms: 32.831107
+  type: 'test'
+  ...
+# Subtest: Сигнатура маппинга не зависит от порядка, но учитывает сеть/поставщика
+ok 196 - Сигнатура маппинга не зависит от порядка, но учитывает сеть/поставщика
+  ---
+  duration_ms: 1.08469
+  type: 'test'
+  ...
+# Subtest: Маппинг сохраняется между экземплярами и сбрасывается
+ok 197 - Маппинг сохраняется между экземплярами и сбрасывается
+  ---
+  duration_ms: 0.475261
+  type: 'test'
+  ...
+# Subtest: Неоднозначные заголовки и повтор целевого поля не обучаются
+ok 198 - Неоднозначные заголовки и повтор целевого поля не обучаются
+  ---
+  duration_ms: 0.140569
+  type: 'test'
+  ...
+# Subtest: Три разных строки, предложение, явное подтверждение и изоляция поставщиков
+ok 199 - Три разных строки, предложение, явное подтверждение и изоляция поставщиков
+  ---
+  duration_ms: 0.632328
+  type: 'test'
+  ...
+# Subtest: Правило префикса артикула учится на различных значениях
+ok 200 - Правило префикса артикула учится на различных значениях
+  ---
+  duration_ms: 0.262063
+  type: 'test'
+  ...
+# Subtest: НДС ограничен конкретным товаром; маркировка не обучается
+ok 201 - НДС ограничен конкретным товаром; маркировка не обучается
+  ---
+  duration_ms: 0.458329
+  type: 'test'
+  ...
+# Subtest: Сбой записи контрольной точки сохраняет dirty и позволяет повтор
+ok 202 - Сбой записи контрольной точки сохраняет dirty и позволяет повтор
+  ---
+  duration_ms: 30.387025
+  type: 'test'
+  ...
+# Subtest: Изменение во время checkpoint оставляет dirty до следующей записи
+ok 203 - Изменение во время checkpoint оставляет dirty до следующей записи
+  ---
+  duration_ms: 3.044774
+  type: 'test'
+  ...
+# Subtest: Новые поля PWA и DOM уникальны
+ok 204 - Новые поля PWA и DOM уникальны
+  ---
+  duration_ms: 1.904125
+  type: 'test'
+  ...
+# Subtest: Совместимость: все исходные ID и ресурсы PWA
+ok 205 - Совместимость: все исходные ID и ресурсы PWA
+  ---
+  duration_ms: 2.005487
+  type: 'test'
+  ...
+# Subtest: Восстановление смены через адаптеры приложения: документ, сканы, сеть, история, окно
+ok 206 - Восстановление смены через адаптеры приложения: документ, сканы, сеть, история, окно
+  ---
+  duration_ms: 2.374406
+  type: 'test'
+  ...
+# Subtest: Некорректная группировка разрядов не превращается в цену
+ok 207 - Некорректная группировка разрядов не превращается в цену
+  ---
+  duration_ms: 0.207386
+  type: 'test'
+  ...
+# Subtest: oversized and inaccessible windows are returned fully inside work area
+ok 208 - oversized and inaccessible windows are returned fully inside work area
+  ---
+  duration_ms: 3.50947
+  type: 'test'
+  ...
+# Subtest: small viewport reduces minimum size without overflow
+ok 209 - small viewport reduces minimum size without overflow
+  ---
+  duration_ms: 0.169601
+  type: 'test'
+  ...
+# Subtest: resize t stays within edges, minimum size and fixed opposite edges
+ok 210 - resize t stays within edges, minimum size and fixed opposite edges
+  ---
+  duration_ms: 0.490501
+  type: 'test'
+  ...
+# Subtest: resize b stays within edges, minimum size and fixed opposite edges
+ok 211 - resize b stays within edges, minimum size and fixed opposite edges
+  ---
+  duration_ms: 1.334157
+  type: 'test'
+  ...
+# Subtest: resize l stays within edges, minimum size and fixed opposite edges
+ok 212 - resize l stays within edges, minimum size and fixed opposite edges
+  ---
+  duration_ms: 0.200534
+  type: 'test'
+  ...
+# Subtest: resize r stays within edges, minimum size and fixed opposite edges
+ok 213 - resize r stays within edges, minimum size and fixed opposite edges
+  ---
+  duration_ms: 0.101339
+  type: 'test'
+  ...
+# Subtest: resize lt stays within edges, minimum size and fixed opposite edges
+ok 214 - resize lt stays within edges, minimum size and fixed opposite edges
+  ---
+  duration_ms: 0.125963
+  type: 'test'
+  ...
+# Subtest: resize rt stays within edges, minimum size and fixed opposite edges
+ok 215 - resize rt stays within edges, minimum size and fixed opposite edges
+  ---
+  duration_ms: 0.100523
+  type: 'test'
+  ...
+# Subtest: resize lb stays within edges, minimum size and fixed opposite edges
+ok 216 - resize lb stays within edges, minimum size and fixed opposite edges
+  ---
+  duration_ms: 0.300728
+  type: 'test'
+  ...
+# Subtest: resize rb stays within edges, minimum size and fixed opposite edges
+ok 217 - resize rb stays within edges, minimum size and fixed opposite edges
+  ---
+  duration_ms: 0.31345
+  type: 'test'
+  ...
+# Subtest: layout 390×844 at 75/100/175%
+ok 218 - layout 390×844 at 75/100/175%
+  ---
+  duration_ms: 0.447952
+  type: 'test'
+  ...
+# Subtest: layout 1280×800 at 75/100/175%
+ok 219 - layout 1280×800 at 75/100/175%
+  ---
+  duration_ms: 0.345833
+  type: 'test'
+  ...
+# Subtest: layout 1366×768 at 75/100/175%
+ok 220 - layout 1366×768 at 75/100/175%
+  ---
+  duration_ms: 0.242718
+  type: 'test'
+  ...
+# Subtest: layout 1920×1080 at 75/100/175%
+ok 221 - layout 1920×1080 at 75/100/175%
+  ---
+  duration_ms: 0.711742
+  type: 'test'
+  ...
+# Subtest: layout 2560×1440 at 75/100/175%
+ok 222 - layout 2560×1440 at 75/100/175%
+  ---
+  duration_ms: 1.441211
+  type: 'test'
+  ...
+# Subtest: logical layout breakpoint and DPI range
+ok 223 - logical layout breakpoint and DPI range
+  ---
+  duration_ms: 0.111809
+  type: 'test'
+  ...
+# Subtest: snap exact 50/50 with odd width and full height
+ok 224 - snap exact 50/50 with odd width and full height
+  ---
+  duration_ms: 0.151526
+  type: 'test'
+  ...
+# Subtest: snap recognizes physical edges including reserved top and side panels
+ok 225 - snap recognizes physical edges including reserved top and side panels
+  ---
+  duration_ms: 0.107375
+  type: 'test'
+  ...
+# Subtest: cascade and grid preserve work area, focus and split strategies
+ok 226 - cascade and grid preserve work area, focus and split strategies
+  ---
+  duration_ms: 0.374915
+  type: 'test'
+  ...
+# Subtest: RAF coalesces rapid input and final pointerup is synchronous
+ok 227 - RAF coalesces rapid input and final pointerup is synchronous
+  ---
+  duration_ms: 0.391287
+  type: 'test'
+  ...
+# Subtest: tooltip stays within all five viewports at four corners
+ok 228 - tooltip stays within all five viewports at four corners
+  ---
+  duration_ms: 1.771614
+  type: 'test'
+  ...
+# Subtest: tooltip flips placement near viewport bottom
+ok 229 - tooltip flips placement near viewport bottom
+  ---
+  duration_ms: 0.161734
+  type: 'test'
+  ...
+# Subtest: Dock tracks active, open, minimized and closed without duplicate IDs
+ok 230 - Dock tracks active, open, minimized and closed without duplicate IDs
+  ---
+  duration_ms: 0.457445
+  type: 'test'
+  ...
+# Subtest: static tooltip and Dock exist before JavaScript startup, use fixed positioning and motion guards
+ok 231 - static tooltip and Dock exist before JavaScript startup, use fixed positioning and motion guards
+  ---
+  duration_ms: 4.101869
+  type: 'test'
+  ...
+# Subtest: all previous DOM IDs and PWA assets preserved; unique IDs
+ok 232 - all previous DOM IDs and PWA assets preserved; unique IDs
+  ---
+  duration_ms: 3.118686
+  type: 'test'
+  ...
+# Subtest: protected business modules byte-for-byte unchanged from 2026.3.1
+ok 233 - protected business modules byte-for-byte unchanged from 2026.3.1
+  ---
+  duration_ms: 2.333455
+  type: 'test'
+  ...
+# Subtest: six immutable steps, 10s each, correct navigation bounds
+ok 234 - six immutable steps, 10s each, correct navigation bounds
+  ---
+  duration_ms: 1.81781
+  type: 'test'
+  ...
+# Subtest: only a clean first visit is eligible
+ok 235 - only a clean first visit is eligible
+  ---
+  duration_ms: 0.201509
+  type: 'test'
+  ...
+# Subtest: invitation suppressed: seen
+ok 236 - invitation suppressed: seen
+  ---
+  duration_ms: 0.232374
+  type: 'test'
+  ...
+# Subtest: invitation suppressed: checkpoint
+ok 237 - invitation suppressed: checkpoint
+  ---
+  duration_ms: 0.156559
+  type: 'test'
+  ...
+# Subtest: invitation suppressed: recovery
+ok 238 - invitation suppressed: recovery
+  ---
+  duration_ms: 0.15592
+  type: 'test'
+  ...
+# Subtest: invitation suppressed: work
+ok 239 - invitation suppressed: work
+  ---
+  duration_ms: 0.136912
+  type: 'test'
+  ...
+# Subtest: invitation suppressed: storage
+ok 240 - invitation suppressed: storage
+  ---
+  duration_ms: 0.18801
+  type: 'test'
+  ...
+# Subtest: invitation suppressed: unknown
+ok 241 - invitation suppressed: unknown
+  ---
+  duration_ms: 0.084142
+  type: 'test'
+  ...
+# Subtest: real Rengalin EAN and independently encoded synthetic DataMatrix resolve the same base record
+ok 242 - real Rengalin EAN and independently encoded synthetic DataMatrix resolve the same base record
+  ---
+  duration_ms: 10.204724
+  type: 'test'
+  ...
+# Subtest: PNG fixtures are embedded and have a PNG signature; no real cryptographic mark
+ok 243 - PNG fixtures are embedded and have a PNG signature; no real cryptographic mark
+  ---
+  duration_ms: 4.098948
+  type: 'test'
+  ...
+# Subtest: each run creates independent training rows and never changes frozen base catalog
+ok 244 - each run creates independent training rows and never changes frozen base catalog
+  ---
+  duration_ms: 1.928691
+  type: 'test'
+  ...
+# Subtest: actual FLK auto-repair on disposable rows, neofarm
+ok 245 - actual FLK auto-repair on disposable rows, neofarm
+  ---
+  duration_ms: 4.480669
+  type: 'test'
+  ...
+# Subtest: actual FLK auto-repair on disposable rows, katren
+ok 246 - actual FLK auto-repair on disposable rows, katren
+  ---
+  duration_ms: 0.713724
+  type: 'test'
+  ...
+# Subtest: actual FLK auto-repair on disposable rows, stolichki
+ok 247 - actual FLK auto-repair on disposable rows, stolichki
+  ---
+  duration_ms: 0.547731
+  type: 'test'
+  ...
+# Subtest: actual reconciliation detects shortage, surplus, price mismatch; no output files
+ok 248 - actual reconciliation detects shortage, surplus, price mismatch; no output files
+  ---
+  duration_ms: 1.321135
+  type: 'test'
+  ...
+# Subtest: actual classifier routes a synthetic PRICE.DBF to prices
+ok 249 - actual classifier routes a synthetic PRICE.DBF to prices
+  ---
+  duration_ms: 0.772645
+  type: 'test'
+  ...
+# Subtest: training shift schema is valid and tagged, not a work session
+ok 250 - training shift schema is valid and tagged, not a work session
+  ---
+  duration_ms: 1.579159
+  type: 'test'
+  ...
+# Subtest: actual Gzip round trip with synthetic binary VFS file in memory
+ok 251 - actual Gzip round trip with synthetic binary VFS file in memory
+  ---
+  duration_ms: 33.030099
+  type: 'test'
+  ...
+# Subtest: actual VAT groups include 0/10/20/22, historical 20 remains empty
+ok 252 - actual VAT groups include 0/10/20/22, historical 20 remains empty
+  ---
+  duration_ms: 1.438497
+  type: 'test'
+  ...
+# Subtest: print previews watermarked and actual print export still rejects demo
+ok 253 - print previews watermarked and actual print export still rejects demo
+  ---
+  duration_ms: 4.83358
+  type: 'test'
+  ...
+# Subtest: onboarding flag, modal guard and early global shortcut interception wired
+ok 254 - onboarding flag, modal guard and early global shortcut interception wired
+  ---
+  duration_ms: 4.965463
+  type: 'test'
+  ...
+# Subtest: all 478 prior DOM IDs and 81 PWA paths retained; only one new cache module
+ok 255 - all 478 prior DOM IDs and 81 PWA paths retained; only one new cache module
+  ---
+  duration_ms: 9.645936
+  type: 'test'
+  ...
+# Subtest: all unchanged application modules match uploaded 2026.3.2 content (normalized line endings)
+ok 256 - all unchanged application modules match uploaded 2026.3.2 content (normalized line endings)
+  ---
+  duration_ms: 18.973189
+  type: 'test'
+  ...
+1..256
+# tests 256
+# suites 0
+# pass 256
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1266.079459

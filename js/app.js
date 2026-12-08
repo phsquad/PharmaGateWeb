@@ -1,3 +1,4 @@
+import { DemoTourService } from './services/demo_tour_service.js';
 import { WindowEngine } from './engine/window_engine.js';
 import { DesktopUX, SmartTooltip2 } from './ui/desktop_ux.js';
 import { ResiliencePanel } from './ui/resilience_panel.js';
@@ -128,6 +129,7 @@ export class PharmaGateWebOS {
      * Главная точка инициализации WebOS
      */
     async init() {
+        this.demoTour = new DemoTourService(this, { legacySnapshots: () => SessionCacheManager.listSnapshots(1) });
         console.log(`%c[PharmaGate WebOS 2026] Запуск ${APP_CONFIG.DISPLAY_NAME} v${APP_CONFIG.VERSION}`, "color: #38bdf8; font-weight: bold; font-size: 14px;");
 
         // 1. Инициализация Service Worker (PWA Offline-First)
@@ -212,6 +214,8 @@ export class PharmaGateWebOS {
         this.desktopUX?.schedule();
         this.resilience = new ResiliencePanel(this);
         if (await this.resilience.init()) { this._stopSessionAutoSaver(); if(!this.resilience.vault.recovery)this._checkCrashRecoveryBanner(); } else { this._checkCrashRecoveryBanner(); }
+        // Independent, opt-in and read-only; never delays startup on storage failures.
+        void this.demoTour.init().catch(err => console.warn("[Demo Tour]", err));
     }
 
     _applyLiquidGlassLayout() {

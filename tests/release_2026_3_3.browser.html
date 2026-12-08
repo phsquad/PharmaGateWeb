@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PharmaGate 2026.3.3 — приёмка демо-тура</title><link rel="stylesheet" href="../css/webos_theme.css"><link rel="stylesheet" href="../css/os_themes.css"></head>
+<body class="pg-ux32 pg-tour-test"><header id="osTopBar"><strong>PharmaGate · Стенд</strong><div id="m5WorkspaceBar"><button type="button">1 · Приёмка</button><button type="button">2 · Сканкод</button><button type="button">3 · Базы</button></div></header>
+<div id="pgDesktopViewport"><main class="pg-tour-test-main"><h1>Interactive Client Demo · 2026.3.3</h1><p>Настоящий DemoTourService и разметка релиза; изолированный стенд. Рабочие IndexedDB, localStorage и документы не открываются. Проверка ZXing требует установленных локальных vendor-файлов.</p><div class="pg-tour-actions"><button type="button" class="pg-tour-launch" id="pgTourMission">🎬 Mission Control</button><button type="button" class="pg-tour-launch" id="pgTourStartMenu">🎬 Пуск</button><button type="button" class="pg-tour-launch" id="pgTourGuide">🎬 Гид EDI</button></div><p id="result" role="status">Проверки выполняются…</p><ol id="details"></ol><h2>Ручная приёмка в установленном приложении</h2><ol><li>Первый визит на отдельном чистом профиле: карточка не перекрывает Dock, «Нет, спасибо» скрывает её после перезагрузки.</li><li>С реальной сохранённой сменой приглашение не появляется; три ручных входа работают.</li><li>Открыть тур с рабочим документом и заметками, пройти 6 шагов; проверить неизменность накладной, сканов, VFS, истории, настроек и активных окон.</li><li>Проверить фото EAN-13 и GS1 DataMatrix, переключить профили учебного ФЛК, открыть ТОРГ-2 и протокол, проверить Gzip-архив.</li><li>Проверить авто-обзор (60 секунд), паузу, Esc, мобильный экран и все темы. Презентация не включает камеру, печать или рабочий импорт.</li></ol></main></div>
+<footer id="taskbar"><nav id="dockBar"><button type="button" id="btnStartMenu">▦</button><div id="pgDockPinned" class="pg-dock-group"><button type="button" data-app="winScanner" aria-label="Сканкод">📷</button><button type="button" data-app="winEditor" aria-label="Накладная">▤</button><button type="button" data-app="winReconcile" aria-label="Сверка">⚖</button><button type="button" data-app="winFiles" aria-label="Файлы">📁</button></div></nav></footer>
+    <!-- 2026.3.3: read-only presentation layer, outside the scaled desktop. -->
+    <aside id="pgTourInvite" class="pg-tour-invite" hidden role="region" aria-labelledby="pgTourInviteTitle">
+        <p class="pg-tour-kicker">PHARMAGATE STUDIO · ОБЗОР</p>
+        <h2 id="pgTourInviteTitle">🎬 Впервые в PharmaGate AccessForge Studio 2026?</h2>
+        <p>Показать ключевые возможности для аптек и сетей за 60 секунд на безопасных демо-данных?</p>
+        <div class="pg-tour-actions"><button type="button" class="pg-tour-button pg-tour-primary" id="pgTourAccept">▶ Запустить обзор (6 шагов)</button><button type="button" class="pg-tour-button" id="pgTourDismiss">Нет, спасибо</button></div>
+    </aside>
+    <dialog id="pgDemoTourDialog" class="pg-tour-dialog" aria-labelledby="pgTourTitle" aria-describedby="pgTourDescription" aria-modal="true">
+        <div id="pgTourMaskTop" class="pg-tour-mask" aria-hidden="true"></div><div id="pgTourMaskRight" class="pg-tour-mask" aria-hidden="true"></div><div id="pgTourMaskBottom" class="pg-tour-mask" aria-hidden="true"></div><div id="pgTourMaskLeft" class="pg-tour-mask" aria-hidden="true"></div>
+        <div id="pgTourSpotlight" class="pg-tour-spotlight" hidden aria-hidden="true"></div>
+        <section id="pgTourCard" class="pg-tour-card">
+            <header class="pg-tour-header"><div><p class="pg-tour-kicker">CLIENT DEMO · ТОЛЬКО ПРОСМОТР</p><p id="pgTourStep" class="pg-tour-step" aria-live="polite">Шаг 1 из 6</p></div><button type="button" class="pg-tour-button" id="pgTourFinish" aria-label="Завершить обзор (Esc)">Завершить · Esc</button></header>
+            <progress id="pgTourProgress" max="6" value="1" aria-label="Прогресс демо-тура"></progress>
+            <div class="pg-tour-body"><p id="pgTourSubtitle" class="pg-tour-kicker"></p><h2 id="pgTourTitle"></h2><p id="pgTourDescription"></p><div id="pgTourContent"></div></div>
+            <footer class="pg-tour-footer"><span class="pg-tour-safe">🔒 Рабочие документы не изменяются</span><div class="pg-tour-actions"><button type="button" class="pg-tour-button" id="pgTourBack">← Назад</button><button type="button" class="pg-tour-button" id="pgTourPlay" aria-pressed="false">▶ Авто-обзор</button><button type="button" class="pg-tour-button pg-tour-primary" id="pgTourNext">Далее →</button></div></footer>
+        </section>
+    </dialog>
+<dialog id="testOtherModal"><p>Другой диалог</p><button type="button">Закрыть</button></dialog>
+<script type="module">
+import {DemoTourService, TOUR_SEEN_KEY, TOUR_STEPS, TOUR_INTERVAL, tourArchive} from '../js/services/demo_tour_service.js';
+import {loadLocalZXing} from '../js/engine/scanner_camera.js';
+const $=id=>document.getElementById(id),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function assert(value,message='Условие не выполнено'){if(!value)throw Error(message);}
+async function until(fn,limit=8000){const end=performance.now()+limit;while(performance.now()<end){if(fn())return;await sleep(25);}throw Error('Истёк тайм-аут');}
+let pass=0,fail=0,skip=0;
+function report(kind,name,error=''){const li=document.createElement('li');li.textContent=`${kind} · ${name}${error?' — '+error:''}`;li.className='pg-tour-test-'+kind.toLowerCase();$('details').append(li);}
+async function check(name,fn){try{await fn();pass++;report('PASS',name);}catch(e){fail++;report('FAIL',name,e.message);}}
+function skipped(name,reason){skip++;report('SKIP',name,reason);}
+const memory=new Map(),storage={getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,v)};
+let checkpoints=[],legacy=[],storeFailure=false,toast='',globalCommands=0,globalDrops=0;
+const app={records:Object.freeze([]),orderRecords:[],history:{undoStack:[]},studio:{editorDemo:true,editorTouched:false},scanner:{lines:[],camera:{phase:'idle'}},resilience:{vault:{ready:true,recovery:null,store:{list:async()=>{if(storeFailure)throw Error('blocked');return checkpoints;}}}},_showToast:m=>toast=m};
+const tour=new DemoTourService(app,{storage,legacySnapshots:async()=>legacy});
+// Registered after the tour, like app.js shortcuts and file routing.
+window.addEventListener('keydown',()=>globalCommands++,true);window.addEventListener('drop',()=>globalDrops++,true);
+await tour.init();
+const step=n=>{while(tour.active&&tour.index<n)tour.next();while(tour.active&&tour.index>n)tour.back();};
+const status=()=>$('pgTourContent').querySelector('[role=status]')?.textContent||'';
+const snap=()=>JSON.stringify([app.records,app.scanner.lines,app.orderRecords,app.history,app.studio.editorTouched]);
+await check('Первый визит: баннер виден, флаг ещё не записан',()=>{assert(!$('pgTourInvite').hidden);assert(memory.size===0);});
+await check('Карточка приглашения не перекрывает Dock',()=>{const r=$('pgTourInvite').getBoundingClientRect(),a=$('pgDesktopViewport').getBoundingClientRect();assert(r.bottom<=a.bottom+1&&r.right<=a.right+1&&r.left>=a.left-1&&r.top>=a.top-1);});
+await check('Сохранённая контрольная точка подавляет приглашение',async()=>{tour.hideBanner();checkpoints=[{id:'saved',pending:false}];assert(!await tour.offer());assert($('pgTourInvite').hidden);checkpoints=[];});
+await check('Recovery, старый снимок и ошибка хранилища подавляют приглашение',async()=>{app.resilience.vault.recovery={};assert(!await tour.offer());app.resilience.vault.recovery=null;legacy=[{}];assert(!await tour.offer());legacy=[];storeFailure=true;assert(!await tour.offer());storeFailure=false;});
+await check('Отказ сохраняется, повторного приглашения нет',async()=>{assert(await tour.offer());$('pgTourDismiss').click();assert(memory.get(TOUR_SEEN_KEY)==='declined');assert(!await tour.offer());});
+await check('Ручные входы Пуск / Гид / Mission Control доступны после отказа',()=>{for(const id of ['pgTourStartMenu','pgTourGuide','pgTourMission']){$(id).focus();$(id).click();assert(tour.active&&$('pgDemoTourDialog').open);tour.finish();assert(!tour.active&&!$('pgDemoTourDialog').open);assert(document.activeElement===$(id),'Фокус не восстановлен');}});
+await check('Нативный модальный слой не запускается поверх другого dialog',()=>{$('testOtherModal').showModal();assert(!tour.start());$('testOtherModal').close();});
+await check('Активная рабочая камера: тур не запускается',()=>{app.scanner.camera.phase='running';assert(!tour.start());assert(toast.includes('сканирование'));app.scanner.camera.phase='idle';});
+app.records=Object.freeze([{NAME:'PRIVATE-WORK',QNT:81}]);app.scanner.lines=Object.freeze([{product:{NAME:'PRIVATE-SCAN'},quantity:9}]);app.studio.editorDemo=false;app.studio.editorTouched=true;app.history.undoStack=[{label:'PRIVATE-HISTORY'}];const before=snap();
+await check('Рабочие данные: безопасный просмотр без перезаписи',()=>{assert(tour.start());assert(snap()===before);assert($('pgTourStep').textContent==='Шаг 1 из 6');assert($('pgTourBack').disabled);assert(!$('pgTourContent').textContent.includes('PRIVATE'));});
+await check('Spotlight и карточка внутри рабочей области',()=>{const r=$('pgTourCard').getBoundingClientRect(),a=$('pgDesktopViewport').getBoundingClientRect();assert(r.left>=a.left-1&&r.right<=a.right+1&&r.top>=a.top-1&&r.bottom<=a.bottom+1);assert(!$('pgTourSpotlight').hidden);assert(document.documentElement.scrollWidth<=innerWidth+1);});
+await check('Глобальные Ctrl+O и drop блокируются до рабочих обработчиков',()=>{const count=globalCommands,drops=globalDrops;const k=new KeyboardEvent('keydown',{key:'o',ctrlKey:true,bubbles:true,cancelable:true});window.dispatchEvent(k);assert(k.defaultPrevented&&globalCommands===count);const e=new Event('drop',{bubbles:true,cancelable:true});window.dispatchEvent(e);assert(e.defaultPrevented&&globalDrops===drops);});
+await check('Далее и Назад, прогресс и клавиатура',()=>{$('pgTourNext').click();assert(tour.index===1&&$('pgTourProgress').value===2);$('pgTourBack').click();assert(tour.index===0);window.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));assert(tour.index===1);});
+await check('Встроенный PNG EAN-13 реально распознан, Ренгалин найден',async()=>{await until(()=>status().includes('В рабочий скан-лист'));assert(status().includes('PNG распознан:'),status());assert($('pgTourContent').textContent.includes('Ренгалин'));assert(snap()===before);});
+let zx=false;try{await loadLocalZXing();zx=true;}catch{}
+await check('DataMatrix: учебная карточка, GS/FNC1 и поиск без добавления',async()=>{[...$('pgTourContent').querySelectorAll('button')].find(b=>b.textContent.includes('DataMatrix')).click();await until(()=>status().includes('В рабочий скан-лист'));assert($('pgTourContent').textContent.includes('04607009582023'));assert($('pgTourContent').textContent.includes('Ренгалин'));assert(snap()===before);});
+if(zx)await check('ZXing: реальный оптический GS1 DataMatrix',()=>assert(status().includes('PNG распознан: ZXing'),status()));else skipped('ZXing: реальный оптический GS1 DataMatrix','Локальные ZXing vendor-файлы не доступны в стенде');
+await check('Редактор: штатный учебный авто-ремонт ФЛК',()=>{step(2);assert(status().includes('Замечаний ФЛК: 1'));[...$('pgTourContent').querySelectorAll('button')].find(b=>b.textContent.includes('Авто-ремонт')).click();assert(status().includes('Замечаний ФЛК: 0'));const s=$('pgTourContent').querySelector('select');s.value='katren';s.dispatchEvent(new Event('change',{bubbles:true}));assert(status().includes('Замечаний ФЛК: 1'));assert(snap()===before);});
+await check('Сверка: три события, отказ и проект ТОРГ-2',()=>{step(3);assert(status().includes('Строки otkaz.dbf: 1'));$('pgTourContent').querySelector('button').click();assert($('pgTourContent').textContent.includes('ДЕМО · НЕ ДЛЯ УЧЁТА'));assert($('pgTourContent').querySelector('.pg-tour-paper'));assert(snap()===before);});
+await check('VFS и .pgsession: учебный файл реально сжат и восстановлен',async()=>{step(4);$('pgTourContent').querySelector('button').click();await until(()=>[...$('pgTourContent').querySelectorAll('[role=status]')].some(n=>n.textContent.includes('1 файл VFS')));assert(snap()===before);});
+await check('Финансы и А4: четыре ставки, водяной знак, без печати',()=>{step(5);assert($('pgTourProgress').value===6);assert($('pgTourContent').textContent.includes('22%'));assert($('pgTourContent').textContent.includes('НЕ ДЛЯ ПЕЧАТИ'));assert($('pgTourNext').textContent.includes('Готово'));$('pgTourNext').click();assert(!tour.active&&snap()===before);});
+await check('Esc закрывает только тур, не глобальное меню',()=>{tour.start();const count=globalCommands;window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));assert(!tour.active&&globalCommands===count);assert(snap()===before);});
+await check('Авто-обзор: пуск / пауза / отмена таймера / завершение',async()=>{tour.interval=50;tour.start();tour.play();await until(()=>tour.index>0,1000);tour.pause();const i=tour.index;await sleep(120);assert(tour.index===i);tour.play();await until(()=>!tour.active,3000);assert(tour.timer===null&&!tour.playing&&snap()===before);tour.interval=TOUR_INTERVAL;});
+await check('Авто-обзор выполняет учебное действие, а не только перелистывает',async()=>{tour.start();step(2);tour.interval=1000;tour.actionDelay=30;tour.play();await until(()=>status().includes('Замечаний ФЛК: 0'),800);tour.pause();assert(tour.index===2&&tour.actionTimer===null&&snap()===before);tour.finish();tour.interval=TOUR_INTERVAL;tour.actionDelay=3200;});
+await check('Единственная запись хранилища — флаг onboarding',()=>{assert(memory.size===1&&memory.has(TOUR_SEEN_KEY));assert(snap()===before);});
+$('result').textContent=`${pass}/${pass+fail} PASS · ${fail} FAIL · ${skip} SKIP`;window.__pgTourTest={pass,fail,skip};
+</script></body></html>

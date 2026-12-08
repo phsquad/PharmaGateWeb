@@ -67,8 +67,8 @@ test('scanner panels, existing 377 IDs and stylesheet order preserved',()=>{
 });
 
 test('PWA version and 69 existing resources, including local ZXing and Access',()=>{
-    const sw=read('sw.js'); assert.equal(APP_CONFIG.VERSION,'2026.3.2');
-    assert.match(sw,/const CACHE_NAME = 'pharmagate-pwa-v2026\.3\.2'/);
+    const sw=read('sw.js'); assert.equal(APP_CONFIG.VERSION,'2026.3.3');
+    assert.match(sw,/const CACHE_NAME = 'pharmagate-pwa-v2026\.3\.3'/);
     const assets=[...sw.match(/const ASSETS_TO_CACHE = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map(m=>m[1]);
     assert(assets.length>=69);assert.equal(new Set(assets).size,assets.length);
     for(const p of ['js/vendor/zxing.standalone.js','js/vendor/zxing-library.standalone.js','js/vendor/mdb-reader.standalone.js','js/vendor/buffer.standalone.js','js/services/print_forms_service.js','css/os_themes.css','css/webos_theme.css','js/services/webos_module5.js']) assert(assets.includes('./'+p),p);
