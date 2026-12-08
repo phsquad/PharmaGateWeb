@@ -48,6 +48,7 @@ export class GridController {
         this.pendingData = null;
         this._editingBefore = null;
 
+        this.onEanLookup = options.onEanLookup || null;
         this.onDataChanged = options.onDataChanged || (() => {});
         this.onSelectionChanged = options.onSelectionChanged || (() => {});
         
@@ -442,7 +443,11 @@ export class GridController {
             this._editingBefore?.revision === this._viewRevision ? this._editingBefore.data : this.records[index];
         this._editingBefore = null;
         if (index < 0 || !before) return;
-        const updated = this.driver.onCellEdit(cell, { ...this.records[index], [field]: cell.getValue() }, this.schema);
+        let updated = this.driver.onCellEdit(cell, { ...this.records[index], [field]: cell.getValue() }, this.schema);
+        if (this.driver.id === 'nakl' && field.toUpperCase() === 'EAN13' && this.onEanLookup) {
+            try { updated = this.onEanLookup(updated, this.schema) || updated; }
+            catch (error) { console.warn('[EAN lookup]', error); }
+        }
         this.records[index] = updated;
         this._updateViewRow(row, index);
         this._notifyChange({ type: 'ROW_PATCH', index, before: { ...before }, after: { ...updated } });
@@ -478,6 +483,7 @@ export class GridController {
             }
         });
 
+        if (this.driver.id === 'nakl' && Array.isArray(seed.RAW_CIS_ARRAY)) rowData.RAW_CIS_ARRAY = [...seed.RAW_CIS_ARRAY];
         const insertIndex = this.records.length;
         this.records.push(rowData);
         const ready = this._replaceView();

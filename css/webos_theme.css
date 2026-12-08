@@ -253,3 +253,71 @@ html.density-compact body {
 .ctx-menu-sep { height: 1px; background: rgba(255,255,255,0.08); margin: 5px 4px; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
+
+
+
+/* Module 3 — Access Explorer. No Tailwind rebuild required. */
+#accessExplorerModal {
+    position: fixed; inset: 0; margin: auto; width: min(950px, 94vw); max-height: 88vh;
+    border: 1px solid var(--os-glass-border, #475569); border-radius: 16px;
+    background: var(--os-glass-elevated, #101827); color: #e2e8f0;
+    padding: 0; overflow: auto; box-shadow: 0 24px 70px #0008; font: 13px/1.5 system-ui, sans-serif;
+    user-select: text;
+}
+#accessExplorerModal::backdrop { background: #020617b8; }
+#accessExplorerModal:not([open]) { display: none; }
+#accessExplorerModal h2 { font-size: 19px; font-weight: 650; }
+#accessExplorerFile, #accessExplorerStatus { overflow-wrap: anywhere; }
+.access-explorer-header { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; padding: 18px; border-bottom: 1px solid #64748b66; }
+#accessExplorerStatus { padding: 10px 18px; min-height: 42px; }
+#accessExplorerTables { display: grid; gap: 10px; padding: 0 18px 14px; }
+.access-explorer-table { padding: 12px; border: 1px solid #64748b66; border-radius: 10px; min-width: 0; }
+.access-explorer-table h3 { font-weight: 650; font-size: 15px; overflow-wrap: anywhere; }
+.access-explorer-table details { margin: 8px 0; overflow-wrap: anywhere; }
+.access-explorer-table summary { cursor: pointer; }
+.access-explorer-schema { white-space: pre-wrap; max-height: 160px; overflow: auto; font-size: 12px; padding: 5px 0; }
+.access-explorer-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#accessExplorerModal button, .access-erp-control { border: 1px solid #64748b; border-radius: 7px; background: #1e293b; color: #f8fafc; padding: 5px 9px; font: inherit; cursor: pointer; }
+#accessExplorerModal button:hover:not(:disabled), .access-erp-control:hover:not(:disabled) { background: #1d4ed8; }
+#accessExplorerModal button:disabled, .access-erp-control:disabled { opacity: .48; cursor: not-allowed; }
+#accessExplorerModal button:focus-visible, .access-erp-control:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+.access-explorer-footer { padding: 10px 18px; border-top: 1px solid #64748b66; }
+.access-erp-control { max-width: 220px; font-size: 11px; }
+.access-erp-control[hidden] { display: none !important; }
+html.theme-pharma-light #accessExplorerModal, html.theme-retro-win95 #accessExplorerModal { color: #0f172a; background: #f8fafc; }
+
+/* Module 4 — no Tailwind rebuild required. */
+.m4-control-label { display:inline-flex; align-items:center; gap:6px; }
+.m4-control, .m4-button { background:var(--os-glass-elevated,#172033); color:inherit; border:1px solid var(--os-glass-border,#64748b); border-radius:6px; padding:5px 8px; font:inherit; }
+.m4-button { cursor:pointer; font-weight:600; }
+.m4-button:disabled { opacity:.5; cursor:not-allowed; }
+.m4-control:focus-visible,.m4-button:focus-visible { outline:2px solid #38bdf8; outline-offset:2px; }
+.m4-meter-heading { padding:8px; min-width:118px; }
+.m4-meter-cell { padding:6px 8px; min-width:118px; font-variant-numeric:tabular-nums; }
+.m4-meter { height:7px; background:#64748b40; border-radius:5px; overflow:hidden; margin-bottom:3px; }
+.m4-meter span { display:block; height:100%; border-radius:5px; }
+.m4-meter[data-tone="green"] span { background:#16a34a; }
+.m4-meter[data-tone="yellow"] span { background:#eab308; }
+.m4-meter[data-tone="red"] span { background:#ef4444; }
+.m4-meter-label { font-size:11px; white-space:nowrap; }
+.m4-sql-panel { padding:8px 12px; border-bottom:1px solid var(--os-glass-border,#64748b); flex:none; font-size:12px; max-height:40%; overflow:auto; }
+.m4-sql-panel summary { cursor:pointer; font-weight:600; }
+.m4-sql-panel textarea { display:block; width:100%; resize:vertical; box-sizing:border-box; margin:5px 0; font-family:monospace; }
+.m4-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.m4-scan-badges { display:flex; flex-wrap:wrap; gap:6px; }
+.m4-badge { display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:10px; border:1px solid currentColor; font-size:11px; overflow-wrap:anywhere; max-width:100%; font-variant-numeric:tabular-nums; }
+.m4-badge[data-tone="blue"] { color:#93c5fd; background:#172554; }
+.m4-badge[data-tone="green"] { color:#bbf7d0; background:#14532d; }
+.m4-badge[data-tone="yellow"] { color:#fde68a; background:#713f12; }
+.m4-badge[data-tone="red"] { color:#fecaca; background:#7f1d1d; }
+.m4-badge[data-tone="purple"] { color:#e9d5ff; background:#581c87; }
+.m4-muted { opacity:.8; font-size:11px; }
+.m4-wizard-calc { border:1px solid var(--os-glass-border,#64748b); border-radius:8px; padding:10px; }
+.m4-calc-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:8px; }
+.m4-calc-fields label { display:grid; gap:4px; }
+.m4-calc-fields input,.m4-calc-fields select { width:100%; min-width:0; box-sizing:border-box; }
+.m4-markup-status { display:block; margin-top:8px; padding:6px; border-radius:5px; font-variant-numeric:tabular-nums; }
+.m4-markup-status[data-tone="red"] { background:#7f1d1d; color:#fecaca; }
+.m4-markup-status[data-tone="yellow"] { background:#713f12; color:#fde68a; }
+.m4-markup-status[data-tone="green"] { background:#14532d; color:#bbf7d0; }
+.m4-wizard-overflow { outline:2px solid #ef4444; outline-offset:1px; }

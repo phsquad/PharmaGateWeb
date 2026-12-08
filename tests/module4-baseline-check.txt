@@ -1,0 +1,21 @@
+PharmaGate Module 4 — проверка базы и файлов
+Node: v22.16.0
+PASS: все 20 файлов исходного архива Module 3 совпадают побайтно с базой перед редактированием.
+PASS: grid_controller.js, flk_engine.js и tabulator_custom.css до изменений совпадают с архивом Module 2.
+PASS: сохранены все 260 исходных DOM ID; добавлено 15, дубликатов нет.
+PASS: только новые пользовательские CSS-классы: m4-actions, m4-button, m4-calc-fields, m4-control, m4-control-label, m4-markup-status, m4-meter-heading, m4-muted, m4-scan-badges, m4-sql-panel, m4-wizard-calc
+PASS: все 55 путей ASSETS_TO_CACHE сохранены; добавлено: './js/domain/editor_tools.js'
+PASS node --check js/app.js
+PASS node --check js/domain/editor_tools.js
+PASS node --check js/engine/dbf_doctor_engine.js
+PASS node --check js/services/sqlite_wasm_service.js
+PASS node --check js/services/reconciler_service.js
+PASS node --check js/services/universal_importer.js
+PASS node --check js/ui/grid_controller.js
+PASS node --check sw.js
+PASS node --check tests/module2.test.mjs
+PASS node --check tests/module3.test.mjs
+PASS node --check tests/module4.test.mjs
+PASS синтаксис ES-модуля браузерной приёмки.
+NOT RUN: реальный браузерный тест (нет Tabulator, sql-wasm.js, sql-wasm.wasm, vendor CSS в переданных бандлах).
+NOT RUN: проверка реального MDB/ACCDB, IndexedDB браузера и офлайн Service Worker. Требуются исходные vendor-ресурсы и собранный Access parser.

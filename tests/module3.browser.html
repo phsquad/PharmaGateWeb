@@ -1,0 +1,39 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Module 3 — Access Browser Integration</title><style>body{font:15px/1.5 system-ui;max-width:900px;margin:2rem auto;padding:0 1rem}pre{white-space:pre-wrap;overflow-wrap:anywhere}button,input{font:inherit}</style></head><body>
+<h1>Module 3 — реальный браузерный тест</h1><p>Выберите реальные MDB/ACCDB. В тесте используются локальные ES-парсер, SheetJS и SQLite WASM. Тестовые таблицы хранятся только в отдельной временной базе, не в Mini-ERP.</p>
+<input id="files" type="file" multiple accept=".mdb,.accdb"><button id="run">Запустить</button><pre id="log" role="status" aria-live="polite"></pre>
+<script src="../js/vendor/xlsx.full.min.js"></script><script src="../js/vendor/sql-wasm.js"></script>
+<script type="module">
+import {inspectAccessDatabase,readAccessTable} from '../js/services/access_wasm_driver.js';
+import {SQLiteWasmService as SQL} from '../js/services/sqlite_wasm_service.js';
+import {makeAccessWorkbook,makeAccessDbf,accessText} from '../js/services/access_transfer.js';
+import {WebDBFEngine} from '../js/engine/dbf_engine.js';
+const log=document.getElementById('log'),btn=document.getElementById('run');
+const line=s=>log.textContent+=s+'\n';
+const check=(condition,message)=>{if(!condition)throw Error(message);};
+btn.onclick=async()=>{
+    btn.disabled=true;log.textContent='';let db;const restore=SQL._saveDatabaseToIndexedDB;
+    try{
+        const files=[...document.getElementById('files').files];check(files.length,'Выберите настоящие базы данных');
+        check(window.XLSX&&window.initSqlJs,'Отсутствуют локальные SheetJS / sql.js');
+        SQL.SQL=await window.initSqlJs({locateFile:f=>`../js/vendor/${f}`});db=SQL.db=new SQL.SQL.Database();
+        SQL._saveDatabaseToIndexedDB=async()=>true; // isolate test from user IndexedDB
+        const versions=new Set();let tested=0;
+        for(const file of files){
+            const buffer=await file.arrayBuffer(),info=await inspectAccessDatabase(buffer);versions.add(info.version);line(`${file.name}: ${info.format}, ${info.tables.length} таблиц`);
+            for(const table of info.tables){
+                if(table.error){line(`  NOT TESTED ${table.name}: ${table.error}`);continue;}
+                const rows=await readAccessTable(buffer,table.name);check(rows.length===table.rowCount,'Несовпадение числа строк');
+                const result=await SQL.importAccessTable(file.name,table,rows);const read=SQL.readImportedAccessTable(result.id,{limit:250});
+                check(read.totalCount===rows.length,'SQLite потерял строки');
+                for(let i=0;i<read.records.length;i++)for(const c of table.columns){const source=rows[i][c.name],stored=read.records[i][c.name];check(typeof source==='boolean'?stored===Number(source):source==null?stored==null:accessText(source)===accessText(stored),`SQLite: ${c.name}`);}
+                const wb=makeAccessWorkbook(window.XLSX,table.name,table.columns,rows);const bytes=window.XLSX.write(wb,{type:'array',bookType:'xlsx'});const reread=window.XLSX.read(bytes,{type:'array'});const sheet=reread.Sheets[reread.SheetNames[0]];
+                const headers=window.XLSX.utils.sheet_to_json(sheet,{header:1,blankrows:true})[0];check(JSON.stringify(headers)===JSON.stringify(table.columns.map(c=>c.name)),'XLSX заголовки');
+                try{const dbf=makeAccessDbf(table.columns,rows);check(WebDBFEngine.readDBF(dbf.buffer).records.length===rows.length,'DBF потерял строки');}catch(e){if(!/Используйте XLSX|Используйте SQLite|DBF поддерживает/.test(e.message))throw e;line(`  DBF ограничение: ${e.message}`);}
+                line(`  PASS ${table.name}: ${rows.length} строк`);tested++;
+            }
+        }
+        check(tested>0,'Ни одной таблицы не проверено');check(versions.has(0)&&versions.has(1)&&[...versions].some(v=>v>=2),'Не покрыты Jet3, Jet4 и ACE (выберите все три формата)');
+        line('PASS: браузерный интеграционный тест. Для независимого эталона запустите module3.real.test.mjs.');
+    }catch(error){line('FAIL: '+error.message);console.error(error);}finally{SQL._saveDatabaseToIndexedDB=restore;db?.close();SQL.db=null;SQL.SQL=null;btn.disabled=false;}
+};
+</script></body></html>

@@ -1,0 +1,302 @@
+TAP version 13
+# Subtest: S/M/L: восстановление, ARIA, сохранение, некорректное значение
+ok 1 - S/M/L: восстановление, ARIA, сохранение, некорректное значение
+  ---
+  duration_ms: 9.555299
+  type: 'test'
+  ...
+# Subtest: Таблетки считают строки, а не замечания; пересечение критической и warning на одной ячейке
+ok 2 - Таблетки считают строки, а не замечания; пересечение критической и warning на одной ячейке
+  ---
+  duration_ms: 22.508489
+  type: 'test'
+  ...
+# Subtest: Телепорт раскрывает скрытую строку, сохраняет сортировку, подсвечивает нужную ячейку 1.5 с
+ok 3 - Телепорт раскрывает скрытую строку, сохраняет сортировку, подсвечивает нужную ячейку 1.5 с
+  ---
+  duration_ms: 1553.59116
+  type: 'test'
+  ...
+# Subtest: Одинаковые записи, сортировка + фильтр: редактирование и Undo/Redo по исходному индексу
+ok 4 - Одинаковые записи, сортировка + фильтр: редактирование и Undo/Redo по исходному индексу
+  ---
+  duration_ms: 2.546204
+  type: 'test'
+  ...
+# Subtest: Удаление под сортировкой, восстановление индексов, старый RowComponent не редактирует новую строку
+ok 5 - Удаление под сортировкой, восстановление индексов, старый RowComponent не редактирует новую строку
+  ---
+  duration_ms: 1.303678
+  type: 'test'
+  ...
+# Subtest: Добавление до tableBuilt, два одинаковых объекта, нет служебных полей в данных и истории
+ok 6 - Добавление до tableBuilt, два одинаковых объекта, нет служебных полей в данных и истории
+  ---
+  duration_ms: 1.226843
+  type: 'test'
+  ...
+# Subtest: Режим без ФЛК сохраняет стабильные индексы и предметные счётчики
+ok 7 - Режим без ФЛК сохраняет стабильные индексы и предметные счётчики
+  ---
+  duration_ms: 0.964429
+  type: 'test'
+  ...
+# Subtest: Ручной режим: устаревшие замечания и кнопки недоступны, счётчик показывает ожидание
+ok 8 - Ручной режим: устаревшие замечания и кнопки недоступны, счётчик показывает ожидание
+  ---
+  duration_ms: 1.849425
+  type: 'test'
+  ...
+# Subtest: Разрешённые исправления: сумма/НДС, шапка, контрольная цифра, нулевой GUID, перенос РУ
+ok 9 - Разрешённые исправления: сумма/НДС, шапка, контрольная цифра, нулевой GUID, перенос РУ
+  ---
+  duration_ms: 5.016874
+  type: 'test'
+  ...
+# Subtest: Не угадываем срок годности, серию, цену, количество, отсутствующие цифры, маркированный GTIN и чужой РУ
+ok 10 - Не угадываем срок годности, серию, цену, количество, отсутствующие цифры, маркированный GTIN и чужой РУ
+  ---
+  duration_ms: 1.857115
+  type: 'test'
+  ...
+# Subtest: Карточка и кнопка: исправление через реальный app + реальный FLK + HistoryManager даже при manual, Undo/Redo одной записи
+ok 11 - Карточка и кнопка: исправление через реальный app + реальный FLK + HistoryManager даже при manual, Undo/Redo одной записи
+  ---
+  duration_ms: 5.157589
+  type: 'test'
+  ...
+# Subtest: Проверка кандидата отклоняет синхронизацию шапки, если возникнет дубликат
+ok 12 - Проверка кандидата отклоняет синхронизацию шапки, если возникнет дубликат
+  ---
+  duration_ms: 1.729717
+  type: 'test'
+  ...
+# Subtest: Глобальное замечание и небезопасное исправление не получают кнопки, текст не вставляется как HTML
+ok 13 - Глобальное замечание и небезопасное исправление не получают кнопки, текст не вставляется как HTML
+  ---
+  duration_ms: 0.974426
+  type: 'test'
+  ...
+# Subtest: Разметка, CSS и Service Worker: контролы, размеры, статусы и кеширование
+ok 14 - Разметка, CSS и Service Worker: контролы, размеры, статусы и кеширование
+  ---
+  duration_ms: 4.817577
+  type: 'test'
+  ...
+# (node:2809) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Header: Jet3, Jet4, ACE12–17; проверка сигнатуры, размера и версии
+ok 15 - Header: Jet3, Jet4, ACE12–17; проверка сигнатуры, размера и версии
+  ---
+  duration_ms: 4.203153
+  type: 'test'
+  ...
+# Subtest: Контракт инспекции: уникальные таблицы, системные исключены, число фактических записей, пустая схема данных
+ok 16 - Контракт инспекции: уникальные таблицы, системные исключены, число фактических записей, пустая схема данных
+  ---
+  duration_ms: 2.376232
+  type: 'test'
+  ...
+# Subtest: Контракт чтения: null, false, 0, Date, binary, bigint и точное имя поля
+ok 17 - Контракт чтения: null, false, 0, Date, binary, bigint и точное имя поля
+  ---
+  duration_ms: 1.572035
+  type: 'test'
+  ...
+# Subtest: Контракт ошибок: защищённая база, неподдерживаемое шифрование, повреждённый каталог
+ok 18 - Контракт ошибок: защищённая база, неподдерживаемое шифрование, повреждённый каталог
+  ---
+  duration_ms: 1.618743
+  type: 'test'
+  ...
+# Subtest: Контракт: повреждение одной таблицы не выдаёт ноль; сложные поля недоступны для импорта
+ok 19 - Контракт: повреждение одной таблицы не выдаёт ноль; сложные поля недоступны для импорта
+  ---
+  duration_ms: 1.391798
+  type: 'test'
+  ...
+# Subtest: Реальный драйвер: повреждённый заголовок отклоняется до загрузки vendor
+ok 20 - Реальный драйвер: повреждённый заголовок отклоняется до загрузки vendor
+  ---
+  duration_ms: 0.570552
+  type: 'test'
+  ...
+# Subtest: FormatRegistry: накладная, прайс, дефектура, русский заголовок
+ok 21 - FormatRegistry: накладная, прайс, дефектура, русский заголовок
+  ---
+  duration_ms: 1.87131
+  type: 'test'
+  ...
+# Subtest: DBF: реальная запись и обратное чтение с CP1251, имена-алиасы, пустая таблица
+ok 22 - DBF: реальная запись и обратное чтение с CP1251, имена-алиасы, пустая таблица
+  ---
+  duration_ms: 4.271927
+  type: 'test'
+  ...
+# Subtest: DBF: отказ от переполнения, бинарных данных, потери CP1251 и пробелов; уникальные имена
+ok 23 - DBF: отказ от переполнения, бинарных данных, потери CP1251 и пробелов; уникальные имена
+  ---
+  duration_ms: 2.281654
+  type: 'test'
+  ...
+# Subtest: XLSX контракт: сохранение точности, строк с формулами, даты, нуля, false, пустого листа
+ok 24 - XLSX контракт: сохранение точности, строк с формулами, даты, нуля, false, пустого листа
+  ---
+  duration_ms: 2.068171
+  type: 'test'
+  ...
+# Subtest: SQLite: реальные DDL/DML, транзакция, точные типы, BLOB, повторный импорт и пустая таблица
+ok 25 - SQLite: реальные DDL/DML, транзакция, точные типы, BLOB, повторный импорт и пустая таблица
+  ---
+  duration_ms: 11.654319
+  type: 'test'
+  ...
+# Subtest: SQLite: fallback отклоняется вместо ложного успеха; преобразование типов
+ok 26 - SQLite: fallback отклоняется вместо ложного успеха; преобразование типов
+  ---
+  duration_ms: 0.623615
+  type: 'test'
+  ...
+# Subtest: loadFile перехватывает Access до общего Worker, создаёт проводник без изменения EDI
+ok 27 - loadFile перехватывает Access до общего Worker, создаёт проводник без изменения EDI
+  ---
+  duration_ms: 25.108011
+  type: 'test'
+  ...
+# Subtest: EDI: отмена маппера возвращает проводник, подтверждение загружает выбранный формат
+ok 28 - EDI: отмена маппера возвращает проводник, подтверждение загружает выбранный формат
+  ---
+  duration_ms: 3.765932
+  type: 'test'
+  ...
+# Subtest: DOM ID, SubsystemKernel, Module2, PWA и локальная сборка
+ok 29 - DOM ID, SubsystemKernel, Module2, PWA и локальная сборка
+  ---
+  duration_ms: 8.187717
+  type: 'test'
+  ...
+# (node:2810) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Templates: canonical NAKL, PRICE, profile field descriptors; no shared mutable fields
+ok 30 - Templates: canonical NAKL, PRICE, profile field descriptors; no shared mutable fields
+  ---
+  duration_ms: 5.598843
+  type: 'test'
+  ...
+# Subtest: Byte meter thresholds 69/70/95/96/120; real encoded and numeric formatted lengths
+ok 31 - Byte meter thresholds 69/70/95/96/120; real encoded and numeric formatted lengths
+  ---
+  duration_ms: 0.777329
+  type: 'test'
+  ...
+# Subtest: Designer confirmation: cancellation leaves schema/records, draft is isolated and rendered
+ok 32 - Designer confirmation: cancellation leaves schema/records, draft is isolated and rendered
+  ---
+  duration_ms: 2.075055
+  type: 'test'
+  ...
+# Subtest: EAN lookup validates checksum and placeholders, skips existing NAME, supports zero VAT
+ok 33 - EAN lookup validates checksum and placeholders, skips existing NAME, supports zero VAT
+  ---
+  duration_ms: 1.492831
+  type: 'test'
+  ...
+# Subtest: Grid edit with view ID out of visual order: EAN and all enriched values in one ROW_PATCH, Undo/Redo
+ok 34 - Grid edit with view ID out of visual order: EAN and all enriched values in one ROW_PATCH, Undo/Redo
+  ---
+  duration_ms: 1.915223
+  type: 'test'
+  ...
+# Subtest: SQLite lookup exact match, duplicate barcode is ambiguous, zero VAT survives bulk insert
+ok 35 - SQLite lookup exact match, duplicate barcode is ambiguous, zero VAT survives bulk insert
+  ---
+  duration_ms: 3.111572
+  type: 'test'
+  ...
+# Subtest: SQL classification: comments, quoted semicolons, multiple statements and mutation guard
+ok 36 - SQL classification: comments, quoted semicolons, multiple statements and mutation guard
+  ---
+  duration_ms: 4.921789
+  type: 'test'
+  ...
+# Subtest: Actual SQLite: SELECT/CTE, zero rows retains columns, output cap, query_only blocks CTE mutation
+ok 37 - Actual SQLite: SELECT/CTE, zero rows retains columns, output cap, query_only blocks CTE mutation
+  ---
+  duration_ms: 3.744675
+  type: 'test'
+  ...
+# Subtest: Actual SQLite: no confirmation no change; UPDATE/DELETE commit; protected DROP rollback; Access catalog refresh
+ok 38 - Actual SQLite: no confirmation no change; UPDATE/DELETE commit; protected DROP rollback; Access catalog refresh
+  ---
+  duration_ms: 6.1675
+  type: 'test'
+  ...
+# Subtest: App SQL button cancellation does not call service; SQL result uses unique safe keys and empty output
+ok 39 - App SQL button cancellation does not call service; SQL result uses unique safe keys and empty output
+  ---
+  duration_ms: 1.354805
+  type: 'test'
+  ...
+# Subtest: Reconcile: split lots, duplicated order lines, shortage once, price differences and surplus
+ok 40 - Reconcile: split lots, duplicated order lines, shortage once, price differences and surplus
+  ---
+  duration_ms: 1.980057
+  type: 'test'
+  ...
+# Subtest: Reconcile: conflicting identifiers not silently matched; fractions, exact match, invalid quantities
+ok 41 - Reconcile: conflicting identifiers not silently matched; fractions, exact match, invalid quantities
+  ---
+  duration_ms: 1.204192
+  type: 'test'
+  ...
+# Subtest: otkaz.dbf real write/read: eight fields, CP866, correct shortfalls, no price-only or surplus rows
+ok 42 - otkaz.dbf real write/read: eight fields, CP866, correct shortfalls, no price-only or surplus rows
+  ---
+  duration_ms: 3.0206
+  type: 'test'
+  ...
+# Subtest: Order importer does not invent order ID/date; real JSON input preserves explicit metadata
+ok 43 - Order importer does not invent order ID/date; real JSON input preserves explicit metadata
+  ---
+  duration_ms: 1.878106
+  type: 'test'
+  ...
+# Subtest: DataMatrix AIs parsed only at boundaries; case, day 00, crypto, batch and EAN
+ok 44 - DataMatrix AIs parsed only at boundaries; case, day 00, crypto, batch and EAN
+  ---
+  duration_ms: 0.839128
+  type: 'test'
+  ...
+# Subtest: Wizard markup net/gross, zero VAT/zero price, unverified limit vs verified fixture
+ok 45 - Wizard markup net/gross, zero VAT/zero price, unverified limit vs verified fixture
+  ---
+  duration_ms: 0.95445
+  type: 'test'
+  ...
+# Subtest: Wizard UI: parsed tags, price updates, saved marked row, no synthetic expiry, one package
+ok 46 - Wizard UI: parsed tags, price updates, saved marked row, no synthetic expiry, one package
+  ---
+  duration_ms: 2.409062
+  type: 'test'
+  ...
+# Subtest: M4 DOM IDs, all previous PWA paths, CSS selectors, no CDN
+ok 47 - M4 DOM IDs, all previous PWA paths, CSS selectors, no CDN
+  ---
+  duration_ms: 10.153919
+  type: 'test'
+  ...
+# Subtest: One-click otkaz export recalculates against current document; no stale deficit or duplicate log
+ok 48 - One-click otkaz export recalculates against current document; no stale deficit or duplicate log
+  ---
+  duration_ms: 2.369128
+  type: 'test'
+  ...
+1..48
+# tests 48
+# suites 0
+# pass 48
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1847.458166

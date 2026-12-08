@@ -4,3 +4,5 @@ tailwindcss.exe
 AGENTS.md
 .opencodeignore
 README.md
+*.ps1
+*.md

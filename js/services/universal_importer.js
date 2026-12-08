@@ -42,7 +42,7 @@ export const MAPPING_1C_TO_SENTINEL = {
 };
 
 export class UniversalImporter {
-    static async importFile(fileOrBuffer, fileName = "document.xlsx", targetSchema = null) {
+    static async importFile(fileOrBuffer, fileName = "document.xlsx", targetSchema = null, { order = false } = {}) {
         const schema = targetSchema || getNaklSchema();
         const ext = fileName.split('.').pop().toLowerCase();
         let arrayBuffer;
@@ -114,7 +114,7 @@ export class UniversalImporter {
             const accRes = await AccessWasmDriver.readAccessDatabase(arrayBuffer);
             rawHeaders = accRes.columns;
             rawRecords = accRes.records;
-            formatInfo = `MS Access WASM (таблица: ${accRes.tableName})`;
+            formatInfo = `MS Access JS (таблица: ${accRes.tableName})`;
         } else {
             // CSV / TSV / TXT
             const text = new TextDecoder('windows-1251').decode(arrayBuffer);
@@ -145,7 +145,8 @@ export class UniversalImporter {
 
             Object.entries(r).forEach(([k, v]) => {
                 const kClean = String(k).trim().toUpperCase().replace(/[\s.-]/g, '_');
-                const targetKey = MAPPING_1C_TO_SENTINEL[kClean] || kClean;
+                const orderAliases = { 'НОМЕР_ЗАКАЗА':'NUMZ', 'ДАТА_ЗАКАЗА':'DATEZ', 'АПТЕКА':'PODR', 'ПОДРАЗДЕЛЕНИЕ':'PODR', 'ЦЕНА_ЗАКАЗА':'PRICE', 'ЗАКАЗАНО':'QNT' };
+                const targetKey = (order && orderAliases[kClean]) || MAPPING_1C_TO_SENTINEL[kClean] || kClean;
                 const fieldRule = schema.fields.find(f => f.name === targetKey);
 
                 if (!fieldRule) {
@@ -154,7 +155,7 @@ export class UniversalImporter {
                 }
 
                 if (fieldRule.type === 'N' || fieldRule.type === 'F') {
-                    rowDict[targetKey] = PharmaMath.cleanDecimal(v);
+                    rowDict[targetKey] = PharmaMath.cleanDecimal(v, order ? NaN : 0);
                 } else if (fieldRule.type === 'D') {
                     rowDict[targetKey] = DateEngine.parseAnyDate(v);
                 } else if (fieldRule.type === 'C') {
@@ -172,6 +173,11 @@ export class UniversalImporter {
                 }
             });
 
+            if (order) {
+                // No fabricated invoice defaults in order/defectura fields.
+                for (const key of ['NUMZ','DATEZ','PODR','PODRCD']) if ((rowDict[key] == null || rowDict[key] === '') && metaHeader[key] != null) rowDict[key] = metaHeader[key];
+                return rowDict;
+            }
             // Автонаследование шапки
             if (!rowDict.NDOC) rowDict.NDOC = defaultNdoc;
             if (!rowDict.DATEDOC) rowDict.DATEDOC = defaultDocDate;

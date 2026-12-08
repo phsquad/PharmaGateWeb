@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PharmaGate — Module 4: browser acceptance</title>
+<link rel="stylesheet" href="../css/vendor/tabulator_midnight.min.css"><link rel="stylesheet" href="../css/tabulator_custom.css"><link rel="stylesheet" href="../css/webos_theme.css">
+<style>body{font:14px/1.5 system-ui;background:#0b0f19;color:#e2e8f0;margin:16px}#tabulatorGridContainer,#erpGridContainer,#reconcilerGridContainer{height:220px;width:100%;margin-bottom:16px}#testOutput{white-space:pre-wrap}#schemaDesignerTableBody td{padding:4px}button{font:inherit}</style>
+<script src="../js/vendor/tabulator.min.js"></script><script src="../js/vendor/sql-wasm.js"></script>
+</head><body>
+<h1>Модуль 4 — приёмка настоящих Tabulator и sql.js</h1>
+<p>Только временная база в памяти. Тест не читает и не перезаписывает пользовательскую SQLite в IndexedDB.</p>
+<pre id="testOutput" role="status" aria-live="polite">RUNNING…</pre>
+<h2>Редактор</h2><div id="tabulatorGridContainer"></div>
+<h2>Результат SELECT</h2><div id="erpGridContainer"></div><span id="erpRecordsCountBadge"></span>
+<h2>Расхождения</h2><div id="reconcilerGridContainer"></div>
+<script type="module">
+window.addEventListener('load',async()=>{
+    const output=document.getElementById('testOutput'),results=[];
+    window.module4TestResults={status:'running',results};
+    const check=(v,m)=>{if(!v)throw Error(m);};
+    const line=()=>{output.textContent=results.map(r=>`${r.pass?'PASS':'FAIL'} ${r.name}${r.error?' — '+r.error:''}`).join('\n');};
+    const run=async(name,fn)=>{try{await fn();results.push({name,pass:true});}catch(error){results.push({name,pass:false,error:error.message});console.error(error);}line();};
+    const delay=ms=>new Promise(r=>setTimeout(r,ms));
+    const built=table=>Promise.race([new Promise(resolve=>table.on('tableBuilt',resolve)),delay(8000).then(()=>{throw Error('tableBuilt timeout');})]);
+    let SQL,db,restore,grid,erp,app;
+    try{
+        check(window.Tabulator&&window.initSqlJs,'BLOCKED: требуются оригинальные локальные Tabulator, sql-wasm.js и sql-wasm.wasm');
+        const [{SQLiteWasmService},{GridController},{HistoryManager},{FormatRegistry},{PharmaGateWebOS},{enrichEanRow,parseWizardScan,wizardPrice},{GS1BarcodeValidator},{ReconcilerService},{WebDBFEngine}]=await Promise.all([
+            import('../js/services/sqlite_wasm_service.js'),import('../js/ui/grid_controller.js'),import('../js/engine/history_manager.js'),import('../js/domain/formats/format_registry.js'),import('../js/app.js'),import('../js/domain/editor_tools.js'),import('../js/engine/pharma_math.js'),import('../js/services/reconciler_service.js'),import('../js/engine/dbf_engine.js')]);
+        SQL=SQLiteWasmService;SQL.SQL=await window.initSqlJs({locateFile:f=>`../js/vendor/${f}`});db=SQL.db=new SQL.SQL.Database();
+        SQL._createTables();restore=SQL._saveDatabaseToIndexedDB;SQL._saveDatabaseToIndexedDB=async()=>{};
+        const ean='460700356001'+GS1BarcodeValidator.calculateModulo10('460700356001');
+        const driver=FormatRegistry.getById('nakl'),schema=driver.getSchema(),history=new HistoryManager();
+        const seed=[{NAME:'Z',CODEPST:'A',EAN13:''},{NAME:'',CODEPST:'B',EAN13:'',PRICE2:110,QNT:2,NDS:10,MARK:1}];
+        db.run('INSERT INTO products(codepst,name,ean13,firm,cntr,nds) VALUES(?,?,?,?,?,?)',['sku','Препарат',''+ean,'Завод','Россия',0]);
+        grid=new GridController('#tabulatorGridContainer',{driver,onEanLookup:(r,s)=>enrichEanRow(r,v=>SQL.lookupByEan13(v),s),onDataChanged:(r,p)=>history.pushPatch(p)});
+        grid.initGrid(schema,seed,[],driver);
+        await Promise.race([grid._viewReady,delay(8000).then(()=>{throw Error('grid timeout');})]);
+        await run('Настоящий Tabulator: EAN в отфильтрованной строке, Undo/Redo',async()=>{
+            grid.tabulator.setSort('NAME','asc');grid.applyQuickFilter('marking');
+            const row=grid.tabulator.getRow(grid._viewId(1));check(grid._getRowIndex(row)===1,'Неверный ID');
+            const cell=row.getCell('EAN13');cell.setValue(ean);await delay(150);
+            check(grid.records[1].NAME==='Препарат'&&grid.records[1].NDS===0,'Нет подстановки EAN');check(history.depth===1&&history.undoStack[0].index===1,'Неатомарная история');
+            const undo=history.undo(grid.records);grid.applyHistoryPatchToView(undo.patch,undo.records);await delay(100);check(grid.records[1].NAME===''&&grid.records[0].NAME==='Z','Undo');
+            const redo=history.redo(grid.records);grid.applyHistoryPatchToView(redo.patch,redo.records);check(grid.records[1].NAME==='Препарат','Redo');
+        });
+        erp=new window.Tabulator('#erpGridContainer',{data:[],columns:[]});await built(erp);
+        app=Object.assign(Object.create(PharmaGateWebOS.prototype),{erpGrid:erp,_erpGridBuilt:true,driver,records:[],_showToast(){}});
+        await run('Настоящий sql.js: SELECT, NULL, SQL-колонки Tabulator, ограничение вывода',async()=>{
+            const r=await SQL.executeConsoleSql('WITH x AS (SELECT name,nds FROM products) SELECT name,nds,NULL AS x FROM x');check(r.rows.length===1&&r.rows[0][1]===0&&r.rows[0][2]===null,'SELECT');
+            app._erpSqlResult=r;app._renderErpSqlResult();await delay(100);check(erp.getData()[0].c2==='NULL','NULL UI');
+        });
+        await run('Настоящий sql.js: подтверждение, read-only CTE и rollback служебного DROP',async()=>{
+            for(const q of ['DELETE FROM products','WITH x AS (SELECT 1) DELETE FROM products']){let failed=false;try{await SQL.executeConsoleSql(q);}catch{failed=true;}check(failed,'Мутация без подтверждения');}
+            let failed=false;try{await SQL.executeConsoleSql('DROP TABLE products',{confirmed:true});}catch{failed=true;}check(failed,'DROP служебной таблицы');
+            const result=await SQL.executeConsoleSql("UPDATE products SET name='Обновлено'",{confirmed:true});check(result.changed===1&&SQL.lookupByEan13(ean).name==='Обновлено','UPDATE');
+        });
+        await run('Сверка: колонки и бейджи настоящего Tabulator; бинарная дефектура',async()=>{
+            app.orderRecords=[{NUMZ:123,DATEZ:'2026-12-01',CODEPST:'A',QNT:5,PRICE:10,NAME:'A',PODR:'Аптека',PODRCD:'001'}];app.records=[{CODEPST:'A',QNT:3,PRICE2:11,NAME:'A'}];
+            const r=app._runReconciliation(false);await built(app.reconcilerGrid);await delay(100);
+            check(r.otkazRecords.length===1&&r.otkazRecords[0].QNT===2,'Отказ');check(app.reconcilerGrid.getColumn('difference'),'Нет колонки разницы');
+            const reread=WebDBFEngine.readDBF(ReconcilerService.saveOtkazDBF(r.otkazRecords));check(reread.records.length===1&&Number(reread.records[0].QNT)===2,'DBF');
+        });
+        await run('DataMatrix и калькулятор',async()=>{const r=parseWizardScan('010'+ean+'21Ab17Cd91EfG12\x1d17280200');check(r.kind==='dm'&&r.expDate==='2028-02-29','DataMatrix');check(wizardPrice({price1:100,markup:20,nds:10}).gross===132,'PRICE2');});
+        window.module4TestResults.status=results.every(r=>r.pass)?'passed':'failed';
+    }catch(error){results.push({name:'Инициализация',pass:false,error:error.message});window.module4TestResults.status='blocked';line();console.error(error);}
+    finally{if(SQL){if(restore)SQL._saveDatabaseToIndexedDB=restore;db?.close();SQL.db=null;SQL.SQL=null;}}
+});
+</script></body></html>

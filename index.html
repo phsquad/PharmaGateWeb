@@ -636,6 +636,7 @@
 
             <div class="bg-[#0b0f19] border-b border-slate-800 px-3 py-1.5 flex items-center justify-between text-xs shrink-0 flex-wrap gap-2">
                 <div class="flex items-center gap-2">
+                    <label class="m4-control-label">Шаблон <select id="schemaTemplateSelect" class="m4-control"><option value="">Выберите…</option><option value="neofarm">НЕО-ФАРМ</option><option value="katren">Катрен</option><option value="stolichki">Столички</option><option value="price">PRICE.DBF</option></select></label>
                     <button type="button" id="btnSchemaAddRow" class="px-3 py-1 bg-blue-600 hover:bg-blue-500 rounded-lg text-white font-bold cursor-pointer transition-colors">➕ Добавить поле</button>
                     <button type="button" id="btnSchemaApplyToDoc" class="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-white font-bold cursor-pointer transition-colors">✅ Применить к накладной</button>
                 </div>
@@ -653,6 +654,7 @@
                             <th class="p-2">Поле dBase</th>
                             <th class="p-2">Тип данных</th>
                             <th class="p-2">Длина (байт)</th>
+                            <th class="m4-meter-heading">Заполненность</th>
                             <th class="p-2">Точность</th>
                             <th class="p-2 text-center">Обязательно</th>
                             <th class="p-2">Понятное наименование</th>
@@ -682,6 +684,9 @@
 
             <div class="bg-[#0b0f19] border-b border-slate-800 px-3 py-1.5 flex items-center justify-between text-xs shrink-0 flex-wrap gap-2">
                 <div class="flex items-center gap-2">
+                    <select id="erpAccessTableSelect" class="access-erp-control" aria-label="Таблица SQLite"><option value="">Номенклатура</option></select>
+                    <button id="erpAccessPrev" class="access-erp-control" type="button" hidden aria-label="Предыдущая страница">‹</button>
+                    <button id="erpAccessNext" class="access-erp-control" type="button" hidden aria-label="Следующая страница">›</button>
                     <input type="text" id="erpSearchInput" placeholder="🔍 Поиск номенклатуры..." class="bg-[#030712] border border-slate-800 rounded-lg px-3 py-1 text-xs text-white w-72 focus:outline-none focus:border-blue-500">
                     <span id="erpRecordsCountBadge" class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-mono text-[10px]">0 записей</span>
                 </div>
@@ -691,7 +696,13 @@
                 </div>
             </div>
 
-            <div class="flex-1 p-2 bg-[#030712]">
+            <details id="erpSqlPanel" class="m4-sql-panel">
+                <summary>SQL-консоль · локальная SQLite</summary>
+                <label for="erpSqlInput">Один запрос за раз (SELECT / WITH или подтверждённые изменения)</label>
+                <textarea id="erpSqlInput" class="m4-control" rows="3" spellcheck="false">SELECT * FROM products LIMIT 100;</textarea>
+                <div class="m4-actions"><button type="button" id="btnExecuteErpSql" class="m4-button">Выполнить SQL</button><button type="button" id="btnExitErpSql" class="m4-button">Вернуться к таблице</button><span id="erpSqlStatus" role="status" aria-live="polite"></span></div>
+            </details>
+            <div class="flex-1 p-2 bg-[#030712]" style="min-height:0">
                 <div id="erpGridContainer" class="w-full h-full rounded overflow-hidden"></div>
             </div>
         </div>
@@ -716,6 +727,7 @@
                 <div class="flex items-center gap-2">
                     <input type="file" id="orderFileInput" class="hidden" accept=".dbf,.xlsx,.json,.csv">
                     <button type="button" id="btnLoadOrderFile" class="px-3 py-1 bg-blue-600 hover:bg-blue-500 rounded-lg text-white font-bold cursor-pointer transition-colors shadow-sm">📁 Загрузить Заказ (ORDER)</button>
+                    <button type="button" id="btnRefreshReconcile" class="m4-button">↻ Пересчитать</button>
                     <button type="button" id="btnSaveOtkazDbf" class="px-2.5 py-1 bg-red-600 hover:bg-red-500 rounded-lg text-white font-bold disabled:opacity-30 cursor-pointer transition-colors" disabled>💾 otkaz.dbf</button>
                     <button type="button" id="btnSaveReconcileActExcel" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-white font-bold disabled:opacity-30 cursor-pointer transition-colors" disabled>📄 Акт Excel</button>
                 </div>
@@ -777,41 +789,53 @@
                         <span>📟</span> Терминал 2D-сканирования DataMatrix (Честный ЗНАК / МДЛП):
                     </label>
                     <input type="text" id="wizardScannerInput" placeholder="Отсканируйте 2D DataMatrix или введите штрихкод..." class="w-full bg-[#030712] border border-blue-500 rounded-lg px-3 py-2 text-white font-mono text-xs focus:outline-none">
+                    <div id="wizardScanBadges" class="m4-scan-badges" aria-live="polite"></div>
+                    <div id="wizardScanStatus" class="m4-muted" role="status">Ожидание сканирования</div>
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
                     <div>
                         <label class="text-slate-400 font-semibold">Наименование препарата:</label>
-                        <input type="text" id="wzName" value="АртроМовиа суприм р-р 2,2% 2,2мл №1" class="w-full bg-[#090d16] border border-slate-800 rounded-lg p-2 text-white mt-1">
+                        <input type="text" id="wzName" value="" class="w-full bg-[#090d16] border border-slate-800 rounded-lg p-2 text-white mt-1">
                     </div>
                     <div>
                         <label class="text-slate-400 font-semibold">Штрихкод EAN-13:</label>
-                        <input type="text" id="wzEan13" value="4657786240081" class="w-full bg-[#090d16] border border-slate-800 rounded-lg p-2 text-white font-mono mt-1">
+                        <input type="text" id="wzEan13" value="" class="w-full bg-[#090d16] border border-slate-800 rounded-lg p-2 text-white font-mono mt-1">
                     </div>
                     <div>
                         <label class="text-slate-400 font-semibold">Артикул (CODEPST):</label>
-                        <input type="text" id="wzCodepst" value="000006" class="w-full bg-[#090d16] border border-slate-800 rounded-lg p-2 text-white font-mono mt-1">
+                        <input type="text" id="wzCodepst" value="" class="w-full bg-[#090d16] border border-slate-800 rounded-lg p-2 text-white font-mono mt-1">
                     </div>
                 </div>
 
                 <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
                     <div>
                         <label class="text-slate-400 font-semibold">Серия партии:</label>
-                        <input type="text" id="wzSer" value="Е621125" class="w-full bg-[#090d16] border border-slate-800 rounded-lg p-2 text-white mt-1">
+                        <input type="text" id="wzSer" value="" class="w-full bg-[#090d16] border border-slate-800 rounded-lg p-2 text-white mt-1">
                     </div>
                     <div>
                         <label class="text-slate-400 font-semibold">Срок годности:</label>
-                        <input type="date" id="wzGdate" value="2028-05-31" class="w-full bg-[#090d16] border border-slate-800 rounded-lg p-2 text-white mt-1">
+                        <input type="date" id="wzGdate" value="" class="w-full bg-[#090d16] border border-slate-800 rounded-lg p-2 text-white mt-1">
                     </div>
                     <div>
                         <label class="text-slate-400 font-semibold">Количество (шт):</label>
-                        <input type="number" id="wzQnt" value="2" min="1" class="w-full bg-[#090d16] border border-slate-800 rounded-lg p-2 text-white font-mono mt-1">
+                        <input type="number" id="wzQnt" value="1" min="1" class="w-full bg-[#090d16] border border-slate-800 rounded-lg p-2 text-white font-mono mt-1">
                     </div>
                     <div>
-                        <label class="text-slate-400 font-semibold">Цена с НДС:</label>
-                        <input type="number" id="wzPrice2" value="17000.00" step="0.01" class="w-full bg-[#090d16] border border-slate-800 rounded-lg p-2 text-emerald-400 font-bold font-mono mt-1">
+                        <label class="text-slate-400 font-semibold">Цена с НДС (PRICE2):</label>
+                        <input type="number" id="wzPrice2" value="" step="0.01" readonly class="w-full bg-[#090d16] border border-slate-800 rounded-lg p-2 text-emerald-400 font-bold font-mono mt-1">
                     </div>
                 </div>
+                <fieldset class="m4-wizard-calc"><legend>Калькулятор оптовой наценки</legend>
+                    <div class="m4-calc-fields">
+                        <label>PRICE1 без НДС, ₽ <input id="wzPrice1" class="m4-control" type="number" min="0" step="0.01" placeholder="0.00"></label>
+                        <label>Наценка, % <input id="wzMarkup" class="m4-control" type="number" min="0" step="0.01" value="0"></label>
+                        <label>НДС, % <input id="wzNds" class="m4-control" type="number" min="0" max="100" step="1" value="10"></label>
+                        <label>REGPRC (0 — не ЖНВЛП), ₽ <input id="wzRegprc" class="m4-control" type="number" min="0" step="0.01" value="0"></label>
+                        <label>Регион реализации <select id="wzRegion" class="m4-control"><option value="">Не указан</option></select></label>
+                    </div>
+                    <output id="wzMarkupStatus" class="m4-markup-status" aria-live="polite"></output>
+                </fieldset>
             </div>
 
             <div class="p-3 border-t border-slate-800 flex justify-end gap-2 bg-[#0b0f19]">
@@ -1525,7 +1549,7 @@
                         <div class="text-xs font-bold text-white flex items-center gap-1.5"><span>📁</span> macOS Finder</div>
                         <label class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold cursor-pointer shadow">
                             <span>📥 Загрузить файл</span>
-                            <input type="file" id="startFinderFileInput" class="hidden" accept=".dbf,.xml,.xlsx,.xls,.json,.txt,.sqlite,.mdb">
+                            <input type="file" id="startFinderFileInput" class="hidden" accept=".dbf,.xml,.xlsx,.xls,.json,.txt,.sqlite,.mdb,.accdb">
                         </label>
                     </div>
                     <div class="bg-slate-950/60 rounded-xl border border-white/10 overflow-hidden divide-y divide-white/5" id="startRecentList">
@@ -1680,6 +1704,17 @@
         </div>
         <div class="os-tooltip-arrow"></div>
     </div>
+
+    <!-- Access Explorer: native dialog, names and schema rendered via textContent. -->
+    <dialog id="accessExplorerModal" aria-labelledby="accessExplorerTitle">
+        <header class="access-explorer-header">
+            <div><h2 id="accessExplorerTitle">Проводник MS Access</h2><p id="accessExplorerFile"></p></div>
+            <button type="button" id="accessExplorerClose" autofocus aria-label="Закрыть проводник">✕</button>
+        </header>
+        <p id="accessExplorerStatus" role="status" aria-live="polite"></p>
+        <div id="accessExplorerTables"></div>
+        <footer class="access-explorer-footer">Локальная обработка · Исходный файл не изменяется</footer>
+    </dialog>
 
     <!-- ПОДКЛЮЧЕНИЕ ГЛАВНОГО КООРДИНАТОРА WEBOS -->
     <script type="module" src="js/app.js"></script>

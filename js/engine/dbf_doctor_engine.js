@@ -7,7 +7,6 @@
  */
 
 import { WebDBFEngine } from './dbf_engine.js';
-import { EncodingGuard } from './text_engine.js';
 
 export class DbfDoctorEngine {
     /**
@@ -24,14 +23,15 @@ export class DbfDoctorEngine {
                 const val = r[fieldKey];
                 if (val !== null && val !== undefined) {
                     if (f.type === 'C') {
-                        const clean = EncodingGuard.sanitizeText366(String(val));
-                        const byteLen = encoding === 'cp866' ? WebDBFEngine.encodeCP866(clean).length : clean.length;
+                        const clean = String(val).trim();
+                        const byteLen = /1251/i.test(encoding) ? WebDBFEngine.encodeCP1251(clean).length : WebDBFEngine.encodeCP866(clean).length;
                         if (byteLen > maxActualBytes) maxActualBytes = byteLen;
                     } else if (f.type === 'N' || f.type === 'F') {
-                        const len = String(val).trim().length;
+                        const num = parseFloat(val) || 0;
+                        const len = String(val).trim() === '' ? 0 : (f.decimal > 0 ? num.toFixed(f.decimal) : Math.round(num).toString()).length;
                         if (len > maxActualBytes) maxActualBytes = len;
                     } else if (f.type === 'D') {
-                        maxActualBytes = 8;
+                        if (String(val).trim() && !/^(?:1990|1900)/.test(String(val)) && String(val).replace(/\D/g,'').length >= 8) maxActualBytes = 8;
                     } else if (f.type === 'L') {
                         maxActualBytes = 1;
                     }

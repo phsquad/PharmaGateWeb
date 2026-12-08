@@ -1,0 +1,7 @@
+{
+  "name": "pharmagate-access-build",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": { "mdb-reader": "3.2.0", "buffer": "6.0.3", "esbuild": "0.25.12", "esbuild-plugin-polyfill-node": "0.3.0" }
+}

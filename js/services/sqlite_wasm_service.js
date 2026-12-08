@@ -12,21 +12,53 @@
  * © 2026 Alexander Talents Agency. All Rights Reserved.
  */
 
-import { PharmaMath } from '../engine/pharma_math.js';
+import { accessSqlValue } from './access_transfer.js';
+import { PharmaMath, GS1BarcodeValidator } from '../engine/pharma_math.js';
 import { DateEngine } from '../engine/date_engine.js';
 import { EncodingGuard } from '../engine/text_engine.js';
+
+// A console request is exactly one SQL statement. Semicolons in strings/comments
+// do not split it; SQLite itself parses and enforces query_only for read queries.
+export function classifyConsoleSql(value) {
+    const sql = String(value ?? '').trim();
+    let first = '', ended = false, i = 0;
+    while (i < sql.length) {
+        const c = sql[i];
+        if (/\s/.test(c)) { i++; continue; }
+        if (sql.startsWith('--', i)) { const end = sql.indexOf('\n', i); i = end < 0 ? sql.length : end+1; continue; }
+        if (sql.startsWith('/*', i)) { const end = sql.indexOf('*/', i+2); if (end < 0) throw new Error('Незакрытый SQL-комментарий'); i = end+2; continue; }
+        if (c === ';') { ended = true; i++; continue; }
+        if (ended) throw new Error('Выполняйте только один SQL-запрос за раз');
+        if (!first) { const m = /^[A-Za-z]+/.exec(sql.slice(i)); if (!m) throw new Error('Ожидается SELECT или SQL-команда'); first = m[0].toUpperCase(); i += m[0].length; continue; }
+        if (['\'', '"', '`', '['].includes(c)) {
+            const end = c === '[' ? ']' : c; let closed = false; i++;
+            while (i < sql.length) { if (sql[i++] === end) { if (c !== '[' && sql[i] === end) { i++; continue; } closed = true; break; } }
+            if (!closed) throw new Error('Незакрытая SQL-строка или идентификатор');
+        } else i++;
+    }
+    if (['SELECT','WITH'].includes(first)) return { sql, readOnly:true };
+    if (['DROP','DELETE','UPDATE'].includes(first)) return { sql, readOnly:false };
+    throw new Error('Допустимы SELECT/WITH и подтверждённые DROP, DELETE, UPDATE');
+}
 
 export class SQLiteWasmService {
     static db = null;
     static SQL = null;
     static isInitialized = false;
+    static initializationPromise = null;
 
     /**
      * Инициализация движка SQLite WASM и создание реляционных таблиц
      */
     static async initDatabase() {
+        if (this.initializationPromise) return this.initializationPromise;
         if (this.db) return this.db;
+        this.initializationPromise = this._initDatabaseInternal();
+        try { return await this.initializationPromise; }
+        finally { this.initializationPromise = null; }
+    }
 
+    static async _initDatabaseInternal() {
         try {
             if (window.initSqlJs) {
                 this.SQL = await window.initSqlJs({
@@ -65,6 +97,7 @@ export class SQLiteWasmService {
      * @private
      */
     static _initInMemoryFallback() {
+        this.SQL = null;
         const memoryProducts = new Map();
         const memoryDefectura = [];
         this.db = {
@@ -76,8 +109,7 @@ export class SQLiteWasmService {
                     bind: (params = []) => {
                         if (sql.includes('SELECT * FROM products WHERE ean13 = ?')) {
                             const ean = params[0];
-                            const found = Array.from(memoryProducts.values()).find(p => p.ean13 === ean);
-                            currentRows = found ? [found] : [];
+                            currentRows = Array.from(memoryProducts.values()).filter(p => p.ean13 === ean).slice(0, 2);
                         } else if (sql.includes('SELECT * FROM products WHERE codepst = ?')) {
                             const code = params[0];
                             const found = memoryProducts.get(code);
@@ -201,6 +233,60 @@ export class SQLiteWasmService {
         `);
     }
 
+    // Separate relational tables for raw Access imports; never overwrite products.
+    static _requireAccessSqlite() {
+        if (!this.SQL || !this.db || typeof this.db.exec !== 'function') throw new Error('Для импорта Access нужна локальная SQLite WASM (sql.js). In-memory режим не поддерживает произвольные таблицы.');
+        this.db.run(`CREATE TABLE IF NOT EXISTS access_import_catalog (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, source_file TEXT NOT NULL, table_name TEXT NOT NULL,
+            columns_json TEXT NOT NULL, row_count INTEGER NOT NULL, imported_at TEXT NOT NULL
+        )`);
+        return this.db;
+    }
+
+    static async importAccessTable(sourceFile, table, records) {
+        await this.initDatabase();
+        const db = this._requireAccessSqlite();
+        if (!table.columns.length || table.columns.length > 1999 || records.length !== table.rowCount) throw new Error('Некорректная схема или число строк Access.');
+        const columns = table.columns.map((c, i) => ({ ...c, sqlName: `c${i}` }));
+        let id;
+        db.run('BEGIN IMMEDIATE');
+        try {
+            db.run('INSERT INTO access_import_catalog (source_file,table_name,columns_json,row_count,imported_at) VALUES (?,?,?,?,?)', [sourceFile, table.name, JSON.stringify(columns), records.length, new Date().toISOString()]);
+            id = db.exec('SELECT last_insert_rowid()')[0].values[0][0];
+            if (!Number.isSafeInteger(id) || id < 1) throw new Error('Не удалось создать таблицу Access');
+            const type = c => /^(byte|integer|long|boolean)$/.test(c.type) ? 'INTEGER' : /^(float|double)$/.test(c.type) ? 'REAL' : /^(binary|ole)$/.test(c.type) ? 'BLOB' : 'TEXT';
+            db.run(`CREATE TABLE access_import_${id} (_row INTEGER PRIMARY KEY, ${columns.map(c => `${c.sqlName} ${type(c)}`).join(',')})`);
+            const stmt = db.prepare(`INSERT INTO access_import_${id} (${columns.map(c => c.sqlName).join(',')}) VALUES (${columns.map(() => '?').join(',')})`);
+            try { for (const record of records) stmt.run(columns.map(c => accessSqlValue(record[c.name]))); }
+            finally { stmt.free(); }
+            db.run('COMMIT');
+        } catch (error) { db.run('ROLLBACK'); throw error; }
+        let persisted = true;
+        try { const bytes = db.export(); await this._saveDatabaseToIndexedDB(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); }
+        catch (error) { persisted = false; console.warn('[Access ERP] Снимок не сохранён', error); }
+        return { id, rowCount: records.length, persisted };
+    }
+
+    static listAccessTables() {
+        if (!this.SQL || !this.db || typeof this.db.exec !== 'function') return [];
+        const db = this._requireAccessSqlite();
+        return (db.exec('SELECT id,source_file,table_name,columns_json,row_count FROM access_import_catalog ORDER BY id DESC')[0]?.values || []).map(([id, sourceFile, name, json, rowCount]) => ({ id, sourceFile, name, columns: JSON.parse(json), rowCount }));
+    }
+
+    static readImportedAccessTable(id, { query = '', limit = 250, offset = 0 } = {}) {
+        const db = this._requireAccessSqlite();
+        if (!Number.isSafeInteger(id) || id < 1) throw new Error('Некорректный ID таблицы Access');
+        const table = this.listAccessTables().find(t => t.id === id);
+        if (!table || !table.columns.every((c, i) => c.sqlName === `c${i}`)) throw new Error('Таблица Access не найдена или повреждена');
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10000 || !Number.isSafeInteger(offset) || offset < 0) throw new Error('Некорректная страница Access');
+        const filter = String(query || '');
+        const where = filter ? ' WHERE ' + table.columns.map(c => `instr(lower(CAST(${c.sqlName} AS TEXT)), lower(?)) > 0`).join(' OR ') : '';
+        const params = filter ? table.columns.map(() => filter) : [];
+        const totalCount = db.exec(`SELECT COUNT(*) FROM access_import_${id}${where}`, params)[0].values[0][0];
+        const values = db.exec(`SELECT ${table.columns.map(c => c.sqlName).join(',')} FROM access_import_${id}${where} ORDER BY _row LIMIT ? OFFSET ?`, [...params, limit, offset])[0]?.values || [];
+        return { table, totalCount, records: values.map(row => Object.fromEntries(table.columns.map((c, i) => [c.name, row[i]]))) };
+    }
+
     /**
      * Пакетная вставка или обновление товаров номенклатуры в одной транзакции
      * @param {Array<Object>} records 
@@ -238,7 +324,7 @@ export class SQLiteWasmService {
                     String(r.GTIN || r.gtin || '').trim(),
                     EncodingGuard.sanitizeText366(r.CNTR || r.cntr || 'Россия'),
                     EncodingGuard.sanitizeText366(r.FIRM || r.firm || '-'),
-                    parseInt(r.NDS || r.nds || 10, 10),
+                    parseInt(r.NDS ?? r.nds ?? 10, 10),
                     PharmaMath.cleanDecimal(r.REGPRC || r.regprc, 0.0),
                     String(r.NUMGTD || r.numgtd || 'б/гтд').trim()
                 ]);
@@ -258,21 +344,66 @@ export class SQLiteWasmService {
      * @param {string} ean13 
      * @returns {Object|null}
      */
-    static lookupByEan13(ean13) {
-        if (!this.db || !ean13) return null;
-        const cleanEan = String(ean13).replace(/\D/g, '').padStart(13, '0').slice(-13);
-
-        const stmt = this.db.prepare("SELECT * FROM products WHERE ean13 = ? LIMIT 1;");
-        stmt.bind([cleanEan]);
-
-        if (stmt.step()) {
-            const row = stmt.getAsObject();
-            stmt.free();
-            return row;
+    /** SELECT/WITH is enforced read-only by SQLite, not just by string matching. */
+    static async executeConsoleSql(text, { confirmed = false, limit = 10000 } = {}) {
+        const { sql, readOnly } = classifyConsoleSql(text);
+        if (!readOnly && !confirmed) throw new Error('Требуется подтверждение изменения базы данных');
+        if (!this.SQL || !this.db || typeof this.db.exec !== 'function') throw new Error('SQL-консоль требует локальный sql.js WASM');
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10000) throw new Error('Некорректный лимит результата');
+        const db = this.db;
+        if (readOnly) {
+            const prior = db.exec('PRAGMA query_only')[0]?.values[0][0] || 0;
+            let stmt;
+            db.run('PRAGMA query_only = ON');
+            try {
+                stmt = db.prepare(sql);
+                const columns = stmt.getColumnNames(), rows = [];
+                let truncated = false;
+                while (stmt.step()) { if (rows.length === limit) { truncated = true; break; } rows.push(stmt.get()); }
+                return { columns, rows, truncated, changed:0, readOnly:true };
+            } finally { try { stmt?.free(); } finally { db.run(`PRAGMA query_only = ${prior ? 'ON' : 'OFF'}`); } }
         }
+        // Transaction protects the built-in ERP schema and Access catalog.
+        this._requireAccessSqlite();
+        const required = ['products','documents','document_items','defectura_log','access_import_catalog'];
+        const before = db.exec("SELECT name, sql FROM sqlite_master WHERE type = 'table'")[0]?.values || [];
+        const protectedTables = before.filter(([name]) => required.includes(name));
+        const catalogBefore = this.listAccessTables();
+        db.run('BEGIN IMMEDIATE');
+        let changed;
+        try {
+            db.run(sql); changed = db.getRowsModified();
+            const after = new Map(db.exec("SELECT name, sql FROM sqlite_master WHERE type = 'table'")[0]?.values || []);
+            if (protectedTables.some(([name, definition]) => after.get(name) !== definition)) throw new Error('Нельзя удалять или изменять структуру служебных таблиц Mini-ERP');
+            // Catalog is managed by the application; users may delete imported tables,
+            // but direct catalog edits could break the Access explorer.
+            if (JSON.stringify(this.listAccessTables()) !== JSON.stringify(catalogBefore)) throw new Error('Каталог Access нельзя изменять напрямую');
+            for (const table of catalogBefore) {
+                const name = `access_import_${table.id}`;
+                if (!Number.isSafeInteger(table.id) || table.id < 1) throw new Error('Повреждён каталог Access');
+                if (!after.has(name)) db.run('DELETE FROM access_import_catalog WHERE id = ?', [table.id]);
+                else db.run('UPDATE access_import_catalog SET row_count = (SELECT COUNT(*) FROM ' + name + ') WHERE id = ?', [table.id]);
+            }
+            db.run('COMMIT');
+        } catch (error) { try { db.run('ROLLBACK'); } catch (_) {} throw error; }
+        let persisted = true;
+        try { const bytes = db.export(); await this._saveDatabaseToIndexedDB(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset+bytes.byteLength)); }
+        catch (error) { persisted = false; console.warn('[SQL console] snapshot:', error); }
+        return { columns:[], rows:[], changed, persisted, readOnly:false };
+    }
 
-        stmt.free();
-        return null;
+    static lookupByEan13(ean13) {
+        const cleanEan = String(ean13 ?? '').trim();
+        if (!this.db || !/^\d{13}$/.test(cleanEan) || (!GS1BarcodeValidator.validateEan13(cleanEan) || GS1BarcodeValidator.isPlaceholderBarcode(cleanEan))) return null;
+        const stmt = this.db.prepare("SELECT * FROM products WHERE ean13 = ? LIMIT 2;");
+        try {
+            stmt.bind([cleanEan]);
+            if (!stmt.step()) return null;
+            const row = stmt.getAsObject();
+            // Ambiguous EAN is not safe for automatic filling.
+            if (stmt.step()) return null;
+            return row;
+        } finally { stmt.free(); }
     }
 
     /**

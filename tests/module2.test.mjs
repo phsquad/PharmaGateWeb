@@ -241,5 +241,5 @@ test('Разметка, CSS и Service Worker: контролы, размеры,
     assert(html.indexOf('id="gridQuickFilters"')<html.indexOf('id="tabulatorGridContainer"'));
     for(const [size,px] of [['sm',11],['md',13],['lg',15]]) assert.match(css,new RegExp(`grid-font-${size}.*${px}px`));
     assert.match(css,/font-variant-numeric:\s*tabular-nums/); assert.match(css,/grid-target-pulse 500ms ease-in-out 3/);
-    assert.match(sw,/pharmagate-pwa-v2026\.2\.18/); for (const file of ['css/tabulator_custom.css','js/app.js','js/domain/flk_engine.js','js/ui/grid_controller.js','js/engine/subsystem_kernel.js']) assert(sw.includes(`'./${file}'`));
+    assert.match(sw,/pharmagate-pwa-v2026\.2\.20/); for (const file of ['css/tabulator_custom.css','js/app.js','js/domain/flk_engine.js','js/ui/grid_controller.js','js/engine/subsystem_kernel.js']) assert(sw.includes(`'./${file}'`));
 });

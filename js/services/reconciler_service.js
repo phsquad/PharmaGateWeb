@@ -1,171 +1,108 @@
 /**
- * js/services/reconciler_service.js - Каскадная сверка Заказ <-> Накладная (5 уровней) + генератор otkaz.dbf.
- * 
- * Developed by Alexander Talents Agency
- * Support: phsquad@internet.ru
- * © 2026 Alexander Talents Agency. All Rights Reserved.
+ * Каскадная сверка Заказ ↔ Накладная; генератор otkaz.dbf.
+ * Developed by Alexander Talents Agency © 2026.
  */
-
 import { PharmaMath } from '../engine/pharma_math.js';
 import { DateEngine } from '../engine/date_engine.js';
 import { EncodingGuard } from '../engine/text_engine.js';
 import { WebDBFEngine, DBFFieldDescriptor } from '../engine/dbf_engine.js';
 import { OtkazFormatDriver } from '../domain/formats/otkaz_format.js';
 
+const identity = r => ({ code: EncodingGuard.sanitizeCodepstProtek(r.CODEPST), ean: String(r.EAN13 ?? '').trim(), name: String(r.NAME ?? '').trim().toLowerCase() });
+const qty = r => PharmaMath.cleanDecimal(r.QNT, NaN);
+const price = (r, order) => { const primary = order ? r.PRICE : r.PRICE2; const secondary = order ? r.PRICE2 : r.PRICE; return PharmaMath.cleanDecimal(primary != null && String(primary).trim() !== '' ? primary : secondary, NaN); };
+const delta = n => Math.round(n * 1e8) / 1e8;
+
 export class ReconcilerService {
     static reconcile(orderRecords, naklRecords, priceTolerance = 0.01) {
-        const discrepancies = [];
-        const otkazRecords = [];
+        for (const [label, rows, isOrder] of [['Заказ',orderRecords,true],['Накладная',naklRecords,false]]) for (const [i,r] of rows.entries()) {
+            const q = qty(r), p = price(r,isOrder);
+            if (!Number.isFinite(q) || q < 0 || (isOrder && q === 0) || !Number.isFinite(p) || p < 0) throw new Error(`${label}, строка ${i+1}: необходимо корректное количество и цена`);
+        }
+        const discrepancies = [], otkazRecords = [];
         const todayIso = new Date().toISOString().split('T')[0];
-
-        let totalOrderedSum = 0.0;
-        let totalDeliveredSum = 0.0;
-        let totalRefusedSum = 0.0;
-
-        // 1. Индексация Накладной
-        const naklByCode = new Map();
-        const naklByEan = new Map();
-        const naklByName = new Map();
-
-        naklRecords.forEach((r, idx) => {
-            const code = EncodingGuard.sanitizeCodepstProtek(r.CODEPST);
-            const ean = String(r.EAN13 || '').trim();
-            const name = String(r.NAME || '').trim().toLowerCase();
-            const sum = PharmaMath.cleanDecimal(r.SUMSTR) || (PharmaMath.cleanDecimal(r.QNT) * PharmaMath.cleanDecimal(r.PRICE2));
-            totalDeliveredSum += sum;
-
-            if (code) naklByCode.set(code, { record: r, idx });
-            if (ean) naklByEan.set(ean, { record: r, idx });
-            if (name) naklByName.set(name, { record: r, idx });
+        let totalOrderedSum = 0, totalDeliveredSum = 0, totalRefusedSum = 0;
+        const indices = {code:new Map(), ean:new Map(), name:new Map()};
+        const lots = naklRecords.map((record, idx) => {
+            const keys = identity(record), q = qty(record), p = price(record, false);
+            totalDeliveredSum += record.SUMSTR != null && String(record.SUMSTR).trim() !== '' ? PharmaMath.cleanDecimal(record.SUMSTR) : q*p;
+            const lot = { record, idx, keys, remaining:q, price:p, lastOrder:null };
+            for (const key of Object.keys(indices)) if (keys[key]) {
+                if (!indices[key].has(keys[key])) indices[key].set(keys[key], []);
+                indices[key].get(keys[key]).push(lot);
+            }
+            return lot;
         });
-
-        const matchedNaklIndices = new Set();
-
-        // 2. Каскадная сверка позиций Заказа
-        orderRecords.forEach(ord => {
-            const code = EncodingGuard.sanitizeCodepstProtek(ord.CODEPST);
-            const ean = String(ord.EAN13 || '').trim();
-            const name = String(ord.NAME || `Товар ${code}`).trim();
-            const nameLower = name.toLowerCase();
-
-            const ordQnt = PharmaMath.cleanDecimal(ord.QNT, 1.0);
-            const ordPrice = PharmaMath.cleanDecimal(ord.PRICE || ord.PRICE2, 0.0);
-            totalOrderedSum += (ordQnt * ordPrice);
-
-            let matched = null;
-            if (code && naklByCode.has(code)) matched = naklByCode.get(code);
-            else if (ean && naklByEan.has(ean)) matched = naklByEan.get(ean);
-            else if (nameLower && naklByName.has(nameLower)) matched = naklByName.get(nameLower);
-
-            if (matched) {
-                matchedNaklIndices.add(matched.idx);
-                const naklRec = matched.record;
-                const naklQnt = PharmaMath.cleanDecimal(naklRec.QNT, 1.0);
-                const naklPrice = PharmaMath.cleanDecimal(naklRec.PRICE2 || naklRec.PRICE, 0.0);
-
-                // Перепоставка
-                if (naklQnt > ordQnt) {
-                    const diffQnt = naklQnt - ordQnt;
-                    discrepancies.push({
-                        type: 'OVER_DELIVERY',
-                        severity: 'CRITICAL',
-                        code, name,
-                        message: `ПЕРЕПОСТАВКА [${code}]: Заказано ${ordQnt} шт., поставлено ${naklQnt} шт. (Излишек: +${diffQnt} шт.)`
-                    });
-                }
-                // Недопоставка
-                else if (naklQnt < ordQnt) {
-                    const refusedQnt = ordQnt - naklQnt;
-                    const refusedSum = PharmaMath.roundMoney(refusedQnt * ordPrice);
-                    totalRefusedSum += refusedSum;
-
-                    discrepancies.push({
-                        type: 'UNDER_DELIVERY',
-                        severity: 'WARNING',
-                        code, name,
-                        message: `НЕДОПОСТАВКА [${code}]: Заказано ${ordQnt} шт., поставлено ${naklQnt} шт. (Отказ: ${refusedQnt} шт. на ${refusedSum.toFixed(2)} руб.)`
-                    });
-
-                    otkazRecords.push({
-                        NUMZ: parseInt(ord.NUMZ, 10) || 1,
-                        DATEZ: DateEngine.parseAnyDate(ord.DATEZ) || todayIso,
-                        CODEPST: code,
-                        DATEEXP: todayIso,
-                        PODR: String(ord.PODR || 'Аптека'),
-                        QNT: refusedQnt,
-                        PRICE: ordPrice,
-                        PODRCD: String(ord.PODRCD || '001')
-                    });
-                }
-
-                // Расхождение цен
-                if (Math.abs(naklPrice - ordPrice) > priceTolerance && ordPrice > 0) {
-                    discrepancies.push({
-                        type: 'PRICE_MISMATCH',
-                        severity: 'WARNING',
-                        code, name,
-                        message: `ИЗМЕНЕНИЕ ЦЕНЫ [${code}]: Заказ = ${ordPrice.toFixed(2)} руб. ➔ Накладная = ${naklPrice.toFixed(2)} руб.`
-                    });
-                }
+        const orders = orderRecords.map(record => {
+            const keys = identity(record), q = qty(record), p = price(record,true);
+            const item = {record, keys, ordered:q, delivered:0, price:p, priceChanges:new Map()};
+            totalOrderedSum += q*p;
+            // Strongest available key first. Never fall through just because a matching lot is exhausted.
+            let candidates = [];
+            for (const key of ['code','ean','name']) if (keys[key] && indices[key].has(keys[key])) { candidates = indices[key].get(keys[key]); break; }
+            for (const lot of candidates) {
+                // A fallback name/EAN may not override a conflicting supplied stronger identifier.
+                if (keys.code && lot.keys.code && keys.code !== lot.keys.code) continue;
+                if ((!keys.code || !lot.keys.code) && keys.ean && lot.keys.ean && keys.ean !== lot.keys.ean) continue;
+                // Remember an association even if this lot is only surplus.
+                if (lot.lastOrder === null) lot.lastOrder = item;
+                const take = Math.min(lot.remaining, Math.max(0, delta(q-item.delivered)));
+                if (take <= 0) continue;
+                lot.remaining = delta(lot.remaining-take);
+                item.delivered = delta(item.delivered+take);
+                lot.lastOrder = item;
+                if (p > 0 && Math.abs(delta(lot.price-p)) > priceTolerance) item.priceChanges.set(lot.price, (item.priceChanges.get(lot.price)||0)+take);
+            }
+            return item;
+        });
+        // Attribute each unallocated unit exactly once, including split deliveries and repeated order lines.
+        for (const lot of lots) {
+            if (lot.remaining <= 0) continue;
+            if (lot.lastOrder) {
+                lot.lastOrder.delivered = delta(lot.lastOrder.delivered + lot.remaining);
+                const o = lot.lastOrder;
+                if (o.price > 0 && Math.abs(delta(lot.price-o.price)) > priceTolerance) o.priceChanges.set(lot.price, (o.priceChanges.get(lot.price)||0)+lot.remaining);
             } else {
-                // Полный отказ
-                const refusedSum = PharmaMath.roundMoney(ordQnt * ordPrice);
-                totalRefusedSum += refusedSum;
-
-                discrepancies.push({
-                    type: 'MISSING_ITEM',
-                    severity: 'CRITICAL',
-                    code, name,
-                    message: `ПОЛНЫЙ ОТКАЗ [${code}]: Позиция '${name}' (${ordQnt} шт.) полностью отсутствует в накладной!`
-                });
-
-                otkazRecords.push({
-                    NUMZ: parseInt(ord.NUMZ, 10) || 1,
-                    DATEZ: DateEngine.parseAnyDate(ord.DATEZ) || todayIso,
-                    CODEPST: code,
-                    DATEEXP: todayIso,
-                    PODR: String(ord.PODR || 'Аптека'),
-                    QNT: ordQnt,
-                    PRICE: ordPrice,
-                    PODRCD: String(ord.PODRCD || '001')
-                });
+                discrepancies.push({type:'UNORDERED_ITEM',severity:'CRITICAL',badge:'Излишек',code:lot.keys.code,name:String(lot.record.NAME || lot.keys.code),ordered:0,delivered:lot.remaining,difference:lot.remaining,message:'Незаказанный товар в накладной'});
             }
-        });
-
-        // 3. Незаказанные товары в накладной
-        naklRecords.forEach((r, idx) => {
-            if (!matchedNaklIndices.has(idx)) {
-                const code = EncodingGuard.sanitizeCodepstProtek(r.CODEPST);
-                const name = String(r.NAME || `Товар ${code}`);
-                const qnt = PharmaMath.cleanDecimal(r.QNT, 1.0);
-                discrepancies.push({
-                    type: 'UNORDERED_ITEM',
-                    severity: 'CRITICAL',
-                    code, name,
-                    message: `НЕЗАКАЗАННЫЙ ТОВАР [${code}]: Позиция '${name}' (${qnt} шт.) отсутствует в заказе!`
-                });
+        }
+        let underCount = 0;
+        for (const item of orders) {
+            const {record:r, keys, ordered, delivered} = item;
+            const difference = delta(delivered-ordered);
+            const base = {code:keys.code,name:String(r.NAME || keys.code),ordered,delivered,difference,orderPrice:item.price};
+            if (difference < 0) {
+                underCount++;
+                const missing = -difference, sum = PharmaMath.roundMoney(missing*item.price);
+                totalRefusedSum += sum;
+                discrepancies.push({...base,type:delivered === 0 ? 'MISSING_ITEM':'UNDER_DELIVERY',severity:delivered === 0?'CRITICAL':'WARNING',badge:'Недостача',message:`Не поставлено ${missing} шт. на ${sum.toFixed(2)} руб.`});
+                otkazRecords.push({ NUMZ:r.NUMZ ?? null, DATEZ:DateEngine.parseAnyDate(r.DATEZ) || null, CODEPST:keys.code, DATEEXP:todayIso, PODR:String(r.PODR ?? ''), QNT:missing, PRICE:item.price, PODRCD:String(r.PODRCD ?? '') });
+            } else if (difference > 0) {
+                discrepancies.push({...base,type:'OVER_DELIVERY',severity:'CRITICAL',badge:'Излишек',message:`Перепоставка: +${difference} шт.`});
             }
-        });
-
-        const totalOrderPos = Math.max(1, orderRecords.length);
-        const undeliveredCount = discrepancies.filter(d => d.type === 'MISSING_ITEM' || d.type === 'UNDER_DELIVERY').length;
-        const fulfillmentRate = Math.round(((totalOrderPos - undeliveredCount) / totalOrderPos) * 100);
-
-        return {
-            orderedPositions: orderRecords.length,
-            deliveredPositions: naklRecords.length,
-            fulfillmentRatePercent: Math.max(0, fulfillmentRate),
-            totalOrderedSum: PharmaMath.roundMoney(totalOrderedSum),
-            totalDeliveredSum: PharmaMath.roundMoney(totalDeliveredSum),
-            totalRefusedSum: PharmaMath.roundMoney(totalRefusedSum),
-            discrepancies,
-            otkazRecords
-        };
+            for (const [actual, count] of item.priceChanges) discrepancies.push({...base,type:'PRICE_MISMATCH',severity:'WARNING',badge:'Цена уплыла',actualPrice:actual,priceDifference:PharmaMath.roundMoney(actual-item.price),message:`Заказ ${item.price.toFixed(2)} → поставка ${actual.toFixed(2)} руб. (${delta(count)} шт.)`});
+        }
+        return { orderedPositions:orderRecords.length, deliveredPositions:naklRecords.length,
+            fulfillmentRatePercent:orderRecords.length?Math.round((orderRecords.length-underCount)/orderRecords.length*100):0,
+            totalOrderedSum:PharmaMath.roundMoney(totalOrderedSum), totalDeliveredSum:PharmaMath.roundMoney(totalDeliveredSum), totalRefusedSum:PharmaMath.roundMoney(totalRefusedSum), discrepancies, otkazRecords };
     }
 
     static saveOtkazDBF(otkazRecords) {
         const schema = OtkazFormatDriver.getSchema();
+        for (const [i,r] of otkazRecords.entries()) {
+            if (!/^\d{1,15}$/.test(String(r.NUMZ ?? '')) || !Number.isSafeInteger(Number(r.NUMZ)) || Number(r.NUMZ) <= 0 || !String(r.CODEPST ?? '').trim() || !Number.isFinite(Number(r.QNT)) || Number(r.QNT) <= 0 || !Number.isFinite(Number(r.PRICE)) || Number(r.PRICE) < 0) throw new Error(`Строка отказа ${i+1}: проверьте NUMZ, CODEPST, QNT и PRICE заказа`);
+        }
         const normalized = OtkazFormatDriver.serializeForDbf(otkazRecords, schema);
+        for (const [i,r] of normalized.entries()) for (const f of schema.fields) {
+            const v = r[f.name];
+            if (f.type === 'N') {
+                const n = Number(v), formatted = n.toFixed(f.decimal);
+                if (!Number.isFinite(n) || formatted.length > f.length || Math.abs(n-Number(formatted)) > 1e-8) throw new Error(`Строка отказа ${i+1}: ${f.name} не помещается в DBF без потери точности`);
+            } else if (f.type === 'C') {
+                const text = String(v ?? '').trim(), bytes = WebDBFEngine.encodeCP866(text);
+                if (bytes.length > f.length || WebDBFEngine.decodeCP866(bytes) !== text) throw new Error(`Строка отказа ${i+1}: ${f.name} не представимо в CP866/DBF`);
+            }
+        }
         const fields = schema.fields.map(f => new DBFFieldDescriptor(f.name, f.type, f.length, f.decimal));
         return WebDBFEngine.writeDBF(fields, normalized, OtkazFormatDriver.defaultEncoding);
     }

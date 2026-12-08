@@ -18,21 +18,25 @@
 
 import { APP_CONFIG } from './engine/app_config.js';
 import { SubsystemKernel } from './engine/subsystem_kernel.js';
+import { schemaTemplate, byteMeter, enrichEanRow, parseWizardScan, wizardPrice } from './domain/editor_tools.js';
+import { JNVLP_REGIONAL_REGISTRY } from './domain/jnvlp_regions.js';
 import { getNaklSchema, FieldRule, ValidationIssue } from './domain/models.js';
 import { FormatRegistry } from './domain/formats/format_registry.js';
 import { ProfileManager } from './domain/network_profiles.js';
 import { FLKEngine } from './domain/flk_engine.js';
 import { CommercialGuard } from './domain/commercial_guard.js';
 import { ActionInspectorEngine, ProposedAction } from './domain/action_inspector_engine.js';
+import { AccessWasmDriver, AccessDatabaseError } from './services/access_wasm_driver.js';
+import { accessFileName, accessText, selectAccessFormat, makeAccessDbf, makeAccessWorkbook } from './services/access_transfer.js';
 import { UniversalImporter } from './services/universal_importer.js';
 import { WebDBFEngine, DBFFieldDescriptor } from './engine/dbf_engine.js';
 import { HistoryManager } from './engine/history_manager.js';
 import { Torg12ExcelGenerator, UpdFns970Generator } from './services/export_service.js';
 import { ReconcilerService } from './services/reconciler_service.js';
-import { SQLiteWasmService } from './services/sqlite_wasm_service.js';
+import { SQLiteWasmService, classifyConsoleSql } from './services/sqlite_wasm_service.js';
 import { SessionCacheManager } from './services/session_cache.js';
 import { DbfDoctorEngine } from './engine/dbf_doctor_engine.js';
-import { DataMatrixParser, EncodingGuard } from './engine/text_engine.js';
+import { EncodingGuard } from './engine/text_engine.js';
 import { DateEngine } from './engine/date_engine.js';
 import { PharmaMath, GS1BarcodeValidator } from './engine/pharma_math.js';
 import { PharmaVocabulary, PharmacyBranch } from './domain/pharma_vocab.js';
@@ -127,6 +131,7 @@ export class PharmaGateWebOS {
         // 6. Инициализация основной таблицы Tabulator с текущим драйвером
         this.mainGrid = new GridController("#tabulatorGridContainer", {
             driver: this.driver,
+            onEanLookup: (row, schema) => enrichEanRow(row, ean => SQLiteWasmService.lookupByEan13(ean), schema),
             onDataChanged: (updatedRecords, patch = null) => {
                 if (patch) {
                     this.history.pushPatch(patch);
@@ -135,6 +140,8 @@ export class PharmaGateWebOS {
                 this.records = updatedRecords;
                 this._isDirtySinceSnapshot = true;
                 this._revalidateDocument();
+                const schemaWindow = document.getElementById('winSchema');
+                if (schemaWindow && !schemaWindow.classList.contains('minimized')) this._renderSchemaDesigner();
             },
             onSelectionChanged: (selectedRows) => {
                 this._updateSelectionStatus(selectedRows);
@@ -962,9 +969,14 @@ export class PharmaGateWebOS {
         }
         if (winId === 'winDb') {
             await this._ensureErpReady();
-            this._refreshErpTable();
+            this._refreshErpTable(document.getElementById('erpSearchInput')?.value || '');
         }
         if (winId === 'winSchema') this._renderSchemaDesigner();
+        if (winId === 'winWizard') {
+            const region = document.getElementById('wzRegion');
+            if (region) region.value = this.metaHeader?.REGION_CODE || '';
+            this._updateWizardPrice();
+        }
         if (winId === 'winKb') {
             if (!this._kbRendered) {
                 this._kbRendered = true;
@@ -981,6 +993,7 @@ export class PharmaGateWebOS {
         if (winId === 'winInspector') this._renderActionInspector();
         if (winId === 'winReconcile') {
             await this._ensureErpReady();
+            if (this.orderRecords?.length) { try { this._runReconciliation(false); } catch (error) { this._showToast(`❌ Сверка: ${error.message}`); } }
             if (this.reconcilerGrid) {
                 try { this.reconcilerGrid.redraw(); } catch (_) {}
             }
@@ -1418,6 +1431,9 @@ export class PharmaGateWebOS {
             ? FormatRegistry.getById(driverOrId)
             : (driverOrId || FormatRegistry.getById('nakl'));
 
+        this._schemaTemplateDraft = null;
+        const templateSelector = document.getElementById('schemaTemplateSelect');
+        if (templateSelector) templateSelector.value = '';
         this.driver = nextDriver;
         this.schema = customSchema || this.driver.getSchema();
         this.activeEncoding = this.driver.defaultEncoding || 'cp866';
@@ -2143,6 +2159,13 @@ export class PharmaGateWebOS {
      * @param {File|Blob} file 
      */
     async loadFile(file) {
+        if (this._accessBusy) { this._showToast('Операция Access ещё выполняется.'); return; }
+        if (AccessWasmDriver.isAccessFile(file?.name)) {
+            try { await this._openAccessExplorer(file); }
+            catch (e) { console.error(e); this._showToast(`❌ Access: ${e.message}`); }
+            return;
+        }
+        this._closeAccessExplorer();
         try {
             let result;
             try {
@@ -2221,6 +2244,135 @@ export class PharmaGateWebOS {
         } catch (e) {
             console.error(e);
             this._showToast(`❌ Ошибка чтения файла: ${e.message}`);
+        }
+    }
+
+    // Access operations run in an isolated JS worker; no backend or WASM reader.
+    _runAccessWorker(action, buffer, tableName = null) {
+        return new Promise((resolve, reject) => {
+            let worker;
+            try { worker = new Worker(new URL('./workers/access_worker.js', import.meta.url), { type: 'module' }); }
+            catch (error) { reject(new Error('Браузер не поддерживает локальные ES-модули Worker.', { cause: error })); return; }
+            let finished = false;
+            const finish = (error, value) => {
+                if (finished) return;
+                finished = true; clearTimeout(timer); worker.terminate();
+                if (error) reject(error); else resolve(value);
+            };
+            const timer = setTimeout(() => finish(new Error('Превышено время чтения Access (120 с). Возможно, база слишком велика или повреждена.')), 120000);
+            worker.onmessage = ({ data }) => data?.ok ? finish(null, data.value) : finish(new AccessDatabaseError(data?.code || 'READ', data?.message || 'Ошибка чтения Access'));
+            worker.onerror = () => finish(new Error('Не удалось запустить локальный Access Worker. Проверьте установку модуля.'));
+            worker.onmessageerror = () => finish(new Error('Ошибка передачи результата Access.'));
+            // Do not transfer the session buffer: all four actions need the original bytes.
+            try { worker.postMessage({ action, buffer, tableName }); }
+            catch (error) { finish(error); }
+        });
+    }
+
+    _closeAccessExplorer() {
+        const modal = document.getElementById('accessExplorerModal');
+        if (modal?.open) modal.close();
+        this._accessSession = null;
+        document.getElementById('accessExplorerTables')?.replaceChildren();
+    }
+
+    async _openAccessExplorer(file) {
+        if (this._accessBusy) return;
+        this._closeAccessExplorer();
+        const modal = document.getElementById('accessExplorerModal');
+        const list = document.getElementById('accessExplorerTables');
+        const status = document.getElementById('accessExplorerStatus');
+        const close = document.getElementById('accessExplorerClose');
+        if (!modal || !list || !status || !close) throw new Error('Не установлена разметка Access Explorer.');
+        this._accessBusy = true; close.disabled = true;
+        document.getElementById('accessExplorerFile').textContent = file.name;
+        status.textContent = 'Чтение каталога и подсчёт записей…';
+        close.onclick = () => { if (!this._accessBusy) this._closeAccessExplorer(); };
+        modal.oncancel = event => { event.preventDefault(); if (!this._accessBusy) this._closeAccessExplorer(); };
+        try {
+            modal.showModal();
+            const buffer = await file.arrayBuffer();
+            const info = await this._runAccessWorker('inspect', buffer);
+            this._accessSession = { buffer, fileName: file.name, info };
+            status.textContent = `${info.format} · ${info.tables.length} локальных таблиц${info.linkedTables?.length ? ` · ${info.linkedTables.length} связанных таблиц пропущено (данные вне файла)` : ''}`;
+            if (!info.tables.length) status.textContent += ' · Пользовательских таблиц нет.';
+            for (const table of info.tables) {
+                const card = document.createElement('article'); card.className = 'access-explorer-table';
+                const title = document.createElement('h3'); title.textContent = table.name;
+                const count = document.createElement('p'); count.textContent = table.rowCount == null ? 'Число строк неизвестно' : `${table.rowCount.toLocaleString('ru-RU')} строк · ${table.columns.length} полей`;
+                const details = document.createElement('details');
+                const summary = document.createElement('summary'); summary.textContent = 'Схема колонок';
+                const schema = document.createElement('div'); schema.className = 'access-explorer-schema';
+                schema.textContent = table.columns.map(c => `${c.name} — ${c.type}${c.size ? ` (${c.size})` : ''}`).join('\n');
+                details.append(summary, schema); card.append(title, count, details);
+                if (table.error) { const error = document.createElement('p'); error.textContent = table.error; card.append(error); }
+                const actions = document.createElement('div'); actions.className = 'access-explorer-actions';
+                for (const [action, label] of [['edi','Открыть в EDI-редакторе'], ['sqlite','Загрузить в SQLite Mini-ERP'], ['dbf','Экспорт в DBF'], ['xlsx','Экспорт в XLSX']]) {
+                    const button = document.createElement('button'); button.type = 'button'; button.textContent = label;
+                    button.disabled = Boolean(table.error || !table.columns.length); button.dataset.unavailable = button.disabled ? '1' : '0';
+                    button.onclick = () => this._accessTableAction(table, action); actions.append(button);
+                }
+                card.append(actions); list.append(card);
+            }
+        } catch (error) { status.textContent = error.message; throw error; }
+        finally { this._accessBusy = false; close.disabled = false; }
+    }
+
+    async _accessTableAction(table, action) {
+        const session = this._accessSession;
+        if (!session || this._accessBusy || table.error || !session.info.tables.includes(table)) return;
+        const modal = document.getElementById('accessExplorerModal');
+        const status = document.getElementById('accessExplorerStatus');
+        const buttons = Array.from(modal.querySelectorAll('button'));
+        this._accessBusy = true; buttons.forEach(b => b.disabled = true);
+        status.textContent = `Чтение таблицы «${table.name}»…`;
+        let completed = false;
+        try {
+            const records = await this._runAccessWorker('read', session.buffer, table.name);
+            if (records.length !== table.rowCount) throw new Error('Число записей не совпало с результатом инспекции. Импорт остановлен.');
+            const stem = `${accessFileName(session.fileName.replace(/\.(mdb|accdb)$/i, ''))}_${accessFileName(table.name)}`;
+            if (action === 'edi') {
+                const driver = selectAccessFormat(table, records, session.fileName);
+                const schema = driver.getSchema();
+                // A native dialog is in the top layer; hide it before displaying the existing mapper.
+                modal.close();
+                const mapped = await ColumnMapperModal.open({ rawHeaders: table.columns.map(c => c.name), rawRecords: records.map(row => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v instanceof Uint8Array || typeof v === 'bigint' ? accessText(v) : v]))), schema, fileName: `${session.fileName} / ${table.name}`, preserveMissing: true });
+                if (!mapped) { status.textContent = 'Импорт отменён. Исходный документ не изменён.'; return; }
+                this.history.clear(); this._updateUndoCounter?.();
+                this.records = mapped.map(r => driver.normalizeRecord(r, schema)); this.metaHeader = {};
+                this._isDirtySinceSnapshot = true; this.activeFileName = `${stem}.dbf`;
+                if (driver.id === 'nakl') {
+                    const detected = ProfileManager.detectBestProfile(schema.fields.map(f => f.name), this.records, this.metaHeader);
+                    if (detected) { this.activeProfileKey = detected; const select = document.getElementById('profileSelect'); if (select) select.value = detected; }
+                }
+                this.setFormatDriver(driver, schema); this.activeEncoding = 'cp1251';
+                this._hideFormatHint();
+                const badge = document.getElementById('winEditorFileBadge'); if (badge) badge.textContent = `${session.fileName} / ${table.name}`;
+                this.openApp('winEditor'); this._revalidateDocument(true);
+                this._showToast(`✅ Access → EDI: ${mapped.length} строк (${driver.title}).`); completed = true;
+            } else if (action === 'sqlite') {
+                const result = await SQLiteWasmService.importAccessTable(session.fileName, table, records);
+                this._erpSqlResult = null; this._erpAccessId = result.id; this._erpAccessOffset = 0;
+                const search = document.getElementById('erpSearchInput'); if (search) search.value = '';
+                this.openApp('winDb');
+                this._showToast(`✅ SQLite: ${result.rowCount} строк.${result.persisted ? '' : ' ⚠️ Снимок IndexedDB не сохранён.'}`); completed = true;
+            } else if (action === 'dbf') {
+                const { buffer, aliases } = makeAccessDbf(table.columns, records);
+                WebDBFEngine.downloadAsFile(buffer, `${stem}.dbf`);
+                const renamed = aliases.filter(a => a.source !== a.dbf);
+                status.textContent = `DBF CP1251: ${records.length} строк. ${renamed.length ? 'Имена полей: ' + renamed.map(a => `${a.source} → ${a.dbf}`).join('; ') + '. ' : ''}NULL и пустые текстовые значения неразличимы в DBF.`;
+            } else if (action === 'xlsx') {
+                const workbook = makeAccessWorkbook(window.XLSX, table.name, table.columns, records);
+                window.XLSX.writeFile(workbook, `${stem}.xlsx`); status.textContent = `XLSX: ${records.length} строк.`;
+            } else throw new Error('Неизвестное действие Access');
+        } catch (error) { console.error(error); status.textContent = error.message; this._showToast(`❌ Access: ${error.message}`); }
+        finally {
+            this._accessBusy = false;
+            if (completed) this._closeAccessExplorer();
+            else {
+                buttons.forEach(b => b.disabled = b.dataset.unavailable === '1');
+                if (!modal.open && this._accessSession === session) modal.showModal();
+            }
         }
     }
 
@@ -2347,29 +2499,61 @@ export class PharmaGateWebOS {
     // 5. КОНСТРУКТОР СХЕМЫ (ACCESS & DBASE TABLE DESIGNER)
     // =========================================================================
 
+    _designerSchema() { return this._schemaTemplateDraft?.schema || this.schema; }
+    _designerEncoding() {
+        const profile = ProfileManager.getProfile(this._schemaTemplateDraft?.profileKey || this.activeProfileKey);
+        return profile.dbfFields ? profile.targetEncoding : this.crossPlatform?.activeEncoding || (this._schemaTemplateDraft ? FormatRegistry.getById(this._schemaTemplateDraft.driverId).defaultEncoding : this.driver?.defaultEncoding) || 'cp866';
+    }
+
+    _loadSchemaTemplate(key) {
+        if (!key) { this._schemaTemplateDraft = null; this._renderSchemaDesigner(); return true; }
+        if (this._designerSchema().fields.length && !confirm('Заменить текущую структуру в конструкторе? Данные документа останутся без изменений до применения.')) return false;
+        this._schemaTemplateDraft = { ...schemaTemplate(key), key };
+        this._renderSchemaDesigner();
+        return true;
+    }
+
     _bindSchemaDesigner() {
+        document.getElementById('schemaTemplateSelect')?.addEventListener('change', e => {
+            try {
+                if (!this._loadSchemaTemplate(e.target.value)) e.target.value = this._schemaTemplateDraft?.key || '';
+            } catch (error) { e.target.value = this._schemaTemplateDraft?.key || ''; this._showToast(`❌ ${error.message}`); }
+        });
         document.getElementById('btnSchemaAddRow')?.addEventListener('click', () => {
             const name = prompt("Имя поля dBase (до 10 знаков ASCII):", "NEW_FIELD");
             if (name && name.trim()) {
                 const clean = name.trim().toUpperCase().slice(0, 10);
-                this.schema.fields.push(new FieldRule(clean, "C", 50, 0, false, clean));
+                this._designerSchema().fields.push(new FieldRule(clean, "C", 50, 0, false, clean));
                 this._renderSchemaDesigner();
                 this._showToast(`➕ Поле '${clean}' добавлено в спецификацию!`);
             }
         });
 
         document.getElementById('btnSchemaApplyToDoc')?.addEventListener('click', () => {
-            this.mainGrid?.initGrid(this.schema, this.records, this.issues, this.driver);
-            this._revalidateDocument(true);
+            const draft = this._schemaTemplateDraft;
+            if (draft) {
+                if (this.records.length && !confirm('Применить шаблон к существующим строкам? Значения сохранятся, но некоторые колонки могут скрыться или потребовать заполнения.')) return;
+                this.activeProfileKey = draft.profileKey;
+                const profile = document.getElementById('profileSelect');
+                if (profile) profile.value = draft.profileKey;
+                const tray = document.getElementById('traySummaryNet');
+                if (tray) tray.textContent = ProfileManager.getProfile(draft.profileKey).title;
+                this.setFormatDriver(draft.driverId, draft.schema);
+                this._renderSchemaDesigner();
+            } else {
+                this.mainGrid?.initGrid(this.schema, this.records, this.issues, this.driver);
+                this._revalidateDocument(true);
+            }
+            this._isDirtySinceSnapshot = true;
             this._showToast("✅ Структура полей применена к активному документу!");
         });
 
         document.getElementById('btnDbfDoctorAutoFix')?.addEventListener('click', () => {
-            const audit = DbfDoctorEngine.analyzeSchemaVsData(this.schema, this.records);
+            const audit = DbfDoctorEngine.analyzeSchemaVsData(this._designerSchema(), this.records, this._designerEncoding());
             let fixed = 0;
             audit.forEach(item => {
                 if (item.status === 'OVERFLOW' || item.status === 'CRITICAL_TIGHT') {
-                    const f = this.schema.fields.find(field => field.name === item.fieldName);
+                    const f = this._designerSchema().fields.find(field => field.name === item.fieldName);
                     if (f) { f.length = item.recommendedLength; fixed++; }
                 }
             });
@@ -2378,11 +2562,11 @@ export class PharmaGateWebOS {
         });
 
         document.getElementById('btnDbfDoctorCompact')?.addEventListener('click', () => {
-            const audit = DbfDoctorEngine.analyzeSchemaVsData(this.schema, this.records);
+            const audit = DbfDoctorEngine.analyzeSchemaVsData(this._designerSchema(), this.records, this._designerEncoding());
             let comp = 0;
             audit.forEach(item => {
                 if (item.status === 'WASTE' && item.type === 'C') {
-                    const f = this.schema.fields.find(field => field.name === item.fieldName);
+                    const f = this._designerSchema().fields.find(field => field.name === item.fieldName);
                     if (f) { f.length = item.recommendedLength; comp++; }
                 }
             });
@@ -2395,11 +2579,14 @@ export class PharmaGateWebOS {
         const tbody = document.getElementById('schemaDesignerTableBody');
         if (!tbody) return;
 
-        const audit = DbfDoctorEngine.analyzeSchemaVsData(this.schema, this.records);
+        const audit = DbfDoctorEngine.analyzeSchemaVsData(this._designerSchema(), this.records, this._designerEncoding());
         const auditMap = new Map(audit.map(a => [a.fieldName, a]));
 
-        tbody.innerHTML = this.schema.fields.map((f, idx) => {
+        const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+        tbody.innerHTML = this._designerSchema().fields.map((f, idx) => {
             const a = auditMap.get(f.name) || { maxActualLength: 0, status: "OPTIMAL" };
+            const meter = byteMeter(a, f.length);
+            const meterText = `${meter.used}/${meter.capacity} б · ${Number(meter.percent.toFixed(2))}%`;
             const isOverflow = a.status === 'OVERFLOW';
             const colorClass = isOverflow ? 'text-red-400 font-bold' : (a.status === 'WASTE' ? 'text-amber-400' : 'text-slate-300');
             const badge = isOverflow ? '🔴 OVERFLOW' : (a.status === 'WASTE' ? '🟡 WASTE' : '🟢 OPTIMAL');
@@ -2407,7 +2594,7 @@ export class PharmaGateWebOS {
             return `
                 <tr class="hover:bg-slate-800/60 transition-colors">
                     <td class="p-2 font-bold ${colorClass} flex items-center gap-1.5">
-                        <span>${f.name}</span>
+                        <span>${escape(f.name)}</span>
                         <span class="text-[9px] px-1 py-0.2 rounded bg-slate-900 border border-slate-700 font-mono">${badge}</span>
                     </td>
                     <td class="p-2">
@@ -2422,6 +2609,10 @@ export class PharmaGateWebOS {
                         <input type="number" min="1" max="254" value="${f.length}" onchange="window.PharmaGate._updateFieldLen(${idx}, this.value)" class="w-16 bg-[#030712] border border-slate-700 rounded px-1 text-right text-xs text-white font-mono">
                         <span class="text-[10px] text-slate-500 ml-1 font-mono">(${a.maxActualLength}б)</span>
                     </td>
+                    <td class="m4-meter-cell">
+                        <div class="m4-meter" data-tone="${meter.tone}" role="meter" aria-label="Заполненность поля" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${meter.width}" aria-valuetext="${meterText}"><span style="width:${meter.width}%"></span></div>
+                        <div class="m4-meter-label">${meterText}</div>
+                    </td>
                     <td class="p-2">
                         <input type="number" min="0" max="6" value="${f.decimal}" onchange="window.PharmaGate._updateFieldDec(${idx}, this.value)" class="w-12 bg-[#030712] border border-slate-700 rounded px-1 text-right text-xs text-white font-mono">
                     </td>
@@ -2429,7 +2620,7 @@ export class PharmaGateWebOS {
                         <input type="checkbox" ${f.required ? 'checked' : ''} onchange="window.PharmaGate._updateFieldReq(${idx}, this.checked)" class="rounded text-blue-600 cursor-pointer">
                     </td>
                     <td class="p-2">
-                        <input type="text" value="${f.userName || f.name}" onchange="window.PharmaGate._updateFieldUser(${idx}, this.value)" class="bg-[#030712] border border-slate-700 rounded px-1.5 py-0.5 text-xs text-slate-200 w-44">
+                        <input type="text" value="${escape(f.userName || f.name)}" onchange="window.PharmaGate._updateFieldUser(${idx}, this.value)" class="bg-[#030712] border border-slate-700 rounded px-1.5 py-0.5 text-xs text-slate-200 w-44">
                     </td>
                     <td class="p-2 text-center">
                         <button onclick="window.PharmaGate._deleteField(${idx})" class="text-red-400 hover:text-red-300 font-bold text-xs p-1 rounded hover:bg-red-950/40 cursor-pointer">✕</button>
@@ -2438,19 +2629,19 @@ export class PharmaGateWebOS {
             `;
         }).join('');
 
-        const impact = DbfDoctorEngine.calculateSizeImpact(this.schema, {}, this.records.length);
+        const impact = DbfDoctorEngine.calculateSizeImpact(this._designerSchema(), {}, this.records.length);
         const calcEl = document.getElementById('dbfDoctorSizeCalc');
-        if (calcEl) calcEl.innerText = `Размер: ~${impact.newKb} КБ (Полей: ${this.schema.fields.length})`;
+        if (calcEl) calcEl.innerText = `Размер: ~${impact.newKb} КБ (Полей: ${this._designerSchema().fields.length})`;
     }
 
-    _updateFieldType(idx, val) { this.schema.fields[idx].type = val; this._renderSchemaDesigner(); }
-    _updateFieldLen(idx, val) { this.schema.fields[idx].length = parseInt(val, 10) || 1; this._renderSchemaDesigner(); }
-    _updateFieldDec(idx, val) { this.schema.fields[idx].decimal = parseInt(val, 10) || 0; this._renderSchemaDesigner(); }
-    _updateFieldReq(idx, val) { this.schema.fields[idx].required = val; }
-    _updateFieldUser(idx, val) { this.schema.fields[idx].userName = val; }
+    _updateFieldType(idx, val) { this._designerSchema().fields[idx].type = val; this._renderSchemaDesigner(); }
+    _updateFieldLen(idx, val) { this._designerSchema().fields[idx].length = Math.min(254, Math.max(1, parseInt(val, 10) || 1)); this._renderSchemaDesigner(); }
+    _updateFieldDec(idx, val) { this._designerSchema().fields[idx].decimal = Math.min(6, Math.max(0, parseInt(val, 10) || 0)); this._renderSchemaDesigner(); }
+    _updateFieldReq(idx, val) { this._designerSchema().fields[idx].required = val; }
+    _updateFieldUser(idx, val) { this._designerSchema().fields[idx].userName = val; }
     _deleteField(idx) {
-        if (this.schema.fields.length <= 1) return this._showToast("⚠️ Схема обязана содержать хотя бы одно поле!");
-        this.schema.fields.splice(idx, 1);
+        if (this._designerSchema().fields.length <= 1) return this._showToast("⚠️ Схема обязана содержать хотя бы одно поле!");
+        this._designerSchema().fields.splice(idx, 1);
         this._renderSchemaDesigner();
     }
 
@@ -2459,10 +2650,10 @@ export class PharmaGateWebOS {
     // =========================================================================
 
     async _ensureErpReady() {
-        if (this._erpInitialized) return;
-        this._erpInitialized = true;
+        if (this._erpInitialized && SQLiteWasmService.isInitialized) return;
         try {
             await SQLiteWasmService.initDatabase();
+            this._erpInitialized = true;
         } catch (err) {
             this._erpInitialized = false;
             console.warn("[SQLite ERP] Ошибка ленивой инициализации:", err);
@@ -2470,18 +2661,47 @@ export class PharmaGateWebOS {
     }
 
     async _initErpDatabase(lazy = true) {
-        document.getElementById('erpSearchInput')?.addEventListener('input', (e) => this._refreshErpTable(e.target.value));
+        document.getElementById('btnExecuteErpSql')?.addEventListener('click', () => this._executeErpSql());
+        document.getElementById('btnExitErpSql')?.addEventListener('click', () => {
+            this._erpSqlResult = null;
+            this._refreshErpTable(document.getElementById('erpSearchInput')?.value || '');
+        });
+        document.getElementById('erpSqlPanel')?.addEventListener('toggle', () => { try { this.erpGrid?.redraw(); } catch (_) {} });
+        document.getElementById('erpSearchInput')?.addEventListener('input', e => { this._erpSqlResult = null; this._erpAccessOffset = 0; this._refreshErpTable(e.target.value); });
+        document.getElementById('erpAccessTableSelect')?.addEventListener('change', e => { this._erpSqlResult = null; this._erpAccessId = Number(e.target.value) || null; this._erpAccessOffset = 0; this._refreshErpTable(document.getElementById('erpSearchInput').value); });
+        for (const [id, delta] of [['erpAccessPrev', -250], ['erpAccessNext', 250]]) {
+            document.getElementById(id)?.addEventListener('click', () => { this._erpAccessOffset = Math.max(0, (this._erpAccessOffset || 0) + delta); this._refreshErpTable(document.getElementById('erpSearchInput').value); });
+        }
 
         document.getElementById('btnSyncDbWithInvoice')?.addEventListener('click', async () => {
             await this._ensureErpReady();
             if (!this.records || this.records.length === 0) return this._showToast("⚠️ Накладная пуста: откройте файл перед синхронизацией!");
             const count = SQLiteWasmService.bulkInsertProducts(this.records);
+            this._erpSqlResult = null;
+            this._erpAccessId = null; this._erpAccessOffset = 0;
             this._refreshErpTable();
             this._showToast(`✅ СУБД Mini-ERP пополнена на ${count} номенклатурных позиций!`);
         });
 
         document.getElementById('btnExportDbExcel')?.addEventListener('click', async () => {
             await this._ensureErpReady();
+            if (this._erpSqlResult) {
+                try {
+                    const result = this._erpSqlResult;
+                    const ws = window.XLSX.utils.aoa_to_sheet([result.columns, ...result.rows.map(row => row.map(accessText))]);
+                    const wb = window.XLSX.utils.book_new(); window.XLSX.utils.book_append_sheet(wb, ws, 'SQL'); window.XLSX.writeFile(wb, 'MiniERP_SQL.xlsx');
+                } catch (error) { this._showToast(`❌ ${error.message}`); }
+                return;
+            }
+            if (this._erpAccessId) {
+                try {
+                    const rows = []; let offset = 0; let page;
+                    do { page = SQLiteWasmService.readImportedAccessTable(this._erpAccessId, { limit: 10000, offset }); rows.push(...page.records); offset += page.records.length; } while (offset < page.totalCount && page.records.length);
+                    const wb = makeAccessWorkbook(window.XLSX, page.table.name, page.table.columns, rows);
+                    window.XLSX.writeFile(wb, `${accessFileName(page.table.name)}.xlsx`);
+                } catch (error) { this._showToast(`❌ ${error.message}`); }
+                return;
+            }
             const { records } = SQLiteWasmService.searchProductsPaginated("", 5000);
             if (!records || records.length === 0) return this._showToast("⚠️ Справочник номенклатуры пуст!");
             const ws = window.XLSX.utils.json_to_sheet(records);
@@ -2492,26 +2712,61 @@ export class PharmaGateWebOS {
         });
     }
 
+    async _executeErpSql() {
+        const input = document.getElementById('erpSqlInput');
+        const status = document.getElementById('erpSqlStatus');
+        const button = document.getElementById('btnExecuteErpSql');
+        if (!input || this._erpSqlBusy) return;
+        this._erpSqlBusy = true; if (button) button.disabled = true;
+        try {
+            const { sql, readOnly } = classifyConsoleSql(input.value);
+            if (!readOnly && !confirm('Внимание: SQL изменит локальную БД. Ctrl+Z редактора не отменяет SQL. Продолжить?\n\n' + sql)) {
+                if (status) status.textContent = 'Отменено. База не изменена.'; return;
+            }
+            await this._ensureErpReady();
+            const result = await SQLiteWasmService.executeConsoleSql(sql, {confirmed:!readOnly});
+            this._erpSqlResult = result.readOnly ? result : null;
+            this._erpAccessOffset = 0;
+            this._refreshErpTable();
+            if (status) status.textContent = result.readOnly ? `Получено ${result.rows.length}${result.truncated ? '+' : ''} строк${result.truncated ? ' (показаны первые 10000)' : ''}` : `SQL выполнен. Изменено строк: ${result.changed}${result.persisted ? '' : ' · снимок IndexedDB не сохранён!'}`;
+        } catch (error) { if (status) status.textContent = `Ошибка: ${error.message}`; this._showToast(`❌ SQL: ${error.message}`); }
+        finally { this._erpSqlBusy = false; if (button) button.disabled = false; }
+    }
+
+    _renderErpSqlResult() {
+        const result = this._erpSqlResult;
+        if (!result || !this.erpGrid || !this._erpGridBuilt) return;
+        const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+        this.erpGrid.setColumns(result.columns.map((name,i) => ({title:escape(name),field:`c${i}`,formatter:'plaintext',width:160})));
+        this._erpGridTable = 'sql';
+        this.erpGrid.setData(result.rows.map(row => Object.fromEntries(row.map((v,i) => [`c${i}`, v === null ? 'NULL' : accessText(v)]))));
+        const badge = document.getElementById('erpRecordsCountBadge'); if (badge) badge.textContent = `SQL · ${result.rows.length}${result.truncated ? '+' : ''} строк`;
+        for (const id of ['erpAccessPrev','erpAccessNext']) { const el = document.getElementById(id); if (el) el.hidden = true; }
+    }
+
     _initErpTableIfNeeded() {
         if (this.erpGrid || !document.getElementById('erpGridContainer')) return;
         const cols = [
-            { title: "Артикул", field: "codepst", width: 110, hozAlign: "center" },
-            { title: "Наименование препарата", field: "name", width: 280 },
-            { title: "Штрихкод EAN-13", field: "ean13", width: 130, hozAlign: "center" },
-            { title: "GTIN-14", field: "gtin", width: 140, hozAlign: "center" },
-            { title: "Производитель", field: "firm", width: 180 },
-            { title: "Страна", field: "cntr", width: 110, hozAlign: "center" },
-            { title: "НДС %", field: "nds", width: 80, hozAlign: "right" },
+            { title: "Артикул", field: "codepst", formatter: "plaintext", width: 110, hozAlign: "center" },
+            { title: "Наименование препарата", field: "name", formatter: "plaintext", width: 280 },
+            { title: "Штрихкод EAN-13", field: "ean13", formatter: "plaintext", width: 130, hozAlign: "center" },
+            { title: "GTIN-14", field: "gtin", formatter: "plaintext", width: 140, hozAlign: "center" },
+            { title: "Производитель", field: "firm", formatter: "plaintext", width: 180 },
+            { title: "Страна", field: "cntr", formatter: "plaintext", width: 110, hozAlign: "center" },
+            { title: "НДС %", field: "nds", formatter: "plaintext", width: 80, hozAlign: "right" },
             { title: "Реестр ЖНВЛП", field: "regprc", width: 120, hozAlign: "right", formatter: (c) => parseFloat(c.getValue() || 0).toFixed(2) }
         ];
+        this._erpProductColumns = cols;
         try {
+            this._erpGridBuilt = false;
             this.erpGrid = new window.Tabulator("#erpGridContainer", {
                 data: [],
                 columns: cols,
                 layout: "fitDataFill",
                 height: "100%",
-                placeholder: "<div class='text-slate-400 py-8 text-center text-xs'>Справочник пуст. Нажмите «Синхронизировать с накладной».</div>"
+                placeholder: "<div class='text-slate-400 py-8 text-center text-xs'>Таблица пуста.</div>"
             });
+            this.erpGrid.on('tableBuilt', () => { this._erpGridBuilt = true; this._refreshErpTable(document.getElementById('erpSearchInput')?.value || ''); });
         } catch (e) {
             console.warn("[ERP Grid] Init error:", e);
         }
@@ -2520,17 +2775,39 @@ export class PharmaGateWebOS {
     _refreshErpTable(query = "") {
         if (!SQLiteWasmService.db) return;
         this._initErpTableIfNeeded();
-        if (!this.erpGrid) return;
-        const { records, totalCount } = SQLiteWasmService.searchProductsPaginated(query, 250);
-
-        const badge = document.getElementById('erpRecordsCountBadge');
-        if (badge) badge.innerText = `${totalCount} записей`;
-
+        if (!this.erpGrid || !this._erpGridBuilt) return;
+        if (this._erpSqlResult) { this._renderErpSqlResult(); return; }
         try {
-            this.erpGrid.setData(records);
-        } catch (e) {
-            console.warn("[ERP Grid] setData error:", e);
-        }
+            const tables = SQLiteWasmService.listAccessTables();
+            const selector = document.getElementById('erpAccessTableSelect');
+            if (!tables.some(t => t.id === this._erpAccessId)) this._erpAccessId = null;
+            if (selector) {
+                const option = (value, label) => { const el = document.createElement('option'); el.value = value; el.textContent = label; return el; };
+                selector.replaceChildren(option('', 'Номенклатура'), ...tables.map(t => option(String(t.id), `${t.name} · ${t.sourceFile}`)));
+                selector.value = this._erpAccessId ? String(this._erpAccessId) : '';
+            }
+            const search = document.getElementById('erpSearchInput');
+            if (search) search.placeholder = this._erpAccessId ? 'Поиск по таблице Access…' : '🔍 Поиск номенклатуры...';
+            const prev = document.getElementById('erpAccessPrev'), next = document.getElementById('erpAccessNext');
+            const badge = document.getElementById('erpRecordsCountBadge');
+            if (prev) prev.hidden = !this._erpAccessId; if (next) next.hidden = !this._erpAccessId;
+            if (this._erpAccessId) {
+                const offset = this._erpAccessOffset || 0;
+                const { table, records, totalCount } = SQLiteWasmService.readImportedAccessTable(this._erpAccessId, { query, offset });
+                if (this._erpGridTable !== table.id) {
+                    this.erpGrid.setColumns(table.columns.map((c, i) => ({ title: c.name.replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])), field: `c${i}`, formatter: 'plaintext', width: 180 })));
+                    this._erpGridTable = table.id;
+                }
+                this.erpGrid.setData(records.map(r => Object.fromEntries(table.columns.map((c, i) => [`c${i}`, accessText(r[c.name])]))));
+                if (badge) badge.textContent = `${totalCount} записей · ${totalCount ? offset + 1 : 0}–${Math.min(offset + records.length, totalCount)}`;
+                if (prev) prev.disabled = offset === 0; if (next) next.disabled = offset + 250 >= totalCount;
+            } else {
+                if (this._erpGridTable != null) { this.erpGrid.setColumns(this._erpProductColumns); this._erpGridTable = null; }
+                const { records, totalCount } = SQLiteWasmService.searchProductsPaginated(query, 250);
+                if (badge) badge.textContent = `${totalCount} записей`;
+                this.erpGrid.setData(records);
+            }
+        } catch (e) { console.warn('[ERP Grid] Access:', e); this._showToast(`❌ SQLite: ${e.message}`); }
     }
 
     // =========================================================================
@@ -2543,33 +2820,42 @@ export class PharmaGateWebOS {
         input?.addEventListener('change', async (e) => {
             const file = e.target.files && e.target.files[0];
             if (file) {
-                const rep = await UniversalImporter.importFile(file, file.name);
-                this.orderRecords = rep.mappedRecords;
-                this._runReconciliation();
-                input.value = '';
+                try {
+                    const rep = await UniversalImporter.importFile(file, file.name, null, { order:true });
+                    ReconcilerService.reconcile(rep.mappedRecords, this.records);
+                    this.orderRecords = rep.mappedRecords;
+                    this._runReconciliation();
+                } catch (error) { this._showToast(`❌ Заказ: ${error.message}`); }
+                finally { input.value = ''; }
             }
         });
 
+        document.getElementById('btnRefreshReconcile')?.addEventListener('click', () => { try { this._runReconciliation(false); } catch (error) { this._showToast(`❌ Сверка: ${error.message}`); } });
         document.getElementById('btnSaveOtkazDbf')?.addEventListener('click', () => {
-            if (this.currentReconciliation?.otkazRecords?.length > 0) {
-                const buf = ReconcilerService.saveOtkazDBF(this.currentReconciliation.otkazRecords);
+            try {
+                if (!this.orderRecords?.length) return;
+                const report = this._runReconciliation(false);
+                if (!report?.otkazRecords.length) return this._showToast('Нет недопоставок для выгрузки');
+                const buf = ReconcilerService.saveOtkazDBF(report.otkazRecords);
                 WebDBFEngine.downloadAsFile(buf, "otkaz.dbf");
                 this._showToast("💾 Файл дефектуры otkaz.dbf успешно скачан!");
-            }
+            } catch (error) { this._showToast(`❌ Дефектура: ${error.message}`); }
         });
 
         document.getElementById('btnSaveReconcileActExcel')?.addEventListener('click', () => {
+            try { if (this.orderRecords?.length) this._runReconciliation(false); }
+            catch (error) { this._showToast(`❌ Сверка: ${error.message}`); return; }
             if (this.currentReconciliation?.discrepancies?.length > 0) {
                 const wsData = [
                     ["АКТ РАСХОЖДЕНИЙ И ДЕФЕКТУРНАЯ ВЕДОМОСТЬ"],
                     [`Дата формирования: ${new Date().toLocaleDateString('ru-RU')}`],
                     [`Процент исполнения заказа: ${this.currentReconciliation.fulfillmentRatePercent}%`],
                     [],
-                    ["№", "Статус", "Артикул", "Наименование", "Описание инцидента"]
+                    ["№", "Статус", "Артикул", "Наименование", "Заказано", "Привезено", "Разница", "Описание инцидента"]
                 ];
 
                 this.currentReconciliation.discrepancies.forEach((d, idx) => {
-                    wsData.push([idx + 1, d.severity, d.code, d.name, d.message]);
+                    wsData.push([idx + 1, d.badge, d.code, d.name, d.ordered, d.delivered, d.difference, d.message]);
                 });
 
                 const ws = window.XLSX.utils.aoa_to_sheet(wsData);
@@ -2581,7 +2867,7 @@ export class PharmaGateWebOS {
         });
     }
 
-    _runReconciliation() {
+    _runReconciliation(log = true) {
         if (!this.orderRecords || this.orderRecords.length === 0) return this._showToast("⚠️ Загрузите файл заказа!");
 
         const rep = ReconcilerService.reconcile(this.orderRecords, this.records);
@@ -2599,10 +2885,18 @@ export class PharmaGateWebOS {
         if (btnAct) btnAct.disabled = rep.discrepancies.length === 0;
 
         const cols = [
-            { title: "Статус", field: "severity", width: 110, formatter: (c) => c.getValue() === 'CRITICAL' ? '<span class="text-red-400 font-bold">🔴 КРИТИЧНО</span>' : '<span class="text-amber-400 font-bold">🟡 ВНИМАНИЕ</span>' },
-            { title: "Артикул", field: "code", width: 110, hozAlign: "center" },
-            { title: "Наименование", field: "name", width: 220 },
-            { title: "Описание расхождения", field: "message", width: 450 }
+            { title: "Статус", field: "badge", width: 145, formatter: c => {
+                const label = c.getValue(); const badge = document.createElement('span'); badge.className = 'm4-badge';
+                badge.dataset.tone = label === 'Недостача' ? 'red' : label === 'Излишек' ? 'blue' : 'yellow'; badge.textContent = label; return badge;
+            } },
+            { title: "Артикул", field: "code", width: 110, hozAlign: "center", formatter: 'plaintext' },
+            { title: "Наименование", field: "name", width: 220, formatter: 'plaintext' },
+            { title: "Заказано", field: "ordered", width: 100, hozAlign: 'right', sorter:'number' },
+            { title: "Привезено", field: "delivered", width: 100, hozAlign: 'right', sorter:'number' },
+            { title: "Разница", field: "difference", width: 100, hozAlign: 'right', sorter:'number', formatter: c => {
+                const value = Number(c.getValue()); const badge = document.createElement('span'); badge.className = 'm4-badge'; badge.dataset.tone = value < 0 ? 'red' : value > 0 ? 'blue' : 'green'; badge.textContent = (value > 0 ? '+' : '') + value; return badge;
+            } },
+            { title: "Описание расхождения", field: "message", width: 450, formatter: 'plaintext' }
         ];
 
         if (!this.reconcilerGrid) {
@@ -2612,11 +2906,12 @@ export class PharmaGateWebOS {
             this.reconcilerGrid.setData(rep.discrepancies);
         }
 
-        if (rep.otkazRecords.length > 0) {
-            SQLiteWasmService.logDefectura(rep.otkazRecords, this.records[0]?.NDOC || "1");
+        if (log && rep.otkazRecords.length > 0) {
+            try { SQLiteWasmService.logDefectura(rep.otkazRecords, this.records[0]?.NDOC || "1"); }
+            catch (error) { console.warn('[Сверка] Журнал SQLite:', error); }
         }
-
-        this._showToast(`⚖️ Сверка завершена: ${rep.fulfillmentRatePercent}% исполнение, ${rep.discrepancies.length} расхождений`);
+        if (log) this._showToast(`⚖️ Сверка завершена: ${rep.fulfillmentRatePercent}% исполнение, ${rep.discrepancies.length} расхождений`);
+        return rep;
     }
 
     // =========================================================================
@@ -2836,53 +3131,87 @@ export class PharmaGateWebOS {
     // 10. МАСТЕР СОЗДАНИЯ НАКЛАДНОЙ 2.0 (2D DATA MATRIX)
     // =========================================================================
 
-    _bindCreateWizard() {
-        document.getElementById('wizardScannerInput')?.addEventListener('input', (e) => {
-            const parsed = DataMatrixParser.parse(e.target.value);
-            if (parsed.isValid) {
-                if (parsed.gtin) document.getElementById('wzEan13').value = parsed.gtin.slice(-13);
-                if (parsed.batchLot) document.getElementById('wzSer').value = parsed.batchLot;
-                if (parsed.expDate) document.getElementById('wzGdate').value = parsed.expDate;
-                this._showToast("📟 Код DataMatrix успешно распознан сканером!");
+    _renderWizardScan() {
+        const input = document.getElementById('wizardScannerInput');
+        const raw = input?.value || '';
+        const parsed = parseWizardScan(raw);
+        const tags = document.getElementById('wizardScanBadges');
+        const status = document.getElementById('wizardScanStatus');
+        // Clear only auto-filled values that the operator has not subsequently edited.
+        for (const [id, value] of Object.entries(this._wizardScanFilled || {})) {
+            const el = document.getElementById(id); if (el && el.value === value) el.value = '';
+        }
+        this._wizardScanFilled = {};
+        const fill = (id, value) => { const el = document.getElementById(id); if (el && value) { el.value = value; this._wizardScanFilled[id] = value; } };
+        if (tags) {
+            tags.replaceChildren();
+            for (const [label, value, tone] of [['GTIN',parsed.gtin,'blue'],['Серийник',parsed.serial,'purple'],['Срок годности',parsed.expDate,'green'],['Криптохвост',parsed.cryptoTail,'yellow']]) {
+                const badge = document.createElement('span'); badge.className = 'm4-badge'; badge.dataset.tone = value ? tone : 'blue';
+                badge.textContent = `${label}: ${value || '—'}`; tags.appendChild(badge);
             }
-        });
+        }
+        if (parsed.kind === 'dm' || parsed.kind === 'ean') {
+            fill('wzEan13',parsed.ean); fill('wzSer',parsed.batchLot); fill('wzGdate',parsed.expDate);
+        }
+        if (status) status.textContent = !raw ? 'Ожидание сканирования' : parsed.kind === 'dm' ? 'DataMatrix разобран. Криптографическая подлинность не проверялась.' : parsed.kind === 'ean' ? 'EAN-13 распознан' : 'Код неполный или некорректный';
+        return parsed;
+    }
 
+    _updateWizardPrice() {
+        const get = id => document.getElementById(id)?.value;
+        const result = wizardPrice({price1:get('wzPrice1'),markup:get('wzMarkup'),nds:get('wzNds'),regprc:get('wzRegprc'),region:get('wzRegion')});
+        const out = document.getElementById('wzPrice2'), status = document.getElementById('wzMarkupStatus');
+        const warning = result && ['exceeded','estimate-exceeded'].includes(result.status);
+        if (out) { out.value = result ? result.gross.toFixed(2) : ''; out.classList.toggle('m4-wizard-overflow',Boolean(warning)); }
+        if (status) {
+            status.dataset.tone = warning ? (result.status === 'exceeded' ? 'red' : 'yellow') : result?.status === 'ok' ? 'green' : result?.regprc > 0 ? 'yellow' : '';
+            let message = result ? `Без НДС: ${result.net.toFixed(2)} ₽ · С НДС: ${result.gross.toFixed(2)} ₽` : 'Введите корректные цену, наценку и ставку НДС.';
+            if (result?.status === 'exceeded') message += ` · Превышение подтверждённого лимита ${result.limit.toFixed(2)} ₽ без НДС`;
+            if (result?.status === 'ok') message += ` · В пределах подтверждённого лимита ${result.limit.toFixed(2)} ₽ без НДС`;
+            if (result?.status?.startsWith('estimate')) message += ` · ${warning ? 'Выше' : 'Не выше'} предварительного лимита ${result.limit.toFixed(2)} ₽ без НДС. Ставка не подтверждена; это не юридическое заключение.`;
+            if (result?.status === 'unverified') message += ' · Подтверждённый региональный лимит отсутствует.';
+            status.textContent = message;
+        }
+        return result;
+    }
+
+    _bindCreateWizard() {
+        const scanner = document.getElementById('wizardScannerInput');
+        scanner?.addEventListener('input', () => this._renderWizardScan());
+        const region = document.getElementById('wzRegion');
+        if (region) for (const [code, config] of Object.entries(JNVLP_REGIONAL_REGISTRY)) if (code !== 'default') {
+            const option = document.createElement('option'); option.value = code; option.textContent = config.name; region.appendChild(option);
+        }
+        for (const id of ['wzPrice1','wzMarkup','wzNds','wzRegprc','wzRegion']) {
+            const el = document.getElementById(id); el?.addEventListener('input', () => this._updateWizardPrice()); el?.addEventListener('change', () => this._updateWizardPrice());
+        }
+        this._renderWizardScan(); this._updateWizardPrice();
         document.getElementById('btnWizardAddRow')?.addEventListener('click', () => {
-            const name = document.getElementById('wzName')?.value || "Новый препарат";
-            const ean = document.getElementById('wzEan13')?.value || "4607003560010";
-            const code = document.getElementById('wzCodepst')?.value || String(this.records.length + 1).padStart(6, '0');
-            const ser = document.getElementById('wzSer')?.value || "б/с";
-            const gdate = document.getElementById('wzGdate')?.value || DateEngine.calculateExpiryDate(new Date(), 24);
-            const qnt = parseFloat(document.getElementById('wzQnt')?.value) || 1.0;
-            const p2 = parseFloat(document.getElementById('wzPrice2')?.value) || 100.0;
-            const fin = PharmaMath.calculateLine(qnt, p2, 10);
+            if (this.driver.id !== 'nakl') return this._showToast('⚠️ Мастер добавляет строки только в накладную NAKL');
+            const get = id => document.getElementById(id)?.value || '';
+            const calc = this._updateWizardPrice();
+            const parsed = parseWizardScan(get('wizardScannerInput'));
+            const name = get('wzName').trim(), ean = get('wzEan13').trim(), code = get('wzCodepst').trim(), qnt = Number(get('wzQnt'));
+            const gdate = get('wzGdate'), ser = get('wzSer').trim();
+            if (!calc || !name || !code || !/^\d{13}$/.test(ean) || (!GS1BarcodeValidator.validateEan13(ean) || GS1BarcodeValidator.isPlaceholderBarcode(ean)) || !Number.isFinite(qnt) || qnt <= 0 || !gdate || !ser) return this._showToast('⚠️ Заполните наименование, артикул, валидный EAN-13, серию, срок, количество и цены.');
+            if (get('wizardScannerInput') && parsed.kind === 'invalid') return this._showToast('⚠️ Исправьте или очистите код сканера');
+            if (parsed.kind === 'dm' && ((parsed.ean && parsed.ean !== ean) || qnt !== 1)) return this._showToast('⚠️ Один DataMatrix соответствует одной упаковке; проверьте EAN и количество (1).');
+            const regionCode = get('wzRegion');
+            if (calc.regprc > 0 && regionCode && this.metaHeader?.REGION_CODE && this.metaHeader.REGION_CODE !== regionCode) return this._showToast('⚠️ Регион отличается от региона текущей накладной');
+            if (calc.status === 'exceeded' && !confirm('Цена выше подтверждённого регионального лимита. Добавить строку для дальнейшей корректировки?')) return;
+            const fin = PharmaMath.calculateLine(qnt, calc.gross, calc.nds);
             const todayIso = new Date().toISOString().split('T')[0];
-
-            this.mainGrid?.addRow({
-                NDOC: this.records[0]?.NDOC || "1",
-                DATEDOC: this.records[0]?.DATEDOC || todayIso,
-                CODEPST: code,
-                EAN13: ean,
-                NAME: name,
-                SER: ser,
-                GDATE: gdate,
-                DATEMADE: todayIso,
-                QNT: qnt,
-                PRICE1: fin.price2n,
-                PRICE2: p2,
-                PRICE2N: fin.price2n,
-                NDS: 10,
-                SUMSTR: fin.sumstr,
-                SUMSNDS: fin.sumsnds,
-                CNTR: "Россия",
-                FIRM: "-",
-                REGPRC: 0.00,
-                NUMGTD: "б/гтд",
-                PODRCD: "001"
+            const added = this.mainGrid?.addRow({
+                NDOC: this.records[0]?.NDOC || '1', DATEDOC: this.records[0]?.DATEDOC || todayIso,
+                CODEPST:code, EAN13:ean, NAME:name, SER:ser, GDATE:gdate, DATEMADE:null, QNT:qnt,
+                PRICE1:calc.price1, PRICE2:calc.gross, PRICE2N:fin.price2n, NDS:calc.nds, SUMSTR:fin.sumstr, SUMSNDS:fin.sumsnds,
+                REGPRC:calc.regprc, ...(parsed.kind === 'dm' ? { GTIN:parsed.gtin, MARK:1, RAW_CIS_ARRAY:[`01${parsed.gtin}21${parsed.serial}`] } : {})
             });
-
-            this.closeApp('winWizard');
-            this._showToast(`➕ Позиция '${name}' добавлена в документ!`);
+            if (!added) return this._showToast('⚠️ Редактор ещё не готов');
+            // Region is document-level; apply only if explicitly selected, never infer from pharmacy code.
+            if (calc.regprc > 0 && regionCode && !this.metaHeader?.REGION_CODE) { this.metaHeader = {...this.metaHeader, REGION_CODE:regionCode}; this._revalidateDocument(true); }
+            if (scanner) scanner.value = ''; this._renderWizardScan();
+            this.closeApp('winWizard'); this._showToast(`➕ Позиция '${name}' добавлена в документ!`);
         });
     }
 
@@ -3262,9 +3591,10 @@ export class PharmaGateWebOS {
             if (files && files.length > 0) {
                 const file = files[0];
                 const activeWin = document.querySelector('.os-window.active-window');
-                if (activeWin && activeWin.id === 'winReconcile' && /заказ|order/i.test(file.name)) {
+                if (!AccessWasmDriver.isAccessFile(file.name) && activeWin && activeWin.id === 'winReconcile' && /заказ|order/i.test(file.name)) {
                     try {
-                        const rep = await UniversalImporter.importFile(file, file.name);
+                        const rep = await UniversalImporter.importFile(file, file.name, null, { order:true });
+                        ReconcilerService.reconcile(rep.mappedRecords, this.records);
                         this.orderRecords = rep.mappedRecords;
                         this._runReconciliation();
                         this._showToast(`⚖️ Файл заказа '${file.name}' обработан!`);
