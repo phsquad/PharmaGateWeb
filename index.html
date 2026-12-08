@@ -549,6 +549,11 @@
 
                 <div class="flex items-center gap-1.5 shrink-0">
                     <input type="text" id="gridSearchInput" placeholder="🔍 Поиск..." class="bg-[#030712] border border-slate-800 rounded-lg px-2 py-1 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 w-28">
+                    <div id="gridFontSizeSwitcher" class="grid-font-switcher" role="group" aria-label="Размер шрифта таблицы">
+                        <button type="button" data-grid-font="sm" aria-pressed="false" title="Мелкий (11 px)">S</button>
+                        <button type="button" data-grid-font="md" aria-pressed="true" title="Средний (13 px)">M</button>
+                        <button type="button" data-grid-font="lg" aria-pressed="false" title="Крупный (15 px)">L</button>
+                    </div>
                     <button type="button" id="btnVat10" class="nakl-only px-1.5 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded text-slate-300 cursor-pointer" title="Установить НДС 10%">10%</button>
                     <button type="button" id="btnVat0" class="nakl-only px-1.5 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded text-slate-300 cursor-pointer" title="Установить 0% НДС (Медизделия)">0%</button>
                     <button type="button" id="btnCopyTsv" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded text-slate-200 font-semibold cursor-pointer flex items-center gap-1 shrink-0" title="Скопировать таблицу для Excel">
@@ -573,8 +578,17 @@
                         </div>
                     </div>
 
+                    <div id="gridQuickFilters" class="grid-quick-filters" role="group" aria-label="Фильтры строк документа">
+                        <button type="button" data-grid-filter="all" aria-pressed="true">Все <span data-grid-count>0</span></button>
+                        <button type="button" data-grid-filter="critical" aria-pressed="false">🔴 Ошибки <span data-grid-count>0</span></button>
+                        <button type="button" data-grid-filter="warning" aria-pressed="false">🟡 Предупреждения <span data-grid-count>0</span></button>
+                        <button type="button" data-grid-filter="jnvlp" aria-pressed="false">💊 ЖНВЛП <span data-grid-count>0</span></button>
+                        <button type="button" data-grid-filter="marking" aria-pressed="false">🏷️ Маркировка <span data-grid-count>0</span></button>
+                        <span id="gridQuickFilterStatus" class="grid-filter-status" role="status" aria-live="polite"></span>
+                    </div>
+
                     <!-- Таблица Tabulator -->
-                    <div id="tabulatorGridContainer" class="flex-1 w-full rounded-lg overflow-hidden border border-slate-800/80"></div>
+                    <div id="tabulatorGridContainer" class="grid-font-md flex-1 w-full rounded-lg overflow-hidden border border-slate-800/80"></div>
                 </div>
 
                 <!-- Сайдбар Советника ФЛК -->

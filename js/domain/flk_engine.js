@@ -183,6 +183,85 @@ export class FLKEngine {
     }
 
     /**
+     * Разрешённые точечные исправления. Не используем массовый авто-ремонт:
+     * он может подставлять неизвестные даты, цены и серии.
+     * Возвращает только изменяемые поля одной записи или null.
+     */
+    static getSafeIssueRepair(issue, records, schema) {
+        if (issue?.fixable !== true || !Number.isInteger(issue.rowIndex) || issue.rowIndex < 1) return null;
+        const index = issue.rowIndex - 1;
+        const row = records[index];
+        if (!row) return null;
+        const field = String(issue.field || '').trim().toUpperCase();
+        const hasField = key => schema?.fields?.some(rule => String(rule.name).toUpperCase() === key);
+        if (!hasField(field)) return null;
+        let changes = null;
+        switch (issue.code) {
+            case 'ERR_HEADER_DESYNC': {
+                if (index === 0 || !['DATEDOC', 'NDOC', 'PODRCD'].includes(field)) return null;
+                const value = field === 'DATEDOC' ? DateEngine.parseAnyDate(records[0]?.[field]) : String(records[0]?.[field] ?? '').trim();
+                if (value) changes = { [field]: value };
+                break;
+            }
+            case 'ERR_MATH_BALANCE': {
+                if (field !== 'SUMSTR') return null;
+                const qnt = PharmaMath.cleanDecimal(row.QNT, NaN);
+                const price = PharmaMath.cleanDecimal(row.PRICE2, NaN);
+                if (!Number.isFinite(qnt) || !Number.isFinite(price) || qnt <= 0 || price <= 0) return null;
+                // Точно та же формула, что в проверке MATH_MISMATCH. Ставку НДС не угадываем.
+                const sum = PharmaMath.roundMoney(qnt * price);
+                if (!Number.isFinite(sum)) return null;
+                changes = { SUMSTR: sum };
+                // Если ставка явно задана, синхронизируем производную сумму НДС.
+                // Не меняем цену производителя, отпускную цену или ставку.
+                const rawRate = String(row.NDS ?? '').trim();
+                if (/^\d+(?:[.,]\d+)?$/.test(rawRate)) {
+                    const rate = Number(rawRate.replace(',', '.'));
+                    if (Number.isFinite(rate) && rate >= 0 && rate <= 100 && hasField('SUMSNDS')) {
+                        changes.SUMSNDS = PharmaMath.roundMoney(sum - PharmaMath.roundMoney(sum / (1 + rate / 100)));
+                    }
+                }
+                break;
+            }
+            case 'ERR_INVALID_EAN13': {
+                if (!['EAN13', 'GTIN'].includes(field)) return null;
+                const original = String(row[field] ?? '');
+                const tokens = GS1BarcodeValidator.splitBarcodes(original);
+                // Только контрольный разряд существующего EAN/GTIN полной длины.
+                // Не дополняем неизвестные цифры и не трогаем криптографические коды.
+                if (!tokens.length || tokens.some(token => !GS1BarcodeValidator.validateBarcode(token) && !/^(?:\d{8}|\d{13}|\d{14})$/.test(token))) return null;
+                // Маркированный GTIN должен совпадать с фактическим кодом упаковки.
+                if (field === 'GTIN' && (/^(?:1(?:[.,]0+)?|true|t|y|yes|да)$/i.test(String(row.MARK ?? '').trim()) || String(row.SGTIN ?? '').trim() || (Array.isArray(row.RAW_CIS_ARRAY) && row.RAW_CIS_ARRAY.some(code => String(code ?? '').trim())))) return null;
+                const fixed = original.replace(/[^,;|/\\\s]+/g, token => {
+                    if (GS1BarcodeValidator.validateBarcode(token)) return token;
+                    return GS1BarcodeValidator.repairBarcode(token).barcode;
+                });
+                if (!GS1BarcodeValidator.splitBarcodes(fixed).every(token => GS1BarcodeValidator.validateBarcode(token))) return null;
+                changes = { [field]: fixed };
+                break;
+            }
+            case 'ERR_MDLP_SUBJID_GUID': {
+                if (field === 'SUBJID' && /^(?:\{00000000-0000-0000-0000-000000000000\}|00000000-0000-0000-0000-000000000000|0{32})$/.test(String(row.SUBJID ?? '').trim())) changes = { SUBJID: '' };
+                break;
+            }
+            case 'ERR_GTD_VS_RU_CLASSIFICATION': {
+                if (field !== 'NUMGTD' || !hasField('SERTIF') || PharmaVocabulary.normalizeCountry(row.CNTR) !== 'Россия') return null;
+                const registration = String(row.NUMGTD ?? '').trim();
+                const existing = String(row.SERTIF ?? '').trim();
+                if (!this.RU_REG_PATTERNS.test(registration) || (existing && existing !== '-' && existing !== registration)) return null;
+                changes = { NUMGTD: 'б/гтд', SERTIF: registration };
+                break;
+            }
+            default: return null; // Сроки, серии, количества, рыночные цены требуют первичного документа.
+        }
+        if (!changes) return null;
+        const diff = Object.fromEntries(Object.entries(changes).filter(([key, value]) => hasField(key) && !Object.is(row[key], value)));
+        // Не создаём отсутствующее поле неявно в произвольной структуре DBF.
+        if (!Object.hasOwn(diff, field)) return null;
+        return diff;
+    }
+
+    /**
      * Расчет индекса готовности документа (0 - 100%)
      */
     static calculateReadinessScore(issues, recordsCount = 1) {

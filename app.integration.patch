@@ -1,0 +1,226 @@
+--- a/js/app.js
++++ b/js/app.js
+@@ -17,6 +17,7 @@
+  */
+ 
+ import { APP_CONFIG } from './engine/app_config.js';
++import { SubsystemKernel } from './engine/subsystem_kernel.js';
+ import { getNaklSchema, FieldRule, ValidationIssue } from './domain/models.js';
+ import { FormatRegistry } from './domain/formats/format_registry.js';
+ import { ProfileManager } from './domain/network_profiles.js';
+@@ -88,9 +89,13 @@
+ 
+         // Настройки и аудит ФЛК ('realtime' | 'debounce' | 'manual')
+         this.currentTheme = "dark";
+-        this.flkAuditMode = localStorage.getItem('pharmagate_opt_flk_mode') || 'debounce';
++        this.kernel = new SubsystemKernel();
++        this.flkAuditMode = this.kernel.getState().flk_live;
+         this._flkDebounceTimer = null;
+         this._isDirtySinceSnapshot = false;
++        this._sessionAutoSaveTimer = null;
++        this._sessionAutoSaveInFlight = false;
++        this._kernelRuntimeUnsubscribe = null;
+         this._erpInitialized = false;
+         this._kbRendered = false;
+         this._guideRendered = false;
+@@ -160,7 +165,7 @@
+         // 10. Глобальные слушатели горячих клавиш, Drag & Drop и таймер автосохранения
+         this._bindKeyboardShortcuts();
+         this._bindDragAndDrop();
+-        this._startSessionAutoSaver();
++        this._bindKernelRuntime();
+ 
+         // 11. Загрузка демонстрационного набора данных (Москва, чистый EAN-13)
+         this._loadDemoData();
+@@ -593,6 +598,7 @@
+                 let snapAction = null; // 'max' | 'left' | 'right'
+ 
+                 header.addEventListener('pointerdown', (e) => {
++                    if (win.id === 'winEditor' && this.kernel.getState().zen_focus) return;
+                     if (e.target.closest('button, input, select, textarea')) return;
+                     isDragging = true;
+                     try { header.setPointerCapture(e.pointerId); } catch (_) {}
+@@ -605,7 +611,8 @@
+                 });
+ 
+                 header.addEventListener('pointermove', (e) => {
+-                    if (!isDragging || win.classList.contains('maximized')) return;
++                    if (!isDragging || win.classList.contains('maximized') ||
++                        (win.id === 'winEditor' && this.kernel.getState().zen_focus)) return;
+ 
+                     const zoom = this.crossPlatform?.zoomFactor || 1;
+                     const deltaX = (e.clientX - startX) / zoom;
+@@ -656,6 +663,10 @@
+                     try { header.releasePointerCapture(e.pointerId); } catch (_) {}
+ 
+                     if (snapGhost) snapGhost.style.display = 'none';
++                    if (win.id === 'winEditor' && this.kernel.getState().zen_focus) {
++                        snapAction = null;
++                        return;
++                    }
+ 
+                     if (snapAction === 'max') {
+                         this.maximizeApp(win.id);
+@@ -711,7 +722,7 @@
+             let startL = 0, startT = 0;
+ 
+             handle.addEventListener('pointerdown', (e) => {
+-                if (!win) return;
++                if (!win || (win.id === 'winEditor' && this.kernel.getState().zen_focus)) return;
+                 isResizing = true;
+                 try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+                 this.focusWindow(win.id);
+@@ -726,7 +737,8 @@
+             });
+ 
+             handle.addEventListener('pointermove', (e) => {
+-                if (!isResizing || !win || win.classList.contains('maximized')) return;
++                if (!isResizing || !win || win.classList.contains('maximized') ||
++                    (win.id === 'winEditor' && this.kernel.getState().zen_focus)) return;
+ 
+                 const zoom = this.crossPlatform?.zoomFactor || 1;
+                 const dx = (e.clientX - startX) / zoom;
+@@ -775,7 +787,7 @@
+                 }
+                 const isMobile = window.innerWidth < 768;
+                 document.querySelectorAll('.os-window:not(.minimized)').forEach(win => {
+-                    if (!win) return;
++                    if (!win || (win.id === 'winEditor' && this.kernel.getState().zen_focus)) return;
+                     if (isMobile) {
+                         win.classList.add('maximized');
+                     } else if (!win.classList.contains('maximized')) {
+@@ -878,6 +890,10 @@
+     }
+ 
+     openApp(winId) {
++        // Открытие другого инструмента является явным выходом из режима «Только таблица».
++        if (winId !== 'winEditor' && winId !== 'winPrice' && this.kernel.getState().zen_focus) {
++            this.kernel.setDriver('zen_focus', false);
++        }
+         if (winId === 'winPrice') {
+             if (this.driver?.id !== 'price') this.createPriceList();
+             else this.openApp('winEditor');
+@@ -913,6 +929,7 @@
+     }
+ 
+     closeApp(winId) {
++        if (winId === 'winEditor' && this.kernel.getState().zen_focus) return;
+         const win = document.getElementById(winId);
+         if (win) {
+             win.classList.add('minimized');
+@@ -923,6 +940,7 @@
+     minimizeApp(winId) { this.closeApp(winId); }
+ 
+     maximizeApp(winId) {
++        if (winId === 'winEditor' && this.kernel.getState().zen_focus) return;
+         const win = document.getElementById(winId);
+         if (win) {
+             win.classList.toggle('maximized');
+@@ -970,6 +988,8 @@
+     }
+ 
+     _updateTaskbar() {
++        const state = this.kernel.getState();
++        if (!state.dock_bar || state.zen_focus) return;
+         const container = document.getElementById('taskbarAppsContainer');
+         if (!container) return;
+ 
+@@ -1566,6 +1586,10 @@
+     }
+ 
+     _revalidateDocument(force = false) {
++        if (this._flkDebounceTimer !== null) {
++            clearTimeout(this._flkDebounceTimer);
++            this._flkDebounceTimer = null;
++        }
+         if (!this.driver.enableFlk) {
+             this.issues = [];
+             if (this.mainGrid) this.mainGrid.updateIssues([]);
+@@ -1608,11 +1632,6 @@
+             }
+         };
+ 
+-        if (this._flkDebounceTimer) {
+-            clearTimeout(this._flkDebounceTimer);
+-            this._flkDebounceTimer = null;
+-        }
+-
+         if (force || this.flkAuditMode === 'realtime') {
+             runFullAudit();
+             return;
+@@ -1629,7 +1648,10 @@
+             return;
+         }
+ 
+-        this._flkDebounceTimer = setTimeout(runFullAudit, 800);
++        this._flkDebounceTimer = setTimeout(() => {
++            this._flkDebounceTimer = null;
++            if (this.flkAuditMode === 'debounce' && this.driver.enableFlk) runFullAudit();
++        }, 800);
+     }
+ 
+     _updateDocumentSummary() {
+@@ -2930,7 +2952,7 @@
+ 
+         const volRange = document.getElementById('settingVolumeRange');
+         if (volRange && this.crossPlatform) {
+-            volRange.value = String(Math.round((this.crossPlatform.soundVolume || 0.8) * 100));
++            volRange.value = String(Math.round((this.crossPlatform.soundVolume ?? 0.8) * 100));
+             volRange.addEventListener('input', (e) => {
+                 const v = parseInt(e.target.value, 10) / 100;
+                 this.crossPlatform.soundVolume = v;
+@@ -3169,12 +3191,51 @@
+         }, { capture: true, passive: false });
+     }
+ 
++    _bindKernelRuntime() {
++        if (this._kernelRuntimeUnsubscribe) return;
++        this.flkAuditMode = this.kernel.getState().flk_live;
++        this._kernelRuntimeUnsubscribe = this.kernel.subscribe((state, previous) => {
++            if (state.auto_save !== previous.auto_save) {
++                if (state.auto_save) this._startSessionAutoSaver();
++                else this._stopSessionAutoSaver();
++            }
++            if (state.flk_live !== previous.flk_live) {
++                this.flkAuditMode = state.flk_live;
++                // _revalidateDocument отменяет отложенный аудит даже для формата без ФЛК.
++                this._revalidateDocument();
++            }
++        });
++        if (this.kernel.getState().auto_save) this._startSessionAutoSaver();
++    }
++
++    _stopSessionAutoSaver() {
++        if (this._sessionAutoSaveTimer !== null) {
++            clearInterval(this._sessionAutoSaveTimer);
++            this._sessionAutoSaveTimer = null;
++        }
++    }
++
+     _startSessionAutoSaver() {
+-        setInterval(async () => {
+-            if (this._isDirtySinceSnapshot && this.records && this.records.length > 0 && !document.hidden) {
++        if (!this.kernel.getState().auto_save || this._sessionAutoSaveTimer !== null) return;
++        this._sessionAutoSaveTimer = setInterval(async () => {
++            if (!this.kernel.getState().auto_save || this._sessionAutoSaveInFlight ||
++                !this._isDirtySinceSnapshot || !this.records?.length || document.hidden) return;
++            this._sessionAutoSaveInFlight = true;
++            try {
++                // Отделяем снимок от изменяемого массива до асинхронного открытия IndexedDB.
++                const name = this.activeFileName;
++                const meta = structuredClone(this.metaHeader);
++                const records = structuredClone(this.records);
+                 const useGzip = this.crossPlatform ? this.crossPlatform.optGzipCache : true;
+-                await SessionCacheManager.saveSessionSnapshot(this.activeFileName, this.metaHeader, this.records, useGzip);
++                // Новые правки во время записи снова установят dirty=true.
+                 this._isDirtySinceSnapshot = false;
++                const id = await SessionCacheManager.saveSessionSnapshot(name, meta, records, useGzip);
++                if (!id) this._isDirtySinceSnapshot = true;
++            } catch (error) {
++                this._isDirtySinceSnapshot = true;
++                console.warn('[SessionAutoSaver] Снимок не сохранён; повтор при следующем тике.', error);
++            } finally {
++                this._sessionAutoSaveInFlight = false;
+             }
+         }, 60000);
+     }

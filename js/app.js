@@ -17,6 +17,7 @@
  */
 
 import { APP_CONFIG } from './engine/app_config.js';
+import { SubsystemKernel } from './engine/subsystem_kernel.js';
 import { getNaklSchema, FieldRule, ValidationIssue } from './domain/models.js';
 import { FormatRegistry } from './domain/formats/format_registry.js';
 import { ProfileManager } from './domain/network_profiles.js';
@@ -88,9 +89,13 @@ export class PharmaGateWebOS {
 
         // Настройки и аудит ФЛК ('realtime' | 'debounce' | 'manual')
         this.currentTheme = "dark";
-        this.flkAuditMode = localStorage.getItem('pharmagate_opt_flk_mode') || 'debounce';
+        this.kernel = new SubsystemKernel();
+        this.flkAuditMode = this.kernel.getState().flk_live;
         this._flkDebounceTimer = null;
         this._isDirtySinceSnapshot = false;
+        this._sessionAutoSaveTimer = null;
+        this._sessionAutoSaveInFlight = false;
+        this._kernelRuntimeUnsubscribe = null;
         this._erpInitialized = false;
         this._kbRendered = false;
         this._guideRendered = false;
@@ -160,7 +165,7 @@ export class PharmaGateWebOS {
         // 10. Глобальные слушатели горячих клавиш, Drag & Drop и таймер автосохранения
         this._bindKeyboardShortcuts();
         this._bindDragAndDrop();
-        this._startSessionAutoSaver();
+        this._bindKernelRuntime();
 
         // 11. Загрузка демонстрационного набора данных (Москва, чистый EAN-13)
         this._loadDemoData();
@@ -593,6 +598,7 @@ export class PharmaGateWebOS {
                 let snapAction = null; // 'max' | 'left' | 'right'
 
                 header.addEventListener('pointerdown', (e) => {
+                    if (win.id === 'winEditor' && this.kernel.getState().zen_focus) return;
                     if (e.target.closest('button, input, select, textarea')) return;
                     isDragging = true;
                     try { header.setPointerCapture(e.pointerId); } catch (_) {}
@@ -605,7 +611,8 @@ export class PharmaGateWebOS {
                 });
 
                 header.addEventListener('pointermove', (e) => {
-                    if (!isDragging || win.classList.contains('maximized')) return;
+                    if (!isDragging || win.classList.contains('maximized') ||
+                        (win.id === 'winEditor' && this.kernel.getState().zen_focus)) return;
 
                     const zoom = this.crossPlatform?.zoomFactor || 1;
                     const deltaX = (e.clientX - startX) / zoom;
@@ -656,6 +663,10 @@ export class PharmaGateWebOS {
                     try { header.releasePointerCapture(e.pointerId); } catch (_) {}
 
                     if (snapGhost) snapGhost.style.display = 'none';
+                    if (win.id === 'winEditor' && this.kernel.getState().zen_focus) {
+                        snapAction = null;
+                        return;
+                    }
 
                     if (snapAction === 'max') {
                         this.maximizeApp(win.id);
@@ -711,7 +722,7 @@ export class PharmaGateWebOS {
             let startL = 0, startT = 0;
 
             handle.addEventListener('pointerdown', (e) => {
-                if (!win) return;
+                if (!win || (win.id === 'winEditor' && this.kernel.getState().zen_focus)) return;
                 isResizing = true;
                 try { handle.setPointerCapture(e.pointerId); } catch (_) {}
                 this.focusWindow(win.id);
@@ -726,7 +737,8 @@ export class PharmaGateWebOS {
             });
 
             handle.addEventListener('pointermove', (e) => {
-                if (!isResizing || !win || win.classList.contains('maximized')) return;
+                if (!isResizing || !win || win.classList.contains('maximized') ||
+                    (win.id === 'winEditor' && this.kernel.getState().zen_focus)) return;
 
                 const zoom = this.crossPlatform?.zoomFactor || 1;
                 const dx = (e.clientX - startX) / zoom;
@@ -775,7 +787,7 @@ export class PharmaGateWebOS {
                 }
                 const isMobile = window.innerWidth < 768;
                 document.querySelectorAll('.os-window:not(.minimized)').forEach(win => {
-                    if (!win) return;
+                    if (!win || (win.id === 'winEditor' && this.kernel.getState().zen_focus)) return;
                     if (isMobile) {
                         win.classList.add('maximized');
                     } else if (!win.classList.contains('maximized')) {
@@ -878,6 +890,10 @@ export class PharmaGateWebOS {
     }
 
     openApp(winId) {
+        // Открытие другого инструмента является явным выходом из режима «Только таблица».
+        if (winId !== 'winEditor' && winId !== 'winPrice' && this.kernel.getState().zen_focus) {
+            this.kernel.setDriver('zen_focus', false);
+        }
         if (winId === 'winPrice') {
             if (this.driver?.id !== 'price') this.createPriceList();
             else this.openApp('winEditor');
@@ -913,6 +929,7 @@ export class PharmaGateWebOS {
     }
 
     closeApp(winId) {
+        if (winId === 'winEditor' && this.kernel.getState().zen_focus) return;
         const win = document.getElementById(winId);
         if (win) {
             win.classList.add('minimized');
@@ -923,6 +940,7 @@ export class PharmaGateWebOS {
     minimizeApp(winId) { this.closeApp(winId); }
 
     maximizeApp(winId) {
+        if (winId === 'winEditor' && this.kernel.getState().zen_focus) return;
         const win = document.getElementById(winId);
         if (win) {
             win.classList.toggle('maximized');
@@ -970,6 +988,8 @@ export class PharmaGateWebOS {
     }
 
     _updateTaskbar() {
+        const state = this.kernel.getState();
+        if (!state.dock_bar || state.zen_focus) return;
         const container = document.getElementById('taskbarAppsContainer');
         if (!container) return;
 
@@ -1566,19 +1586,23 @@ export class PharmaGateWebOS {
     }
 
     _revalidateDocument(force = false) {
+        if (this._flkDebounceTimer !== null) {
+            clearTimeout(this._flkDebounceTimer);
+            this._flkDebounceTimer = null;
+        }
         if (!this.driver.enableFlk) {
             this.issues = [];
             if (this.mainGrid) this.mainGrid.updateIssues([]);
+            this._renderIssueJournal();
             this._updateDocumentSummary();
             return;
         }
 
         const runFullAudit = () => {
-            const flk = FLKEngine.validateDocument(this.schema, this.records, this.activeProfileKey);
-            const fraud = CommercialGuard.inspect(this.records, FLKEngine.getActiveRules(), this.metaHeader);
+            const allIssues = this._collectDocumentIssues();
             const severityWeights = { CRITICAL: 3, WARNING: 2, INFO: 1 };
             const merged = new Map();
-            [...flk, ...fraud].forEach(issue => {
+            allIssues.forEach(issue => {
                 const key = `${issue.rowIndex || 0}_${String(issue.field || '').trim().toUpperCase()}`;
                 const current = merged.get(key);
                 if (!current || (severityWeights[issue.severity] || 0) > (severityWeights[current.severity] || 0)) {
@@ -1586,50 +1610,129 @@ export class PharmaGateWebOS {
                 }
             });
             this.issues = Array.from(merged.values());
-            if (this.mainGrid) this.mainGrid.updateIssues(this.issues);
+            if (this.mainGrid) this.mainGrid.updateIssues(allIssues);
             this._updateDocumentSummary();
 
-            const list = document.getElementById('issuesListContainer');
-            if (list) {
-                const MAX_VISIBLE_ISSUES = 100;
-                const slice = this.issues.slice(0, MAX_VISIBLE_ISSUES);
-                let html = slice.map(i => `
-                    <div class="p-1.5 rounded border text-[10px] ${i.severity === 'CRITICAL' ? 'bg-red-950/40 border-red-900 text-red-300' : 'bg-amber-950/40 border-amber-900 text-amber-300'}">
-                        <b>${i.severity === 'CRITICAL' ? '🔴' : '🟡'} Стр. ${i.rowIndex || 'Шапка'} [${i.field}]:</b> ${i.userText}
-                    </div>
-                `).join('');
-                if (this.issues.length > MAX_VISIBLE_ISSUES) {
-                    html += `<div class="p-2 rounded bg-slate-900 border border-slate-700 text-[10px] text-slate-300 text-center">
-                        Показаны первые ${MAX_VISIBLE_ISSUES} из <b>${this.issues.length}</b> замечаний.<br>
-                        Нажмите <b>⚡ Авто-Ремонт (F5)</b> для пакетного исправления.
-                    </div>`;
-                }
-                list.innerHTML = html;
-            }
+            this._renderIssueJournal();
         };
-
-        if (this._flkDebounceTimer) {
-            clearTimeout(this._flkDebounceTimer);
-            this._flkDebounceTimer = null;
-        }
 
         if (force || this.flkAuditMode === 'realtime') {
             runFullAudit();
             return;
         }
 
+        // До следующего аудита не показываем устаревшие индексы/кнопки ремонта.
+        this.issues = [];
+        this.mainGrid?.updateIssues([], true);
+        this._renderIssueJournal(true);
         this._updateDocumentSummary();
 
-        if (this.flkAuditMode === 'manual') {
-            const badge = document.getElementById('hudReadinessBadge');
-            if (badge) {
-                badge.innerText = '⏸️ Ждёт проверки (F5)';
-                badge.className = 'text-amber-300 font-bold';
+        if (this.flkAuditMode === 'manual' || this.flkAuditMode === 'debounce') {
+            const pendingText = this.flkAuditMode === 'manual' ? '⏸️ Ждёт проверки (F5)' : '⏳ Проверка ФЛК…';
+            for (const id of ['hudReadinessBadge', 'gadgetDocFlkStatus']) {
+                const badge = document.getElementById(id);
+                if (badge) { badge.innerText = pendingText; badge.className = 'text-amber-300 font-bold'; }
             }
-            return;
+            const progress = document.getElementById('readinessProgressBar');
+            const percent = document.getElementById('readinessProgressPercent');
+            if (progress) progress.style.width = '0%';
+            if (percent) percent.innerText = '—';
+            if (this.flkAuditMode === 'manual') return;
         }
 
-        this._flkDebounceTimer = setTimeout(runFullAudit, 800);
+        this._flkDebounceTimer = setTimeout(() => {
+            this._flkDebounceTimer = null;
+            if (this.flkAuditMode === 'debounce' && this.driver.enableFlk) runFullAudit();
+        }, 800);
+    }
+
+    _collectDocumentIssues(records = this.records) {
+        return [
+            ...FLKEngine.validateDocument(this.schema, records, this.activeProfileKey),
+            ...CommercialGuard.inspect(records, FLKEngine.getActiveRules(), this.metaHeader)
+        ];
+    }
+
+    _renderIssueJournal(pending = false) {
+        const list = document.getElementById('issuesListContainer');
+        if (!list) return;
+        list.replaceChildren();
+        const note = text => {
+            const element = document.createElement('div');
+            element.className = 'grid-issue-note';
+            element.textContent = text;
+            list.append(element);
+        };
+        if (pending) { note('Замечания будут обновлены после проверки ФЛК.'); return; }
+        if (!this.issues.length) { if (this.driver.enableFlk) note('Замечаний нет.'); return; }
+        const MAX_VISIBLE_ISSUES = 100;
+        for (const issue of this.issues.slice(0, MAX_VISIBLE_ISSUES)) {
+            const card = document.createElement('div');
+            card.className = `grid-issue-card grid-issue-${String(issue.severity).toLowerCase()}`;
+            const validRow = Number.isInteger(issue.rowIndex) && issue.rowIndex > 0 && issue.rowIndex <= this.records.length;
+            const go = document.createElement(validRow ? 'button' : 'div');
+            go.className = 'grid-issue-go';
+            if (validRow) {
+                go.type = 'button';
+                go.title = 'Перейти к строке и ячейке';
+                const navigate = async () => {
+                    if (!this.issues.includes(issue)) return;
+                    if (!await this.mainGrid?.teleportToIssue(issue)) this._showToast('⚠️ Строка недоступна. Повторите проверку ФЛК.');
+                };
+                card.addEventListener('click', navigate);
+            }
+            const heading = document.createElement('b');
+            heading.textContent = `${issue.severity === 'CRITICAL' ? '🔴' : issue.severity === 'WARNING' ? '🟡' : 'ℹ️'} Стр. ${issue.rowIndex || 'Шапка'} [${issue.field}]: `;
+            go.append(heading, document.createTextNode(String(issue.userText ?? '')));
+            card.append(go);
+            if (validRow && FLKEngine.getSafeIssueRepair(issue, this.records, this.schema)) {
+                const fix = document.createElement('button');
+                fix.type = 'button';
+                fix.className = 'grid-issue-fix';
+                fix.textContent = 'Починить';
+                fix.title = 'Исправить только эту запись; доступна отмена Ctrl+Z';
+                fix.addEventListener('click', event => {
+                    event.stopPropagation();
+                    this._repairSingleIssue(issue);
+                });
+                card.append(fix);
+            }
+            list.append(card);
+        }
+        if (this.issues.length > MAX_VISIBLE_ISSUES) note(`Показаны первые ${MAX_VISIBLE_ISSUES} из ${this.issues.length} замечаний.`);
+    }
+
+    _repairSingleIssue(issue) {
+        if (!this.driver.enableFlk || !this.issues.includes(issue)) return false;
+        const index = issue.rowIndex - 1;
+        const key = item => JSON.stringify([item.rowIndex, item.field, item.code, item.techText]);
+        const currentIssues = this._collectDocumentIssues();
+        const fresh = currentIssues.find(item => key(item) === key(issue) && item.fixable === true);
+        const changes = FLKEngine.getSafeIssueRepair(fresh, this.records, this.schema);
+        if (!changes) {
+            this._revalidateDocument(true);
+            this._showToast('⚠️ Требуются исходные данные или повторная проверка.');
+            return false;
+        }
+        const before = { ...this.records[index] };
+        const after = { ...before, ...changes };
+        const candidate = this.records.slice();
+        candidate[index] = after;
+        const nextIssues = this._collectDocumentIssues(candidate);
+        const existingCritical = new Set(currentIssues.filter(item => item.severity === 'CRITICAL').map(key));
+        if (nextIssues.some(item => key(item) === key(fresh) || (item.severity === 'CRITICAL' && !existingCritical.has(key(item))))) {
+            this._showToast('⚠️ Исправление не устраняет замечание или создаёт новую критическую ошибку. Нужна ручная проверка.');
+            return false;
+        }
+        const patch = { type: 'ROW_PATCH', index, before, after, label: `ФЛК: строка ${index + 1}, ${issue.field}` };
+        this.records[index] = after;
+        this.history.pushPatch(patch);
+        this._isDirtySinceSnapshot = true;
+        this.mainGrid?.applyHistoryPatchToView(patch, this.records);
+        this._updateUndoCounter?.();
+        this._revalidateDocument(true);
+        this._showToast(`✅ Строка ${index + 1}: исправление применено (Ctrl+Z — отмена).`);
+        return true;
     }
 
     _updateDocumentSummary() {
@@ -1827,6 +1930,13 @@ export class PharmaGateWebOS {
         // 6. Быстрый поиск по сетке
         document.getElementById('gridSearchInput')?.addEventListener('input', (e) => {
             this.mainGrid?.searchAndSelect(e.target.value);
+        });
+
+        document.getElementById('gridFontSizeSwitcher')?.querySelectorAll('[data-grid-font]').forEach(button => {
+            button.addEventListener('click', () => this.mainGrid?.setFontSize(button.dataset.gridFont));
+        });
+        document.getElementById('gridQuickFilters')?.querySelectorAll('[data-grid-filter]').forEach(button => {
+            button.addEventListener('click', () => this.mainGrid?.applyQuickFilter(button.dataset.gridFilter));
         });
 
         // 7. Пакетная работа с НДС
@@ -2930,7 +3040,7 @@ export class PharmaGateWebOS {
 
         const volRange = document.getElementById('settingVolumeRange');
         if (volRange && this.crossPlatform) {
-            volRange.value = String(Math.round((this.crossPlatform.soundVolume || 0.8) * 100));
+            volRange.value = String(Math.round((this.crossPlatform.soundVolume ?? 0.8) * 100));
             volRange.addEventListener('input', (e) => {
                 const v = parseInt(e.target.value, 10) / 100;
                 this.crossPlatform.soundVolume = v;
@@ -3169,12 +3279,51 @@ export class PharmaGateWebOS {
         }, { capture: true, passive: false });
     }
 
+    _bindKernelRuntime() {
+        if (this._kernelRuntimeUnsubscribe) return;
+        this.flkAuditMode = this.kernel.getState().flk_live;
+        this._kernelRuntimeUnsubscribe = this.kernel.subscribe((state, previous) => {
+            if (state.auto_save !== previous.auto_save) {
+                if (state.auto_save) this._startSessionAutoSaver();
+                else this._stopSessionAutoSaver();
+            }
+            if (state.flk_live !== previous.flk_live) {
+                this.flkAuditMode = state.flk_live;
+                // _revalidateDocument отменяет отложенный аудит даже для формата без ФЛК.
+                this._revalidateDocument();
+            }
+        });
+        if (this.kernel.getState().auto_save) this._startSessionAutoSaver();
+    }
+
+    _stopSessionAutoSaver() {
+        if (this._sessionAutoSaveTimer !== null) {
+            clearInterval(this._sessionAutoSaveTimer);
+            this._sessionAutoSaveTimer = null;
+        }
+    }
+
     _startSessionAutoSaver() {
-        setInterval(async () => {
-            if (this._isDirtySinceSnapshot && this.records && this.records.length > 0 && !document.hidden) {
+        if (!this.kernel.getState().auto_save || this._sessionAutoSaveTimer !== null) return;
+        this._sessionAutoSaveTimer = setInterval(async () => {
+            if (!this.kernel.getState().auto_save || this._sessionAutoSaveInFlight ||
+                !this._isDirtySinceSnapshot || !this.records?.length || document.hidden) return;
+            this._sessionAutoSaveInFlight = true;
+            try {
+                // Отделяем снимок от изменяемого массива до асинхронного открытия IndexedDB.
+                const name = this.activeFileName;
+                const meta = structuredClone(this.metaHeader);
+                const records = structuredClone(this.records);
                 const useGzip = this.crossPlatform ? this.crossPlatform.optGzipCache : true;
-                await SessionCacheManager.saveSessionSnapshot(this.activeFileName, this.metaHeader, this.records, useGzip);
+                // Новые правки во время записи снова установят dirty=true.
                 this._isDirtySinceSnapshot = false;
+                const id = await SessionCacheManager.saveSessionSnapshot(name, meta, records, useGzip);
+                if (!id) this._isDirtySinceSnapshot = true;
+            } catch (error) {
+                this._isDirtySinceSnapshot = true;
+                console.warn('[SessionAutoSaver] Снимок не сохранён; повтор при следующем тике.', error);
+            } finally {
+                this._sessionAutoSaveInFlight = false;
             }
         }, 60000);
     }
@@ -3376,3 +3525,4 @@ document.addEventListener('DOMContentLoaded', () => {
     app.init().catch(err => console.error("[WebOS] Фатальный сбой инициализации:", err));
     window.PharmaGate = app;
 });
+

@@ -18,22 +18,28 @@
  */
 
 import { PharmaMath } from '../engine/pharma_math.js';
+import { KERNEL_PRESETS, KERNEL_PRESET_LABELS } from '../engine/subsystem_kernel.js';
 
 export class CrossPlatformHub {
     constructor(appInstance) {
         this.app = appInstance;
+        this.kernel = appInstance.kernel;
+        if (!this.kernel) throw new Error('SubsystemKernel must be initialized before CrossPlatformHub');
+        this._kernelState = this.kernel.getState();
+        this._kernelUnsubscribe = null;
+        this._kernelAutoLite = false;
         this.activeFileHandle = null;
         this.detectedOs = this._detectHostOs();
         this.configuredOs = localStorage.getItem('pharmagate_os_persona') || 'auto';
         this.activeLineEnding = localStorage.getItem('pharmagate_line_ending') || (this.detectedOs === 'windows' ? 'crlf' : 'lf');
         this.activeEncoding = localStorage.getItem('pharmagate_export_encoding') || 'cp866';
-        this.audioEnabled = localStorage.getItem('pharmagate_sound_fx') === 'true';
+        this.audioEnabled = this._kernelState.audio_synth;
         this.soundVolume = parseFloat(localStorage.getItem('pharmagate_sound_volume') || '0.8');
         this.zoomLevel = parseFloat(localStorage.getItem('pharmagate_zoom_level') || '1.0');
         this.activeTheme = localStorage.getItem('pharmagate_theme') || 'fluent-dark';
         this.accentColor = localStorage.getItem('pharmagate_accent') || 'blue';
         this.autoDpiEnabled = localStorage.getItem('pharmagate_auto_dpi') === 'true';
-        this.liteModeEnabled = localStorage.getItem('pharmagate_lite_mode') === 'true';
+        this.liteModeEnabled = !this._kernelState.visual_fx;
         this.autoLiteMode = localStorage.getItem('pharmagate_auto_lite_mode') !== 'false';
         this.uiDensity = localStorage.getItem('pharmagate_ui_density') || 'standard';
         this.startMenuCompact = localStorage.getItem('pharmagate_start_menu_compact') === 'true';
@@ -50,7 +56,7 @@ export class CrossPlatformHub {
         this.optBackdropBlur = localStorage.getItem('pharmagate_opt_blur') !== 'false';
         this.optBoxShadows = localStorage.getItem('pharmagate_opt_shadows') !== 'false';
         this.optTurboGrid = localStorage.getItem('pharmagate_opt_turbogrid') === 'true';
-        this.optFlkAuditMode = localStorage.getItem('pharmagate_opt_flk_mode') || 'debounce';
+        this.optFlkAuditMode = this._kernelState.flk_live;
         this.optBatterySaver = localStorage.getItem('pharmagate_opt_battery') === 'true';
         this.optTouchMode = localStorage.getItem('pharmagate_opt_touch') === 'true';
         this.optGzipCache = localStorage.getItem('pharmagate_opt_gzip') !== 'false';
@@ -98,6 +104,8 @@ export class CrossPlatformHub {
      * Инициализация всех систем кроссплатформенности
      */
     init() {
+        if (this._initialized) return;
+        this._initialized = true;
         this._applyOsPersona();
         this._initSpotlightPalette();
         this._initClipboardPasteListener();
@@ -115,6 +123,12 @@ export class CrossPlatformHub {
         this._initHardwareOptimization();
         this._initDesktopGadgets();
         this._initTaskbarPositionAndStyle();
+        this._initKernelControls();
+        this._kernelUnsubscribe = this.kernel.subscribe((state, previous, change) => {
+            this._applyKernelState(state, previous, change);
+        });
+        this._applyKernelState(this.kernel.getState());
+        this._checkNetworkConnectionSpeed();
         console.log(`[CrossPlatformHub] Инициализирован. ОС: ${this.detectedOs} (Режим: ${this.configuredOs}), Перевод строк: ${this.activeLineEnding.toUpperCase()}, Звук: ${this.audioEnabled}, Тема: ${this.activeTheme}, Lite-Mode: ${this.liteModeEnabled}`);
     }
 
@@ -713,57 +727,51 @@ export class CrossPlatformHub {
     // =========================================================================
 
     toggleSound(enabled) {
-        this.audioEnabled = enabled !== undefined ? enabled : !this.audioEnabled;
-        localStorage.setItem('pharmagate_sound_fx', String(this.audioEnabled));
-        if (this.audioEnabled) this.playSound('success');
-        this.app._showToast(this.audioEnabled ? "🔔 Звуковые эффекты включены" : "🔕 Звуковые эффекты выключены");
+        const target = enabled === undefined ? !this.kernel.getState().audio_synth : Boolean(enabled);
+        this.kernel.setDriver('audio_synth', target);
+        if (target) this.playSound('success');
+        this.app?._showToast?.(target ? '🔔 Звуковые эффекты включены' : '🔕 Звуковые эффекты выключены');
     }
 
     playSound(type = 'click') {
-        if (!this.audioEnabled) return;
+        if (!this.kernel.getState().audio_synth) return;
+        const volume = Number.isFinite(this.soundVolume) ? Math.max(0, Math.min(1, this.soundVolume)) : 0.8;
+        if (!volume) return;
+        const patterns = {
+            click: { wave: 'sine', notes: [800, 400], duration: 0.04, level: 0.08, ramp: true },
+            success: { wave: 'triangle', notes: [523.25, 659.25, 783.99], duration: 0.25, level: 0.1, step: 0.06 },
+            error: { wave: 'sawtooth', notes: [220, 160], duration: 0.2, level: 0.12, step: 0.08 },
+            warning: { wave: 'triangle', notes: [440, 330], duration: 0.18, level: 0.08, step: 0.07 }
+        };
+        const pattern = Object.hasOwn(patterns, type) ? patterns[type] : patterns.click;
         try {
-            if (!this.audioCtx) {
+            if (!this.audioCtx || this.audioCtx.state === 'closed') {
                 const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-                if (AudioContextClass) this.audioCtx = new AudioContextClass();
+                if (!AudioContextClass) return;
+                this.audioCtx = new AudioContextClass();
             }
-            if (!this.audioCtx) return;
-            if (this.audioCtx.state === 'suspended') this.audioCtx.resume();
-
-            const now = this.audioCtx.currentTime;
-            const osc = this.audioCtx.createOscillator();
-            const gain = this.audioCtx.createGain();
-
-            osc.connect(gain);
-            gain.connect(this.audioCtx.destination);
-
-            if (type === 'click') {
-                osc.type = 'sine';
-                osc.frequency.setValueAtTime(800, now);
-                osc.frequency.exponentialRampToValueAtTime(400, now + 0.04);
-                gain.gain.setValueAtTime(0.08, now);
-                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+            const ctx = this.audioCtx;
+            const play = () => {
+                if (this.audioCtx !== ctx || !this.kernel.getState().audio_synth || ctx.state !== 'running') return;
+                const now = ctx.currentTime;
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = pattern.wave;
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.frequency.setValueAtTime(pattern.notes[0], now);
+                if (pattern.ramp) osc.frequency.exponentialRampToValueAtTime(pattern.notes[1], now + pattern.duration);
+                else pattern.notes.slice(1).forEach((note, i) => osc.frequency.setValueAtTime(note, now + (i + 1) * pattern.step));
+                gain.gain.setValueAtTime(Math.max(0.0001, pattern.level * volume), now);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + pattern.duration);
+                osc.onended = () => { osc.disconnect(); gain.disconnect(); };
                 osc.start(now);
-                osc.stop(now + 0.04);
-            } else if (type === 'success') {
-                osc.type = 'triangle';
-                osc.frequency.setValueAtTime(523.25, now); // C5
-                osc.frequency.setValueAtTime(659.25, now + 0.06); // E5
-                osc.frequency.setValueAtTime(783.99, now + 0.12); // G5
-                gain.gain.setValueAtTime(0.1, now);
-                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
-                osc.start(now);
-                osc.stop(now + 0.25);
-            } else if (type === 'error') {
-                osc.type = 'sawtooth';
-                osc.frequency.setValueAtTime(220, now);
-                osc.frequency.setValueAtTime(160, now + 0.08);
-                gain.gain.setValueAtTime(0.12, now);
-                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
-                osc.start(now);
-                osc.stop(now + 0.2);
-            }
-        } catch (e) {
-            // Audio context policy or silence
+                osc.stop(now + pattern.duration);
+            };
+            if (ctx.state === 'running') play();
+            else ctx.resume().then(play).catch(() => {});
+        } catch (_) {
+            // Web Audio может быть недоступен или заблокирован политикой autoplay.
         }
     }
 
@@ -1925,7 +1933,7 @@ export class CrossPlatformHub {
     // =========================================================================
 
     _initLiteMode() {
-        this.setLiteMode(this.liteModeEnabled, false);
+        this._renderLiteMode(this.liteModeEnabled, false);
 
         // Чекбокс включения Lite-mode в Настройках
         const chkLiteMode = document.getElementById('chkLiteMode');
@@ -1957,10 +1965,19 @@ export class CrossPlatformHub {
             });
         }
 
-        this._checkNetworkConnectionSpeed();
     }
 
     setLiteMode(enabled, showToast = true) {
+        const target = Boolean(enabled);
+        if (!this._kernelAutoLite) localStorage.setItem('pharmagate_lite_mode_user_forced', 'true');
+        this.kernel.setDriver('visual_fx', !target);
+        if (showToast) {
+            this.playSound('click');
+            this.app?._showToast?.(target ? '⚡ Графические эффекты отключены' : '💎 Графические эффекты включены');
+        }
+    }
+
+    _renderLiteMode(enabled, showToast = false) {
         this.liteModeEnabled = Boolean(enabled);
         localStorage.setItem('pharmagate_lite_mode', String(this.liteModeEnabled));
 
@@ -2037,11 +2054,18 @@ export class CrossPlatformHub {
 
         const userForced = localStorage.getItem('pharmagate_lite_mode_user_forced');
         if (isSlow && this.autoLiteMode && !userForced && !this.liteModeEnabled) {
-            this.setLiteMode(true, true);
+            this._kernelAutoLite = true;
+            try { this.setLiteMode(true, false); }
+            finally { this._kernelAutoLite = false; }
             this.app._showToast(`⚡ Обнаружена медленная сеть (${netType}). Автоматически активирован упрощенный режим (Lite Mode).`);
         }
 
-        conn.addEventListener?.('change', () => this._checkNetworkConnectionSpeed());
+        if (this._networkConnection !== conn) {
+            this._networkConnection?.removeEventListener?.('change', this._networkChangeHandler);
+            this._networkChangeHandler = () => this._checkNetworkConnectionSpeed();
+            this._networkConnection = conn;
+            conn.addEventListener?.('change', this._networkChangeHandler);
+        }
     }
 
     // =========================================================================
@@ -2607,6 +2631,7 @@ export class CrossPlatformHub {
         if (elFlyTzBadge) elFlyTzBadge.innerText = tzLabels[this.timeZone] || this.timeZone;
 
         // 3. Плавающий виджет времени на рабочем столе
+        if (!this._kernelState.desktop_shell || this._kernelState.zen_focus) return;
         const elGdgDigits = document.getElementById('gadgetClockDigits');
         const elGdgDate = document.getElementById('gadgetClockDateFull');
         const elGdgAmPm = document.getElementById('gadgetClockAmPm');
@@ -2771,6 +2796,192 @@ export class CrossPlatformHub {
     // 19. АДАПТИВНАЯ ОПТИМИЗАЦИЯ ДЛЯ РАЗНЫХ УСТРОЙСТВ И ПРОФИЛЕЙ
     // =========================================================================
 
+    /** Единственный адаптер состояния ядра к существующей оболочке. */
+    _applyKernelState(state, previous = null, change = null) {
+        this._kernelState = state;
+        if (change && !this._kernelAutoLite && (change.type === 'preset' || change.driver === 'visual_fx')) {
+            localStorage.setItem('pharmagate_lite_mode_user_forced', 'true');
+        }
+        // При явном выборе пресета восстановить полный комплект графических эффектов.
+        // Тонкие настройки остаются независимыми при обычном переключении visual_fx.
+        if (change?.type === 'preset' && state.visual_fx) {
+            this.optAnimations = this.optBackdropBlur = this.optBoxShadows = true;
+            localStorage.setItem('pharmagate_opt_animations', 'true');
+            localStorage.setItem('pharmagate_opt_blur', 'true');
+            localStorage.setItem('pharmagate_opt_shadows', 'true');
+        }
+        this.audioEnabled = state.audio_synth;
+        this.optFlkAuditMode = state.flk_live;
+        // Зеркала только для совместимости со старым меню и настройками.
+        localStorage.setItem('pharmagate_sound_fx', String(state.audio_synth));
+        localStorage.setItem('pharmagate_opt_flk_mode', state.flk_live);
+        if (!state.audio_synth && this.audioCtx) {
+            const oldContext = this.audioCtx;
+            this.audioCtx = null;
+            try { if (oldContext.state !== 'closed') oldContext.close().catch(() => {}); }
+            catch (_) { /* Контекст уже завершён браузером. */ }
+        }
+        const body = document.body;
+        body.classList.toggle('kernel-visual-fx-off', !state.visual_fx);
+        body.classList.toggle('kernel-desktop-shell-off', !state.desktop_shell);
+        body.classList.toggle('kernel-dock-bar-off', !state.dock_bar);
+        body.classList.toggle('zen-focus-mode', state.zen_focus);
+        const preset = this.kernel.getPresetName();
+        this.optimizationProfile = ({ turbo: 'lite_tsd', balance: 'laptop', ultra: 'workstation', zen: 'zen' })[preset] || 'custom';
+        localStorage.setItem('pharmagate_opt_profile', this.optimizationProfile);
+        if (change?.type === 'preset') {
+            // Turbo снижает нагрузку таблицы и Hardware Pulse; DPI не форсируется.
+            this.optTurboGrid = change.preset === 'turbo';
+            this.optBatterySaver = change.preset === 'turbo' || change.preset === 'zen';
+            localStorage.setItem('pharmagate_opt_turbogrid', String(this.optTurboGrid));
+            localStorage.setItem('pharmagate_opt_battery', String(this.optBatterySaver));
+        }
+        this._renderLiteMode(!state.visual_fx, false);
+        this._applyOptimizationSettings(false);
+        const sound = document.getElementById('settingSoundFx');
+        if (sound) sound.checked = state.audio_synth;
+        const flkBadge = document.getElementById('flkAuditModeBadge');
+        const modeNames = { realtime: 'В реальном времени', debounce: 'Отложенный (800мс)', manual: 'По кнопке / F5' };
+        if (flkBadge) flkBadge.innerText = modeNames[state.flk_live];
+        this._syncKernelControls(state);
+        if (state.zen_focus && !previous?.zen_focus) {
+            this.app.openApp('winEditor');
+        }
+        if (state.dock_bar && !state.zen_focus && (!previous || !previous.dock_bar || previous.zen_focus)) {
+            this.app?._updateTaskbar?.();
+        }
+        if (!previous || previous.zen_focus !== state.zen_focus || previous.dock_bar !== state.dock_bar) {
+            requestAnimationFrame(() => this.app?._redrawWindowContents?.('winEditor'));
+        }
+        if (state.desktop_shell && !state.zen_focus) this._updateClockTick();
+        this._syncHardwarePulse?.();
+    }
+
+    _initKernelControls() {
+        // Резервные структурные правила для исходной разметки. os_themes.css не изменяется.
+        const style = document.createElement('style');
+        style.id = 'pharmagateKernelStyles';
+        style.textContent = `
+            html body.kernel-desktop-shell-off #desktopIconsLayer,
+            html body.kernel-desktop-shell-off #desktopGadgetsLayer,
+            html body.kernel-desktop-shell-off #desktopQuickWidget,
+            html body.kernel-dock-bar-off footer#taskbar,
+            html body.zen-focus-mode #desktopIconsLayer,
+            html body.zen-focus-mode #desktopGadgetsLayer,
+            html body.zen-focus-mode #desktopQuickWidget,
+            html body.zen-focus-mode #osTopBar,
+            html body.zen-focus-mode footer#taskbar,
+            html body.zen-focus-mode #startMenu,
+            html body.zen-focus-mode #systemTrayFlyout,
+            html body.zen-focus-mode #timeFlyoutModal,
+            html body.zen-focus-mode #desktopArea .os-window:not(#winEditor),
+            html body.zen-focus-mode #winEditor #advisorSidebar,
+            html body.zen-focus-mode #winEditor .win-resizer,
+            html body.zen-focus-mode #winEditor .win-btn-min,
+            html body.zen-focus-mode #winEditor .win-btn-max,
+            html body.zen-focus-mode #winEditor .win-btn-close { display: none !important; }
+            html body.zen-focus-mode #desktopArea #winEditor.os-window {
+                display: flex !important; top: 0 !important; left: 0 !important;
+                width: 100% !important; height: 100% !important;
+                min-width: 0 !important; min-height: 0 !important; border-radius: 0 !important;
+            }
+            html body.no-animations *, html body.no-animations *::before, html body.no-animations *::after {
+                animation: none !important; transition: none !important;
+            }
+            html body.no-backdrop-blur *, html body.no-backdrop-blur *::before, html body.no-backdrop-blur *::after {
+                backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+            }
+            html body.no-box-shadows *, html body.no-box-shadows *::before, html body.no-box-shadows *::after {
+                box-shadow: none !important; text-shadow: none !important;
+            }
+            html body:not(.zen-focus-mode) #kernelExitZen { display: none !important; }
+            #kernelDriverPanel { padding: 14px; border: 1px solid #475569; border-radius: 12px; color: inherit; }
+            #kernelDriverPanel .kernel-presets { display: grid; grid-template-columns: repeat(auto-fit,minmax(125px,1fr)); gap: 8px; margin: 10px 0; }
+            #kernelDriverPanel button, #kernelExitZen { padding: 7px 10px; border: 1px solid #64748b; border-radius: 8px; cursor: pointer; font-size: 12px; }
+            #kernelDriverPanel button[aria-pressed="true"] { border: 2px solid #60a5fa; background: #1d4ed8; color: white; }
+            #kernelDriverPanel label { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 12px; }
+            #kernelDriverPanel select { background: #0f172a; color: #fff; padding: 4px; border-radius: 5px; }
+            #kernelDriverPanel input { accent-color: #2563eb; }
+            #kernelExitZen { flex-shrink: 0; background: #1e293b; color: white; }
+        `;
+        document.head.appendChild(style);
+        const panel = document.getElementById('tabOptimization');
+        if (panel) {
+            const section = document.createElement('section');
+            section.id = 'kernelDriverPanel';
+            const title = document.createElement('h3');
+            title.textContent = 'Ядро подсистем / Модуль 1';
+            section.appendChild(title);
+            const presets = document.createElement('div');
+            presets.className = 'kernel-presets';
+            for (const [name, label] of Object.entries(KERNEL_PRESET_LABELS)) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.dataset.kernelPreset = name;
+                button.textContent = label;
+                button.addEventListener('click', () => this.setDeviceProfile(name));
+                presets.appendChild(button);
+            }
+            section.appendChild(presets);
+            const names = {
+                visual_fx: 'Графические эффекты', desktop_shell: 'Рабочий стол и гаджеты',
+                dock_bar: 'Панель задач / Dock', audio_synth: 'Звуки Web Audio',
+                flk_live: 'Режим аудита ФЛК', auto_save: 'Автосохранение IndexedDB', zen_focus: 'Дзен / Фокус на таблице'
+            };
+            for (const [name, labelText] of Object.entries(names)) {
+                const label = document.createElement('label');
+                const control = document.createElement(name === 'flk_live' ? 'select' : 'input');
+                control.dataset.kernelDriver = name;
+                if (name === 'flk_live') {
+                    for (const [value, text] of Object.entries({ realtime: 'В реальном времени', debounce: 'Отложенный (800 мс)', manual: 'Ручной' })) {
+                        const option = document.createElement('option');
+                        option.value = value;
+                        option.textContent = text;
+                        control.appendChild(option);
+                    }
+                } else control.type = 'checkbox';
+                label.appendChild(control);
+                label.appendChild(document.createTextNode(labelText));
+                control.addEventListener('change', () => {
+                    this.kernel.setDriver(name, name === 'flk_live' ? control.value : control.checked);
+                });
+                section.appendChild(label);
+            }
+            const note = document.createElement('p');
+            note.style.fontSize = '11px';
+            note.textContent = 'Турбо отключает автоматические снимки. Ручное сохранение доступно всегда. Дзен временно скрывает оболочку.';
+            section.appendChild(note);
+            panel.prepend(section);
+        }
+        const exit = document.createElement('button');
+        exit.id = 'kernelExitZen';
+        exit.type = 'button';
+        exit.textContent = 'Выйти из дзен';
+        exit.addEventListener('click', () => this.kernel.setDriver('zen_focus', false));
+        const header = document.querySelector('#winEditor .win-header');
+        if (header) header.appendChild(exit);
+        else document.body.appendChild(exit);
+        // Резервный выход, если пользовательская тема скрывает заголовок окна.
+        document.addEventListener('keydown', event => {
+            if (event.altKey && event.shiftKey && event.code === 'KeyZ' && this.kernel.getState().zen_focus) {
+                event.preventDefault();
+                this.kernel.setDriver('zen_focus', false);
+            }
+        });
+    }
+
+    _syncKernelControls(state) {
+        document.querySelectorAll('[data-kernel-driver]').forEach(control => {
+            const name = control.dataset.kernelDriver;
+            if (name === 'flk_live') control.value = state[name];
+            else control.checked = state[name];
+        });
+        const preset = this.kernel.getPresetName();
+        document.querySelectorAll('[data-kernel-preset]').forEach(button => {
+            button.setAttribute('aria-pressed', String(button.dataset.kernelPreset === preset));
+        });
+    }
+
     _initHardwareOptimization() {
         this._applyOptimizationSettings(false);
 
@@ -2808,9 +3019,7 @@ export class CrossPlatformHub {
         });
 
         document.getElementById('selectOptFlkAuditMode')?.addEventListener('change', (e) => {
-            this.optFlkAuditMode = e.target.value;
-            localStorage.setItem('pharmagate_opt_flk_mode', this.optFlkAuditMode);
-            if (this.app) this.app.flkAuditMode = this.optFlkAuditMode;
+            this.kernel.setDriver('flk_live', e.target.value);
             this.playSound('click');
             const badge = document.getElementById('flkAuditModeBadge');
             const modeNames = { 'realtime': 'В реальном времени', 'debounce': 'Отложенный (800мс)', 'manual': 'По кнопке / F5' };
@@ -2842,56 +3051,17 @@ export class CrossPlatformHub {
     }
 
     setDeviceProfile(profileName, showToast = true) {
-        this.optimizationProfile = profileName;
-        localStorage.setItem('pharmagate_opt_profile', profileName);
-
-        if (profileName === 'lite_tsd') {
-            this.optAnimations = false;
-            this.optBackdropBlur = false;
-            this.optBoxShadows = false;
-            this.optTurboGrid = true;
-            this.optFlkAuditMode = 'manual';
-            this.optBatterySaver = true;
-            this.optTouchMode = true;
-            this.optGzipCache = true;
-        } else if (profileName === 'workstation') {
-            this.optAnimations = true;
-            this.optBackdropBlur = true;
-            this.optBoxShadows = true;
-            this.optTurboGrid = false;
-            this.optFlkAuditMode = 'realtime';
-            this.optBatterySaver = false;
-            this.optTouchMode = false;
-            this.optGzipCache = true;
-        } else {
-            // laptop / default
-            this.optAnimations = true;
-            this.optBackdropBlur = true;
-            this.optBoxShadows = true;
-            this.optTurboGrid = false;
-            this.optFlkAuditMode = 'debounce';
-            this.optBatterySaver = false;
-            this.optTouchMode = false;
-            this.optGzipCache = true;
-        }
-
-        // Сохранение состояний
-        localStorage.setItem('pharmagate_opt_animations', String(this.optAnimations));
-        localStorage.setItem('pharmagate_opt_blur', String(this.optBackdropBlur));
-        localStorage.setItem('pharmagate_opt_shadows', String(this.optBoxShadows));
-        localStorage.setItem('pharmagate_opt_turbogrid', String(this.optTurboGrid));
-        localStorage.setItem('pharmagate_opt_flk_mode', this.optFlkAuditMode);
-        localStorage.setItem('pharmagate_opt_battery', String(this.optBatterySaver));
-        localStorage.setItem('pharmagate_opt_touch', String(this.optTouchMode));
-        localStorage.setItem('pharmagate_opt_gzip', String(this.optGzipCache));
-
-        this._applyOptimizationSettings(showToast);
+        const mapping = { lite_tsd: 'turbo', laptop: 'balance', workstation: 'ultra' };
+        const preset = Object.hasOwn(mapping, profileName) ? mapping[profileName] : profileName;
+        if (!Object.hasOwn(KERNEL_PRESETS, preset)) return;
+        this.kernel.applyPreset(preset);
+        if (showToast) this.app?._showToast?.(KERNEL_PRESET_LABELS[preset]);
     }
 
     _applyOptimizationSettings(showToast = false) {
-        document.body.classList.toggle('no-animations', !this.optAnimations);
-        document.body.classList.toggle('no-backdrop-blur', !this.optBackdropBlur);
-        document.body.classList.toggle('no-box-shadows', !this.optBoxShadows);
+        document.body.classList.toggle('no-animations', !this._kernelState.visual_fx || !this.optAnimations);
+        document.body.classList.toggle('no-backdrop-blur', !this._kernelState.visual_fx || !this.optBackdropBlur);
+        document.body.classList.toggle('no-box-shadows', !this._kernelState.visual_fx || !this.optBoxShadows);
         document.body.classList.toggle('turbo-grid-mode', this.optTurboGrid);
         document.body.classList.toggle('touch-mode-active', this.optTouchMode);
 
@@ -2904,9 +3074,18 @@ export class CrossPlatformHub {
         const chkTouch = document.getElementById('chkOptTouchMode');
         const chkGzip = document.getElementById('chkOptGzipCache');
 
-        if (chkAnim) chkAnim.checked = this.optAnimations;
-        if (chkBlur) chkBlur.checked = this.optBackdropBlur;
-        if (chkShadows) chkShadows.checked = this.optBoxShadows;
+        if (chkAnim) {
+            chkAnim.checked = this._kernelState.visual_fx && this.optAnimations;
+            chkAnim.disabled = !this._kernelState.visual_fx;
+        }
+        if (chkBlur) {
+            chkBlur.checked = this._kernelState.visual_fx && this.optBackdropBlur;
+            chkBlur.disabled = !this._kernelState.visual_fx;
+        }
+        if (chkShadows) {
+            chkShadows.checked = this._kernelState.visual_fx && this.optBoxShadows;
+            chkShadows.disabled = !this._kernelState.visual_fx;
+        }
         if (chkTurbo) chkTurbo.checked = this.optTurboGrid;
         if (selFlk) selFlk.value = this.optFlkAuditMode;
         if (chkBattery) chkBattery.checked = this.optBatterySaver;
@@ -2927,7 +3106,9 @@ export class CrossPlatformHub {
         const profileNames = {
             'lite_tsd': 'Складской ТСД / 2G',
             'laptop': 'Ноутбук / Планшет',
-            'workstation': 'Рабочая Станция 4K'
+            'workstation': 'Рабочая Станция 4K',
+            'zen': KERNEL_PRESET_LABELS.zen,
+            'custom': 'Пользовательский'
         };
         if (activeProfileBadge) activeProfileBadge.innerText = profileNames[this.optimizationProfile] || this.optimizationProfile;
 
@@ -2968,7 +3149,7 @@ export class CrossPlatformHub {
 
         this._syncHardwarePulse = () => {
             const gadget = document.getElementById('desktopGadgetPulse');
-            const isVisible = gadget && gadget.style.display !== 'none';
+            const isVisible = this._kernelState.desktop_shell && !this._kernelState.zen_focus && gadget && gadget.style.display !== 'none';
             const canRunRaf = isVisible && !document.hidden && !this.liteModeEnabled && !this.optBatterySaver;
 
             if (!canRunRaf) {
@@ -2976,7 +3157,7 @@ export class CrossPlatformHub {
                     cancelAnimationFrame(this._pulseRafId);
                     this._pulseRafId = null;
                 }
-                if (this._pulseIntervalId && (!isVisible || document.hidden)) {
+                if (this._pulseIntervalId) {
                     clearInterval(this._pulseIntervalId);
                     this._pulseIntervalId = null;
                 }
@@ -2998,7 +3179,7 @@ export class CrossPlatformHub {
                 let lastTime = performance.now();
                 const fpsLabel = document.getElementById('gadgetFpsVal');
                 const pulseLoop = () => {
-                    if (document.hidden || this.liteModeEnabled || this.optBatterySaver) {
+                    if (document.hidden || !this._kernelState.desktop_shell || this._kernelState.zen_focus || this.liteModeEnabled || this.optBatterySaver) {
                         this._pulseRafId = null;
                         return;
                     }
@@ -3230,4 +3411,3 @@ export class CrossPlatformHub {
         }
     }
 }
-

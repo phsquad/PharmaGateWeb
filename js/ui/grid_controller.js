@@ -28,8 +28,22 @@ export class GridController {
         this.schema = null;
         this.records = [];
         this.issuesMap = new Map();
-        this.rowIndexesMap = new WeakMap();
-        this.rowIssuesMap = new WeakMap();
+        this.quickFilter = 'all';
+        this.quickCounts = { all: 0, critical: 0, warning: 0, jnvlp: 0, marking: 0 };
+        this._rowFlags = [];
+        this._viewRevision = 0;
+        this._viewKey = '__pg_view_row';
+        this._viewReady = Promise.resolve();
+        this._navigation = 0;
+        this._pulseTimer = null;
+        this._pulseElement = null;
+        this._issues = [];
+        this.auditPending = false;
+        this.fontSize = 'md';
+        try {
+            const saved = localStorage.getItem('pharmagate_grid_font_size');
+            if (['sm', 'md', 'lg'].includes(saved)) this.fontSize = saved;
+        } catch (_) {}
         this.isBuilt = false;
         this.pendingData = null;
         this._editingBefore = null;
@@ -82,7 +96,17 @@ export class GridController {
 
         this.schema = schema || this.driver.getSchema();
         this.records = records || [];
+        this.quickFilter = 'all';
+        this.auditPending = false;
+        this.pendingData = null;
+        this._resolveBuilt?.();
+        this.isBuilt = false;
+        this._clearPulse();
+        this._viewKey = '__pg_view_row';
+        while (this.records.some(record => Object.hasOwn(record, this._viewKey)) ||
+            this.schema.fields.some(field => String(field.name).toLowerCase() === this._viewKey.toLowerCase())) this._viewKey += '_';
         this._buildIssuesMap(issues);
+        this.setFontSize(this.fontSize, false);
 
         if (!this.container) return;
 
@@ -104,148 +128,306 @@ export class GridController {
             this.issuesMap,
             (row, field) => this.getIssueForCell(row, field)
         );
+        columns.forEach(column => {
+            if (column.formatter === 'rownum') {
+                column.formatter = cell => {
+                    const index = this._getRowIndex(cell.getRow());
+                    return index < 0 ? '' : index + 1;
+                };
+                column.minWidth = 45;
+                column.width = 65;
+            }
+            if (column.field && column.hozAlign === 'right') {
+                column.cssClass = `${column.cssClass || ''} grid-numeric-cell`.trim();
+            }
+        });
         const placeholderText = `<div class='text-slate-400 py-12 text-center text-sm font-semibold'>${this.driver.title || 'Документ'} пуст. Загрузите или создайте документ.</div>`;
 
+        const viewData = this._makeViewData();
         this.tabulator = new window.Tabulator(this.container, {
-            data: this.records,
+            index: this._viewKey,
+            data: viewData,
             layout: "fitDataFill",
             virtualDom: true,
             virtualDomBuffer: 300,
             height: "100%",
             selectableRows: true,
             columns: columns,
-            placeholder: placeholderText,
-            rowSelectionChanged: () => {
-                const selectedRows = this.tabulator ? this.tabulator.getSelectedData() : [];
-                this.onSelectionChanged(selectedRows);
-            }
+            placeholder: placeholderText
         });
 
+        const table = this.tabulator;
+        let resolveBuilt;
+        this._viewReady = new Promise(resolve => { resolveBuilt = resolve; });
+        this._resolveBuilt = resolveBuilt;
+        table.on('rowSelectionChanged', () => {
+            if (this.tabulator !== table) return;
+            this.onSelectionChanged(table.getSelectedRows().map(row => this.records[this._getRowIndex(row)]).filter(Boolean));
+        });
+        table.on('renderComplete', () => {
+            if (this.tabulator === table) this._paintVisibleIssues();
+        });
         this.tabulator.on("cellEditing", (cell) => {
+            if (this.tabulator !== table) return;
             try {
                 const row = cell.getRow();
                 const field = cell.getField();
-                const rowData = row.getData();
-                this._editingBefore = {
-                    rowIndex: this._getRowIndex(row, this.tabulator.getData()),
-                    field,
-                    data: { ...rowData, [field]: cell.getValue() }
+                const index = this._getRowIndex(row);
+                this._editingBefore = index < 0 ? null : {
+                    rowIndex: index, field, revision: this._viewRevision,
+                    data: { ...this.records[index] }
                 };
             } catch (e) {}
         });
 
         this.tabulator.on("cellEdited", (cell) => {
-            this._handleCellEdit(cell);
+            if (this.tabulator === table) this._handleCellEdit(cell);
         });
         this.tabulator.on("cellEditCancelled", () => {
-            this._editingBefore = null;
+            if (this.tabulator === table) this._editingBefore = null;
         });
 
-        this.tabulator.on("tableBuilt", () => {
+        table.on("tableBuilt", () => {
+            if (this.tabulator !== table) { resolveBuilt(); return; }
             this.isBuilt = true;
-            if (this.pendingData) {
-                const queued = this.pendingData;
-                this.pendingData = null;
-                this.tabulator.setData(queued).then(() => {
-                    try { this.tabulator.redraw(true); } catch (e) {}
-                }).catch(() => {});
+            const queued = this.pendingData;
+            this.pendingData = null;
+            if (queued) {
+                this._loadView(queued).finally(resolveBuilt);
+            } else {
+                this._syncQuickFilter();
+                resolveBuilt();
             }
         });
     }
 
-    /**
-     * Построение O(1) хэш-карты критичности ошибок ФЛК
-     * @private
-     */
+    // Идентификатор существует только в копиях для Tabulator, не в DBF/истории.
+    _viewId(index) { return `${this._viewRevision}:${index}`; }
+
+    _makeViewData() {
+        this._viewRevision++;
+        this._clearPulse();
+        return this.records.map((record, index) => ({ ...record, [this._viewKey]: this._viewId(index) }));
+    }
+
+    _getRowIndex(row) {
+        const id = row?.getData?.()?.[this._viewKey];
+        if (typeof id !== 'string') return -1;
+        const [revision, indexText, extra] = id.split(':');
+        const index = Number(indexText);
+        return extra === undefined && revision === String(this._viewRevision) &&
+            Number.isInteger(index) && index >= 0 && index < this.records.length &&
+            id === this._viewId(index) ? index : -1;
+    }
+
+    _loadView(data) {
+        const table = this.tabulator;
+        const revision = this._viewRevision;
+        const ready = Promise.resolve(table.setData(data)).then(() => {
+            if (this.tabulator !== table || revision !== this._viewRevision) return;
+            this._syncQuickFilter();
+            this._paintVisibleIssues();
+        }).catch(error => console.warn('[GridController] setData:', error));
+        this._viewReady = ready;
+        return ready;
+    }
+
+    _replaceView() {
+        if (!this.tabulator) return Promise.resolve();
+        const data = this._makeViewData();
+        if (!this.isBuilt) { this.pendingData = data; return this._viewReady; }
+        return this._loadView(data);
+    }
+
     _buildIssuesMap(issues = []) {
+        this._previousIssueRows = new Set((this._issues || []).map(issue => issue.rowIndex - 1));
+        this._issues = this.driver?.enableFlk && Array.isArray(issues) ? issues : [];
         this.issuesMap.clear();
-        this.rowIndexesMap = new WeakMap();
-        this.rowIssuesMap = new WeakMap();
-        if (!this.driver?.enableFlk || !Array.isArray(issues)) return;
+        const weights = { CRITICAL: 3, WARNING: 2, INFO: 1 };
+        this._rowFlags = this.records.map(record => ({
+            critical: false, warning: false,
+            jnvlp: PharmaMath.cleanDecimal(record.REGPRC, 0) > 0,
+            marking: /^(?:1(?:[.,]0+)?|true|t|y|yes|да)$/i.test(String(record.MARK ?? '').trim()) ||
+                GridController.hasMarkingCode(record.SGTIN) ||
+                (Array.isArray(record.RAW_CIS_ARRAY) && record.RAW_CIS_ARRAY.some(GridController.hasMarkingCode))
+        }));
+        for (const issue of this._issues) {
+            const index = issue.rowIndex - 1;
+            if (!Number.isInteger(issue.rowIndex) || !this._rowFlags[index]) continue;
+            if (issue.severity === 'CRITICAL') this._rowFlags[index].critical = true;
+            if (issue.severity === 'WARNING') this._rowFlags[index].warning = true;
+            const key = `${issue.rowIndex}_${String(issue.field || '').trim().toUpperCase()}`;
+            const old = this.issuesMap.get(key);
+            if (!old || weights[issue.severity] > weights[old.severity]) this.issuesMap.set(key, issue);
+        }
+        this.quickCounts = { all: this.records.length, critical: 0, warning: 0, jnvlp: 0, marking: 0 };
+        for (const flags of this._rowFlags) {
+            for (const key of ['critical', 'warning', 'jnvlp', 'marking']) if (flags[key]) this.quickCounts[key]++;
+        }
+        this._renderQuickFilters();
+    }
 
-        const severityWeights = { 'CRITICAL': 3, 'WARNING': 2, 'INFO': 1 };
-        this.records.forEach((record, index) => {
-            if (record && typeof record === 'object' && !this.rowIndexesMap.has(record)) {
-                this.rowIndexesMap.set(record, index);
-            }
-        });
-
-        issues.forEach(issue => {
-            if (issue.rowIndex !== null && issue.rowIndex !== undefined && issue.rowIndex >= 1) {
-                const fieldName = String(issue.field || '').trim().toUpperCase();
-                const key = `${issue.rowIndex}_${fieldName}`;
-
-                if (this.issuesMap.has(key)) {
-                    const existing = this.issuesMap.get(key);
-                    if ((severityWeights[issue.severity] || 0) > (severityWeights[existing.severity] || 0)) {
-                        this.issuesMap.set(key, issue);
-                    }
-                } else {
-                    this.issuesMap.set(key, issue);
-                }
-
-                const rowData = this.records[issue.rowIndex - 1];
-                if (rowData && typeof rowData === 'object') {
-                    let rowIssues = this.rowIssuesMap.get(rowData);
-                    if (!rowIssues) {
-                        rowIssues = new Map();
-                        this.rowIssuesMap.set(rowData, rowIssues);
-                    }
-                    const existing = rowIssues.get(fieldName);
-                    if (!existing || (severityWeights[issue.severity] || 0) > (severityWeights[existing.severity] || 0)) {
-                        rowIssues.set(fieldName, issue);
-                    }
-                }
-            }
-        });
+    static hasMarkingCode(value) {
+        if (Array.isArray(value)) return value.some(GridController.hasMarkingCode);
+        if (typeof value === 'number') return Number.isFinite(value) && value !== 0;
+        return typeof value === 'string' && !/^(?:|0+|null|none|нет|[-—]+)$/i.test(value.trim());
     }
 
     getIssueForCell(row, fieldName) {
-        if (!row || typeof row.getData !== 'function') return null;
-        const rowData = row.getData();
-        if (!rowData || typeof rowData !== 'object') return null;
-        const fieldKey = String(fieldName || '').trim().toUpperCase();
-        if (this.rowIndexesMap.has(rowData)) {
-            const recordIndex = this.rowIndexesMap.get(rowData);
-            const indexedIssue = this.issuesMap.get(`${recordIndex + 1}_${fieldKey}`);
-            if (indexedIssue && String(indexedIssue.field || '').trim().toUpperCase() === fieldKey) {
-                return indexedIssue;
-            }
-        }
-
-        const rowIssues = this.rowIssuesMap.get(rowData);
-        const rowIssue = rowIssues ? rowIssues.get(fieldKey) : null;
-        return rowIssue && String(rowIssue.field || '').trim().toUpperCase() === fieldKey
-            ? rowIssue
-            : null;
+        const index = this._getRowIndex(row);
+        return index < 0 ? null : this.issuesMap.get(`${index + 1}_${String(fieldName || '').trim().toUpperCase()}`) || null;
     }
 
-    _getRowIndex(row, tabData = null) {
-        const data = tabData || (this.tabulator ? this.tabulator.getData() : this.records);
-        const ref = row.getData();
-        const identityIndex = data.indexOf(ref);
-        if (identityIndex !== -1) return identityIndex;
-
-        try {
-            if (typeof row.getPosition === 'function') {
-                const position = row.getPosition();
-                if (Number.isInteger(position) && position >= 1 && position <= data.length) {
-                    return position - 1;
-                }
-                const oneBasedPosition = row.getPosition(true);
-                if (Number.isInteger(oneBasedPosition) &&
-                    oneBasedPosition >= 1 &&
-                    oneBasedPosition <= data.length) {
-                    return oneBasedPosition - 1;
-                }
-            }
-        } catch (e) {}
-        const deepIndex = data.findIndex(item => {
-            if (!item || typeof item !== 'object') return false;
-            return Object.keys(ref).every(key => item[key] === ref[key]);
+    setFontSize(size, persist = true) {
+        if (!['sm', 'md', 'lg'].includes(size)) return false;
+        this.fontSize = size;
+        this.container?.classList.remove('grid-font-sm', 'grid-font-md', 'grid-font-lg');
+        this.container?.classList.add(`grid-font-${size}`);
+        document.getElementById('gridFontSizeSwitcher')?.querySelectorAll('[data-grid-font]').forEach(button => {
+            button.setAttribute('aria-pressed', String(button.dataset.gridFont === size));
         });
-        if (deepIndex !== -1) return deepIndex;
-        return -1;
+        if (persist) {
+            try { localStorage.setItem('pharmagate_grid_font_size', size); } catch (_) {}
+        }
+        if (this.isBuilt) this.tabulator?.redraw(true);
+        return true;
+    }
+
+    _renderQuickFilters() {
+        const panel = document.getElementById('gridQuickFilters');
+        panel?.querySelectorAll('[data-grid-filter]').forEach(button => {
+            const key = button.dataset.gridFilter;
+            button.setAttribute('aria-pressed', String(key === this.quickFilter));
+            const count = button.querySelector('[data-grid-count]');
+            if (count) count.textContent = this.auditPending && ['critical', 'warning'].includes(key) ? '—' : String(this.quickCounts[key]);
+        });
+        const status = document.getElementById('gridQuickFilterStatus');
+        if (status) status.textContent = this.auditPending ? 'ФЛК: ожидается проверка' : '';
+    }
+
+    applyQuickFilter(filterType) {
+        if (!Object.hasOwn(this.quickCounts, filterType)) return false;
+        this.quickFilter = filterType;
+        this._renderQuickFilters();
+        this._syncQuickFilter();
+        return true;
+    }
+
+    _syncQuickFilter() {
+        if (!this.isBuilt || !this.tabulator) return;
+        if (this.quickFilter === 'all' || (this.auditPending && ['critical', 'warning'].includes(this.quickFilter))) {
+            if (!this.tabulator.getFilters || this.tabulator.getFilters().length) this.tabulator.clearFilter();
+        } else this.tabulator.setFilter(data => {
+            const index = this._getRowIndex({ getData: () => data });
+            return Boolean(this._rowFlags[index]?.[this.quickFilter]);
+        });
+    }
+
+    _clearPulse() {
+        this._navigation++;
+        if (this._pulseTimer !== null) clearTimeout(this._pulseTimer);
+        this._pulseTimer = null;
+        this._pulseElement?.classList.remove('grid-cell-target');
+        this._pulseElement = null;
+    }
+
+    async teleportToIssue(issue) {
+        const index = issue?.rowIndex - 1;
+        if (!Number.isInteger(issue?.rowIndex) || index < 0 || index >= this.records.length || !this.tabulator) return false;
+        this._clearPulse();
+        const navigation = this._navigation;
+        const revision = this._viewRevision;
+        const table = this.tabulator;
+        await this._viewReady;
+        const current = () => this.tabulator === table && this._viewRevision === revision && this._navigation === navigation;
+        if (!current() || !this.isBuilt) return false;
+        try {
+            // Скрытую строку раскрываем, сортировка при этом не меняется.
+            if (this.quickFilter !== 'all' && !this._rowFlags[index]?.[this.quickFilter]) this.applyQuickFilter('all');
+            const row = table.getRow(this._viewId(index));
+            if (!row) return false;
+            if (!table.getRows('active').some(active => this._getRowIndex(active) === index)) {
+                this.applyQuickFilter('all');
+                table.clearFilter(true);
+            }
+            const field = String(issue.field || '').trim().toUpperCase();
+            const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.body?.classList.contains('no-animations');
+            const behavior = reduceMotion ? 'instant' : 'smooth';
+            const rowElement = row.getElement();
+            if (!rowElement.isConnected) await this._scrollVirtualRow(table, row, reduceMotion, current);
+            if (!current()) return false;
+            const cell = row.getCells().find(item => String(item.getField() || '').toUpperCase() === field);
+            if (cell && !cell.getElement().isConnected) {
+                await table.scrollToColumn(cell.getColumn(), 'center', true);
+            }
+            if (!current()) return false;
+            table.deselectRow();
+            row.select();
+            const target = cell?.getElement() || row.getElement();
+            const holder = this.container?.querySelector('.tabulator-tableholder');
+            if (holder?.scrollTo && target.getBoundingClientRect) {
+                const viewport = holder.getBoundingClientRect();
+                const rect = target.getBoundingClientRect();
+                const vertical = row.getElement().getBoundingClientRect();
+                const left = rect.left < viewport.left || rect.right > viewport.right
+                    ? holder.scrollLeft + rect.left - viewport.left - (holder.clientWidth - rect.width) / 2
+                    : holder.scrollLeft;
+                holder.scrollTo({ top: holder.scrollTop + vertical.top - viewport.top - (holder.clientHeight - vertical.height) / 2, left, behavior });
+            } else {
+                target.scrollIntoView?.({ behavior, block: 'center', inline: 'nearest' });
+            }
+            this._pulseElement = target;
+            target.classList.add('grid-cell-target');
+            this._pulseTimer = setTimeout(() => {
+                target.classList.remove('grid-cell-target');
+                this._pulseTimer = null;
+                this._pulseElement = null;
+            }, 1500);
+            return true;
+        } catch (error) {
+            console.warn('[GridController] Телепорт:', error);
+            return false;
+        }
+    }
+
+    // Для виртуальной строки Tabulator сначала вычисляет точную позицию.
+    // Затем прокручиваем holder нативно, а при прерывании/неточности используем API таблицы.
+    async _scrollVirtualRow(table, row, reduceMotion, current) {
+        const holder = this.container?.querySelector('.tabulator-tableholder');
+        const start = holder?.scrollTop;
+        await table.scrollToRow(row, 'center', true);
+        if (!current() || reduceMotion || !holder?.scrollTo || !Number.isFinite(start)) return;
+        const end = holder.scrollTop;
+        if (Math.abs(end - start) < 2) return;
+        holder.scrollTo({ top: start, behavior: 'instant' });
+        await new Promise(resolve => {
+            let timer;
+            const finish = () => {
+                clearTimeout(timer);
+                holder.removeEventListener('scrollend', onEnd);
+                resolve();
+            };
+            const onEnd = () => { if (Math.abs(holder.scrollTop - end) <= 2 || !current()) finish(); };
+            holder.addEventListener('scrollend', onEnd);
+            timer = setTimeout(finish, 1000);
+            holder.scrollTo({ top: end, behavior: 'smooth' });
+        });
+        if (current() && (!row.getElement().isConnected || Math.abs(holder.scrollTop - end) > 2)) {
+            await table.scrollToRow(row, 'center', true);
+        }
+    }
+
+    _updateViewRow(row, index) {
+        const record = this.records[index];
+        const update = { ...record, [this._viewKey]: this._viewId(index) };
+        // Undo может удалить поле, которого в исходной записи не было.
+        for (const key of Object.keys(row.getData())) if (!Object.hasOwn(update, key)) update[key] = undefined;
+        const result = row.update(update);
+        Promise.resolve(result).catch(error => {
+            console.warn('[GridController] row.update:', error);
+            if (this._getRowIndex(row) === index) this._replaceView();
+        });
+        return result;
     }
 
     /**
@@ -254,24 +436,23 @@ export class GridController {
      */
     _handleCellEdit(cell) {
         const row = cell.getRow();
-        const currentRef = row.getData();
-        const tabData = this.tabulator ? this.tabulator.getData() : this.records;
-        const rowIndex = this._getRowIndex(row, tabData);
-        const fieldName = cell.getField();
-        const beforeData = this._editingBefore &&
-            this._editingBefore.rowIndex === rowIndex &&
-            this._editingBefore.field === fieldName
-            ? { ...this._editingBefore.data }
-            : { ...currentRef, [fieldName]: cell.getOldValue() };
+        const index = this._getRowIndex(row);
+        const field = cell.getField();
+        const before = this._editingBefore?.rowIndex === index && this._editingBefore?.field === field &&
+            this._editingBefore?.revision === this._viewRevision ? this._editingBefore.data : this.records[index];
         this._editingBefore = null;
+        if (index < 0 || !before) return;
+        const updated = this.driver.onCellEdit(cell, { ...this.records[index], [field]: cell.getValue() }, this.schema);
+        this.records[index] = updated;
+        this._updateViewRow(row, index);
+        this._notifyChange({ type: 'ROW_PATCH', index, before: { ...before }, after: { ...updated } });
+    }
 
-        const updatedRowData = this.driver.onCellEdit(cell, { ...currentRef }, this.schema);
-        row.update(updatedRowData);
-
-        this.records = this.tabulator.getData();
-        const patch = rowIndex !== -1
-            ? { type: 'ROW_PATCH', index: rowIndex, before: beforeData, after: { ...updatedRowData } }
-            : null;
+    _notifyChange(patch) {
+        // Нельзя переносить замечания старой версии документа на новые индексы.
+        this._clearPulse();
+        this.auditPending = Boolean(this.driver?.enableFlk);
+        this.updateIssues([], this.auditPending);
         this.onDataChanged(this.records, patch);
     }
 
@@ -298,149 +479,113 @@ export class GridController {
         });
 
         const insertIndex = this.records.length;
-        const addedRow = this.tabulator.addRow(rowData, false);
-        try {
-            this.tabulator.scrollToRow(addedRow, "bottom", true);
-        } catch (e) {}
-
-        this.records = this.tabulator.getData();
-        const created = addedRow ? { ...addedRow.getData() } : { ...rowData };
-        this.onDataChanged(this.records, { type: 'ROWS_ADD', index: insertIndex, rows: [created] });
-        return created;
+        this.records.push(rowData);
+        const ready = this._replaceView();
+        const revision = this._viewRevision;
+        this._notifyChange({ type: 'ROWS_ADD', index: insertIndex, rows: [{ ...rowData }] });
+        ready.then(() => {
+            if (revision !== this._viewRevision || !this.isBuilt || (this.quickFilter !== 'all' && !this._rowFlags[insertIndex]?.[this.quickFilter])) return;
+            const row = this.tabulator.getRow(this._viewId(insertIndex));
+            if (row) Promise.resolve(this.tabulator.scrollToRow(row, 'bottom', true)).catch(() => {});
+        });
+        return { ...rowData };
     }
 
     async addRows(records) {
-        if (!this.tabulator || !this.schema) {
-            throw new Error('Таблица не готова для добавления строк.');
-        }
-        if (!Array.isArray(records) || records.length === 0) return [];
-
+        if (!this.tabulator || !this.schema) throw new Error('Таблица не готова для добавления строк.');
+        if (!Array.isArray(records) || !records.length) return [];
         const insertIndex = this.records.length;
-        const addedRecords = records.map(record => ({ ...record }));
-        await this.tabulator.addData(addedRecords, false);
-        this.records = this.tabulator.getData();
-        this.onDataChanged(this.records, {
-            type: 'ROWS_ADD',
-            index: insertIndex,
-            rows: addedRecords
-        });
-        return addedRecords;
+        const added = records.map(record => ({ ...record }));
+        for (const record of added) this.records.push(record);
+        const ready = this._replaceView();
+        this._notifyChange({ type: 'ROWS_ADD', index: insertIndex, rows: added.map(record => ({ ...record })) });
+        await ready;
+        return added;
     }
 
-    /**
-     * Удаление выделенных строк
-     * @returns {number} Количество удаленных строк
-     */
     deleteSelectedRows() {
-        if (!this.tabulator) return 0;
-        const selected = this.tabulator.getSelectedRows();
-        if (selected.length === 0) return 0;
-
-        const tabData = this.tabulator.getData();
-        const deletedItems = selected.map(row => {
-            const dataRef = row.getData();
-            return { index: this._getRowIndex(row, tabData), row: { ...dataRef } };
-        }).filter(item => item.index !== -1);
-
-        this.tabulator.deleteRow(selected);
-        this.records = this.tabulator.getData();
-        const patch = deletedItems.length > 0
-            ? { type: 'ROWS_DELETE', items: deletedItems }
-            : null;
-        this.onDataChanged(this.records, patch);
-        return selected.length;
+        if (!this.tabulator || !this.isBuilt) return 0;
+        const indexes = [...new Set(this.tabulator.getSelectedRows().map(row => this._getRowIndex(row)).filter(index => index >= 0))].sort((a, b) => b - a);
+        if (!indexes.length) return 0;
+        const items = indexes.map(index => ({ index, row: { ...this.records[index] } }));
+        for (const index of indexes) this.records.splice(index, 1);
+        this._replaceView();
+        this._notifyChange({ type: 'ROWS_DELETE', items });
+        return indexes.length;
     }
 
-    /**
-     * Получение актуального массива записей из таблицы
-     * @returns {Array<Object>}
-     */
-    getRecords() {
-        if (this.tabulator && this.isBuilt) {
-            this.records = this.tabulator.getData();
-        }
-        return this.records;
-    }
+    getRecords() { return this.records; }
 
-    /**
-     * Обновление данных таблицы без полной пересборки Tabulator
-     * @param {Array<Object>} records 
-     * @param {Object} [schema=null] 
-     * @param {Array<Object>} [issues=null] 
-     */
     updateData(records, schema = null, issues = null) {
         if (schema) this.schema = schema;
         this.records = records || [];
-        if (issues) this._buildIssuesMap(issues);
-
-        if (this.tabulator) {
-            if (this.isBuilt) {
-                this.tabulator.setData(this.records).then(() => {
-                    try { this.tabulator.redraw(true); } catch (e) {}
-                }).catch(err => {
-                    console.warn('[Tabulator] Ошибка отложенного обновления setData:', err);
-                });
-            } else {
-                this.pendingData = this.records;
-            }
-        } else if (this.schema) {
-            this.initGrid(this.schema, this.records, issues || [], this.driver);
-        }
+        this.auditPending = Boolean(this.driver?.enableFlk && issues === null);
+        this._buildIssuesMap(issues || []);
+        if (this.tabulator) return this._replaceView();
+        if (this.schema) this.initGrid(this.schema, this.records, issues || [], this.driver);
+        return this._viewReady;
     }
 
-    /**
-     * Быстрое применение патча истории без полного сброса таблицы.
-     */
     applyHistoryPatchToView(patch, updatedRecords) {
         this.records = updatedRecords;
-        if (!this.tabulator || !this.isBuilt) return;
-
-        if (patch?.type === 'ROW_PATCH') {
-            const row = this.tabulator.getRows(false)[patch.index];
-            if (row && this.records[patch.index]) {
-                row.update(this.records[patch.index]);
-                this.records[patch.index] = row.getData();
-                try { this.tabulator.redraw(); } catch (e) {}
+        this._clearPulse();
+        this.updateIssues([], Boolean(this.driver?.enableFlk));
+        if (patch?.type === 'ROW_PATCH' && this.isBuilt && this.records[patch.index]) {
+            const row = this.tabulator.getRow(this._viewId(patch.index));
+            if (row && this._getRowIndex(row) === patch.index) {
+                this._updateViewRow(row, patch.index);
                 return;
             }
         }
-
-        this.updateData(this.records, this.schema, []);
+        this._replaceView();
     }
 
     /**
      * Обновление карты ошибок ФЛК и быстрая перерисовка подсветки
      * @param {Array<Object>} issues 
      */
-    updateIssues(issues = []) {
+    updateIssues(issues = [], pending = false) {
+        this.auditPending = pending;
         this._buildIssuesMap(issues);
+        this._syncQuickFilter();
+        this._paintVisibleIssues(true);
+    }
+
+    _paintVisibleIssues(includeCached = false) {
         if (!this.tabulator || !this.isBuilt || !this.container) return;
 
         const fieldRules = new Map(this.schema.fields.map(field => [field.name.toUpperCase(), field]));
-        this.container.querySelectorAll('.tabulator-row').forEach(rowElement => {
-            const row = this.tabulator.getRow(rowElement);
-            if (!row) return;
-
+        const rows = new Set();
+        this.container.querySelectorAll('.tabulator-row').forEach(element => {
+            const row = this.tabulator.getRow(element);
+            if (row) rows.add(row);
+        });
+        // Tabulator может повторно использовать уже созданные, но отсоединённые ячейки.
+        if (includeCached) {
+            const affected = new Set([...this._previousIssueRows, ...this._issues.map(issue => issue.rowIndex - 1)]);
+            // Один проход, а не N вызовов getRow с возможным линейным поиском.
+            if (affected.size) for (const row of this.tabulator.getRows()) {
+                if (affected.has(this._getRowIndex(row))) rows.add(row);
+            }
+        }
+        for (const row of rows) {
+            if (this._getRowIndex(row) < 0) continue;
             row.getCells().forEach(cell => {
                 const fieldKey = String(cell.getField() || '').toUpperCase();
                 if (!fieldKey) return;
-
                 const element = cell.getElement();
                 if (!element) return;
                 element.classList.remove('flk-critical', 'flk-warning', 'flk-info');
-
                 const issue = this.getIssueForCell(row, fieldKey);
                 if (issue) {
-                    if (issue.severity === 'CRITICAL') element.classList.add('flk-critical');
-                    else if (issue.severity === 'WARNING') element.classList.add('flk-warning');
-                    else element.classList.add('flk-info');
+                    element.classList.add(issue.severity === 'CRITICAL' ? 'flk-critical' : issue.severity === 'WARNING' ? 'flk-warning' : 'flk-info');
                     element.title = `[${issue.severity}] ${issue.userText}`;
                 } else {
                     const field = fieldRules.get(fieldKey);
                     if (field) element.title = `${field.userName || field.name} (${fieldKey})`;
                 }
             });
-        });
+        }
     }
 
     /**
@@ -452,11 +597,11 @@ export class GridController {
         const selectedRows = this.tabulator.getSelectedRows();
         if (selectedRows.length === 0) return;
 
-        const tabData = this.tabulator.getData();
         const diffs = [];
         selectedRows.forEach(row => {
-            const ref = row.getData();
-            const index = this._getRowIndex(row, tabData);
+            const index = this._getRowIndex(row);
+            if (index < 0) return;
+            const ref = this.records[index];
             const before = { ...ref };
             const d = { ...ref, NDS: vatPercent };
 
@@ -473,7 +618,8 @@ export class GridController {
                 }
             }
 
-            row.update(d);
+            this.records[index] = d;
+            this._updateViewRow(row, index);
             if (index !== -1) {
                 diffs.push({
                     index,
@@ -493,11 +639,7 @@ export class GridController {
             }
         });
 
-        this.records = this.tabulator.getData();
-        const patch = diffs.length > 0
-            ? { type: 'BATCH_DIFF', label: `НДС ${vatPercent}%`, diffs }
-            : null;
-        this.onDataChanged(this.records, patch);
+        if (diffs.length) this._notifyChange({ type: 'BATCH_DIFF', label: `НДС ${vatPercent}%`, diffs });
     }
 
     /**
@@ -507,8 +649,8 @@ export class GridController {
     async copySelectionToClipboard() {
         if (!this.tabulator || !this.schema) return false;
 
-        const selectedData = this.tabulator.getSelectedData();
-        const dataToExport = selectedData.length > 0 ? selectedData : this.tabulator.getData();
+        const selectedData = this.tabulator.getSelectedRows().map(row => this.records[this._getRowIndex(row)]).filter(Boolean);
+        const dataToExport = selectedData.length > 0 ? selectedData : this.records;
 
         if (dataToExport.length === 0) return false;
 
@@ -563,14 +705,12 @@ export class GridController {
         const cleanQuery = String(query).trim().toLowerCase();
         if (!cleanQuery) return false;
 
-        const rows = this.tabulator.getRows();
+        const rows = this.tabulator.getRows('active');
         for (const row of rows) {
             const d = row.getData();
             const searchBlob = `${d.CODEPST || ''} ${d.NAME || ''} ${d.SER || ''} ${d.EAN13 || ''}`.toLowerCase();
             if (searchBlob.includes(cleanQuery)) {
-                this.tabulator.deselectRow();
-                row.select();
-                this.tabulator.scrollToRow(row, "center", true);
+                this.teleportToIssue({ rowIndex: this._getRowIndex(row) + 1, field: 'NAME' });
                 return true;
             }
         }

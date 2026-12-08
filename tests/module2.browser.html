@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>PharmaGate — Module 2: browser integration tests</title>
+<link rel="stylesheet" href="../css/tabulator_custom.css">
+<link rel="stylesheet" href="../css/vendor/tabulator_midnight.min.css">
+<script src="../js/vendor/tabulator.min.js"></script>
+<style>
+body { background:#0b0f19;color:#e2e8f0;font:14px system-ui;margin:16px; }
+#tabulatorGridContainer { height:280px;width:100%; }
+#issuesListContainer { max-height:200px;overflow:auto; }
+#testOutput { white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Модуль 2 — интеграционный тест настоящего Tabulator</h1>
+<p>Требуется исходная локальная библиотека js/vendor/tabulator.min.js. Никаких CDN.</p>
+<div id="gridFontSizeSwitcher" class="grid-font-switcher"><button data-grid-font="sm">S</button><button data-grid-font="md">M</button><button data-grid-font="lg">L</button></div>
+<div id="gridQuickFilters" class="grid-quick-filters">
+<button data-grid-filter="all">Все <span data-grid-count></span></button><button data-grid-filter="critical">Ошибки <span data-grid-count></span></button><button data-grid-filter="warning">Предупреждения <span data-grid-count></span></button><button data-grid-filter="jnvlp">ЖНВЛП <span data-grid-count></span></button><button data-grid-filter="marking">Маркировка <span data-grid-count></span></button><span id="gridQuickFilterStatus"></span>
+</div>
+<div id="tabulatorGridContainer"></div>
+<div id="issuesListContainer"></div>
+<pre id="testOutput" role="status">RUNNING…</pre>
+<script type="module">
+// Запуск после load исключает автозапуск всего WebOS из app.js на тестовой странице.
+window.addEventListener('load', async () => {
+    const output = document.getElementById('testOutput');
+    const results = [];
+    window.module2TestResults = { status:'running', results };
+    const assert = (condition, message) => { if (!condition) throw new Error(message); };
+    const run = async (name, action) => {
+        try { await action(); results.push({ name, pass:true }); }
+        catch (error) { results.push({ name, pass:false, error:String(error) }); console.error(error); }
+        output.textContent = results.map(r => `${r.pass?'PASS':'FAIL'} ${r.name}${r.error?' — '+r.error:''}`).join('\n');
+    };
+    const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
+    const previousFont = localStorage.getItem('pharmagate_grid_font_size');
+    let grid;
+    try {
+        if (typeof window.Tabulator !== 'function') throw new Error('BLOCKED: отсутствует локальная vendor-библиотека Tabulator');
+        const [{ GridController }, { HistoryManager }, { PharmaGateWebOS }, { FormatRegistry }] = await Promise.all([
+            import('../js/ui/grid_controller.js'),import('../js/engine/history_manager.js'),import('../js/app.js'),import('../js/domain/formats/format_registry.js')
+        ]);
+        const driver=FormatRegistry.getById('nakl');
+        const schema=driver.getSchema();
+        const history=new HistoryManager();
+        const records=Array.from({length:400},(_,i)=>({ NAME:`Позиция ${String(399-i).padStart(3,'0')}`, CODEPST:String(i+1), SER:`S${i}`, NDOC:'10', DATEDOC:'2026-11-02', PODRCD:'101', QNT:2, PRICE1:10, PRICE2:11, PRICE2N:10, SUMSTR:i===0?9:22, SUMSNDS:i===0?1:2, NDS:10, GDATE:'2035-01-01', CNTR:'Россия', REGPRC:i===2?12:0, MARK:i===1?1:0, SGTIN:i===3?'CODE':'' }));
+        const app=Object.create(PharmaGateWebOS.prototype);
+        grid=new GridController('#tabulatorGridContainer',{driver,onDataChanged(data,patch){app.records=data; if(patch)history.pushPatch(patch); app._revalidateDocument(true);}});
+        Object.assign(app,{driver,schema,records,history,mainGrid:grid,issues:[],activeProfileKey:'neofarm',metaHeader:{},flkAuditMode:'manual',_flkDebounceTimer:null,_updateDocumentSummary(){},_updateUndoCounter(){},_showToast(text){console.log(text);}});
+        grid.initGrid(schema,records,[],driver);
+        await Promise.race([grid._viewReady,delay(8000).then(()=>{throw new Error('tableBuilt timeout');})]);
+        app._revalidateDocument(true);
+        const table=grid.tabulator;
+        await run('Число строк, фильтры, исходный индекс после сортировки', async()=>{
+            assert(grid.quickCounts.all===400 && grid.quickCounts.warning===1 && grid.quickCounts.marking===2 && grid.quickCounts.jnvlp===1,'Неверные счетчики');
+            table.setSort('NAME','asc');
+            grid.applyQuickFilter('marking');
+            assert(table.getRows('active').length===2,'Фильтр маркировки');
+            assert(grid._getRowIndex(table.getRows('active')[0])===3,'Сортировка или индекс');
+        });
+        await run('Телепорт в виртуальную скрытую строку + точная ячейка + 1500 мс', async()=>{
+            const problem=app.issues.find(i=>i.code==='ERR_MATH_BALANCE');
+            assert(await grid.teleportToIssue(problem),'Телепорт вернул false');
+            assert(grid.quickFilter==='all','Не раскрыт фильтр');
+            const row=table.getRow(grid._viewId(0));
+            assert(row.isSelected(),'Выбрана не та строка');
+            const cell=row.getCell('SUMSTR').getElement();
+            assert(cell.classList.contains('grid-cell-target'),'Нет подсветки');
+            assert(grid._getRowIndex(table.getRows('active').at(-1))===0,'Сортировка сброшена');
+            await delay(1600);
+            assert(!cell.classList.contains('grid-cell-target'),'Подсветка не снята');
+        });
+        await run('Размер L и табличные цифры в реальном CSS-каскаде', async()=>{
+            grid.setFontSize('lg'); await delay(100);
+            await grid.teleportToIssue({rowIndex:1,field:'SUMSTR'});
+            const cell=table.getRow(grid._viewId(0)).getCell('SUMSTR').getElement();
+            assert(getComputedStyle(cell).fontSize==='15px','Неверный размер');
+            assert(getComputedStyle(cell).fontVariantNumeric.includes('tabular-nums'),'Нет tabular-nums');
+            assert(localStorage.getItem('pharmagate_grid_font_size')==='lg','Нет сохранения');
+            grid._clearPulse();
+        });
+        await run('Кнопка Починить, фильтр, история, Undo/Redo реальной таблицы', async()=>{
+            const before=records[1];
+            grid.applyQuickFilter('warning');
+            document.querySelector('#issuesListContainer .grid-issue-fix').click();
+            await delay(100);
+            assert(app.records[0].SUMSTR===22 && app.records[0].SUMSNDS===2,'Не исправлено');
+            assert(app.records[1]===before && history.depth===1,'Затронута другая строка/история');
+            assert(grid.quickCounts.warning===0 && table.getRows('active').length===0,'Фильтр не обновился');
+            app.undo(); await delay(100);
+            assert(app.records[0].SUMSTR===9 && table.getRow(grid._viewId(0)).getData().SUMSTR===9,'Undo не восстановил ячейку');
+            app.redo(); await delay(100);
+            assert(app.records[0].SUMSTR===22 && app.records[1]===before,'Redo неверен');
+            assert(!Object.hasOwn(app.records[0],grid._viewKey),'Служебное поле в документе');
+        });
+        window.module2TestResults.status=results.every(r=>r.pass)?'passed':'failed';
+    } catch (error) {
+        results.push({name:'Инициализация',pass:false,error:String(error)});
+        window.module2TestResults.status='blocked';
+        output.textContent=String(error);
+    } finally {
+        grid?._clearPulse();
+        if(previousFont===null)localStorage.removeItem('pharmagate_grid_font_size');else localStorage.setItem('pharmagate_grid_font_size',previousFont);
+        output.textContent+='\nSTATUS: '+window.module2TestResults.status;
+    }
+}, {once:true});
+</script>
+</body>
+</html>
