@@ -5,7 +5,7 @@
  * © 2026 Alexander Talents Agency. All Rights Reserved.
  */
 
-const CACHE_NAME = 'pharmagate-pwa-v2026.3.3';
+const CACHE_NAME = 'pharmagate-pwa-v2026.3.5';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -35,6 +35,7 @@ const ASSETS_TO_CACHE = [
     './js/services/scanner_online.js',
     './js/engine/scanner_camera.js',
     './js/services/scanner_catalog.js',
+    './js/services/phone_terminal_bridge.js',
     './js/services/print_forms_service.js',
     './js/services/webos_module5.js',
     './js/ui/scanner_controller.js',
@@ -120,19 +121,24 @@ self.addEventListener('fetch', event => {
     const requestUrl = new URL(event.request.url);
     const isSameOrigin = requestUrl.origin === self.location.origin;
     if (!isSameOrigin) return; // Public data is cached by PharmaScan in IndexedDB only.
-    const networkFetch = fetch(event.request, { cache: 'no-cache' });
+    // Never persist a legacy provisioning URL containing the token in CacheStorage.
+    const secretNavigation = event.request.mode === 'navigate' && requestUrl.searchParams.has('token');
+    if (secretNavigation) requestUrl.searchParams.delete('token');
+    const networkFetch = secretNavigation
+        ? fetch(requestUrl.href, { cache: 'no-cache', credentials: 'same-origin', referrerPolicy: 'no-referrer' })
+        : fetch(event.request, { cache: 'no-cache' });
 
     event.respondWith(
         networkFetch
             .then(networkResponse => {
-                if (networkResponse && networkResponse.status === 200) {
+                if (!secretNavigation && networkResponse && networkResponse.status === 200) {
                     const responseClone = networkResponse.clone();
                     caches.open(CACHE_NAME).then(cache => cache.put(event.request, responseClone));
                 }
                 return networkResponse;
             })
             .catch(() => {
-                return caches.match(event.request).then(cachedResponse => {
+                return caches.match(secretNavigation ? './index.html' : event.request).then(cachedResponse => {
                     if (cachedResponse) return cachedResponse;
                     if (event.request.mode === 'navigate') {
                         return caches.match('./index.html');

@@ -216,6 +216,7 @@ export class PharmaGateWebOS {
         if (await this.resilience.init()) { this._stopSessionAutoSaver(); if(!this.resilience.vault.recovery)this._checkCrashRecoveryBanner(); } else { this._checkCrashRecoveryBanner(); }
         // Independent, opt-in and read-only; never delays startup on storage failures.
         void this.demoTour.init().catch(err => console.warn("[Demo Tour]", err));
+        this.scanner.launchAgentDirect();
     }
 
     _applyLiquidGlassLayout() {

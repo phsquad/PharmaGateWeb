@@ -63,3 +63,55 @@ export class ScannerCatalog {
     }
 }
 export {ScannerCatalog as ScannerCatalogService};
+
+// Separate IndexedDB store: agent ledger is not a pharmacy catalogue or SessionVault.
+import { AGENT_COLUMNS, agentRows, agentIndex } from '../domain/scanner_engine.js';
+// 2026.3.5: placeholder addresses and endpoint-scoped, opt-in credential storage.
+export const AGENT_DEFAULT_URL = 'https://google.com';
+const AGENT_KEY_STORAGE = 'pg35_agent_key';
+export function agentSavedURL(value){return typeof value==='string'&&value.trim()?value.trim():AGENT_DEFAULT_URL;}
+export function agentShareURL(page,exec,token=''){
+    const u=new URL(page);u.search='';u.hash='';u.searchParams.set('mode','agent');u.searchParams.set('exec',agentBridgeURL(exec));
+    if(token){if(typeof token!=='string'||token.length<24)throw Error('Для ссылки нужен AGENT_TOKEN от 24 символов');u.hash=new URLSearchParams({token}).toString();}
+    return u.href;
+}
+function readAgentKey(storage,exec){
+    try{const entry=JSON.parse(globalThis[storage].getItem(AGENT_KEY_STORAGE));return entry?.exec===exec&&typeof entry.token==='string'?entry.token:'';}catch{return '';}
+}
+export function loadAgentKey(value){
+    let exec;try{exec=agentBridgeURL(value);}catch{return {token:'',remember:false};}
+    const local=readAgentKey('localStorage',exec),session=readAgentKey('sessionStorage',exec),token=session||local;
+    return {token,remember:Boolean(token&&local===token)};
+}
+export function persistAgentKey(value,token,remember=false){
+    let exec;try{exec=agentBridgeURL(value);}catch{if(token)return false;}
+    const entry=exec&&token?JSON.stringify({exec,token}):null;
+    let ok=true;
+    for(const [storage,keep] of [['sessionStorage',true],['localStorage',remember]]){
+        try{const store=globalThis[storage];if(keep&&entry)store.setItem(AGENT_KEY_STORAGE,entry);else store.removeItem(AGENT_KEY_STORAGE);}catch{ok=false;}
+    }
+    return ok;
+}
+export function agentExportURL(value){
+    if(agentSavedURL(value)===AGENT_DEFAULT_URL)throw Error('Укажите ссылку на Google Таблицу или CSV/XLSX вместо тестового адреса');
+    const u=new URL(value);if(u.protocol!=='https:'&&!(u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname)))throw Error('Требуется HTTPS');
+    if(u.hostname==='docs.google.com'){
+        const m=u.pathname.match(/^\/spreadsheets\/d\/([^/]+)(?:\/.*)?$/);
+        if(m&&m[1]!=='e'){const gid=u.searchParams.get('gid')||new URLSearchParams(u.hash.slice(1)).get('gid');u.pathname=`/spreadsheets/d/${m[1]}/export`;u.search='?format=csv';if(gid)u.searchParams.set('gid',gid);u.hash='';}
+    }return u.href;
+}
+export function agentBridgeURL(value){let u;try{u=new URL(value);}catch{}if(!u||u.origin!=='https://script.google.com'||u.username||u.password||!/^\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(u.pathname))throw Error('Укажите HTTPS URL Apps Script /exec вместо тестового адреса');u.hash='';u.search='';return u.href;}
+export function agentStore(key,value,dbName='pharmagate-agent-2026'){return new Promise((resolve,reject)=>{
+    const req=indexedDB.open(dbName,1);req.onupgradeneeded=()=>req.result.createObjectStore('state');req.onerror=()=>reject(req.error);req.onsuccess=()=>{const db=req.result;const tx=db.transaction('state',value===undefined?'readonly':'readwrite');const store=tx.objectStore('state');const op=value===undefined?store.get(key):store.put(value,key);tx.oncomplete=()=>{db.close();resolve(op.result);};tx.onabort=tx.onerror=()=>{db.close();reject(tx.error||Error('IndexedDB'));};};
+});}
+export async function fetchAgentRegistry(url){
+    const response=await fetch(agentExportURL(url),{cache:'no-store',signal:AbortSignal.timeout(25000)});if(!response.ok)throw Error('HTTP '+response.status);const buffer=await response.arrayBuffer();if(buffer.byteLength>25*1024*1024)throw Error('Реестр больше 25 МБ');
+    const bytes=new Uint8Array(buffer);let matrix;
+    if(bytes[0]===80&&bytes[1]===75||bytes[0]===208&&bytes[1]===207){if(!globalThis.XLSX)throw Error('Локальный SheetJS не загружен');const wb=XLSX.read(buffer,{type:'array'});matrix=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames.includes('Лист1')?'Лист1':wb.SheetNames[0]],{header:1,defval:'',raw:false});}
+    else matrix=parseCSV(decodeCsv(buffer));const rows=agentRows(matrix);agentIndex(rows);return rows;
+}
+export async function pushAgentRegistry(url,token,rows){
+    const response=await fetch(agentBridgeURL(url),{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({token,rows}),redirect:'follow',signal:AbortSignal.timeout(35000)});
+    if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json();if(!data.ok||!Array.isArray(data.rows))throw Error(data.error||'Нет подтверждения записи');agentIndex(data.rows);return data;
+}
+export function agentCSV(rows){const cell=v=>'"'+String(typeof v==='number'?v:/^\s*[=+\-@\t\r]/.test(String(v??''))?"'"+v:v??'').replaceAll('"','""')+'"';return '\uFEFF'+[AGENT_COLUMNS.map(cell).join(';'),...rows.map(r=>AGENT_COLUMNS.map(k=>cell(r[k])).join(';'))].join('\r\n');}

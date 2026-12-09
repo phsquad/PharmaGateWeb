@@ -265,8 +265,6 @@ html.density-compact body {
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
 
-
-
 /* Module 3 — Access Explorer. No Tailwind rebuild required. */
 #accessExplorerModal {
     position: fixed; inset: 0; margin: auto; width: min(950px, 94vw); max-height: 88vh;
@@ -524,7 +522,6 @@ body.m7-print { display:block!important; position:static!important; width:auto!i
 .m8-view-caption { position:absolute; bottom:4px; left:50%; transform:translateX(-50%); max-width:94%; padding:3px 8px; border-radius:5px; background:rgb(0 0 0 / 75%); color:#fff; font-size:11px; text-align:center; pointer-events:none; }
 #m8PhotoStatus { overflow-wrap:anywhere; }
 @media (max-width:900px) { .m8-camera-tools button, .m8-camera-tools select { min-height:42px; } .m8-camera-tools label { flex-basis:100%; } #m8Viewfinder #m5Video { max-height:38vh; } }
-
 
 /* 2026.2.25 — window compositing / PharmaScan readability.
    Keep the desktop layers in separate stacking contexts below every window.
@@ -984,3 +981,27 @@ body.pg-tour-test { background:var(--pg-desktop,#11151e); color:var(--pg-text,#f
 .pg-tour-test-pass { color:var(--pg-good,#85e5bd); }
 .pg-tour-test-fail { color:var(--pg-bad,#ff9ba7); }
 .pg-tour-test-skip { color:var(--pg-muted,#a8b5c8); }
+
+/* 2026.3.4 — Field Agent / phone terminal */
+.pg34-modes,.pg34-quick{display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
+.pg34-top{border:1px solid var(--os-panel-border,#64748b);border-radius:8px;padding:4px 8px;color:inherit;background:var(--os-panel-bg,#172033);font:inherit;cursor:pointer;}
+.pg34-modes button[aria-pressed=true]{background:#075985!important;color:#fff!important;border-color:#38bdf8!important;}
+.pg34-panel{border:1px solid var(--os-panel-border,#64748b);border-radius:10px;padding:12px;background:var(--os-panel-bg,#172033);display:grid;gap:8px;}
+.pg34-panel h3{font-weight:700;}.pg34-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:end;}
+.pg34-panel label,.pg34-dialog label{display:grid;gap:4px;min-width:0;}.pg34-panel label:has(input[type=checkbox]){display:flex;align-items:center;}.pg34-panel input,.pg34-dialog input,.pg34-dialog textarea{width:100%;min-width:0;box-sizing:border-box;}.pg34-panel input[type=checkbox]{width:auto;}
+.pg34-result{border-radius:12px;padding:18px;text-align:center;white-space:pre-wrap;overflow-wrap:anywhere;font-size:clamp(20px,4vw,36px);font-weight:800;line-height:1.25;color:#fff;background:#475569;}.pg34-result[data-state=found]{background:#087c32;}.pg34-result[data-state=new]{background:#b91c1c;}.pg34-result small{display:block;font-size:15px;font-weight:500;margin-top:8px;}
+.pg34-table{overflow:auto;max-height:300px;}.pg34-table table{border-collapse:collapse;width:100%;font-size:13px;}.pg34-table td,.pg34-table th{padding:7px;border:1px solid var(--os-panel-border,#64748b);text-align:left;overflow-wrap:anywhere;}
+#winScanner.pg34-agent .m5-scanner-grid,#winScanner.pg34-agent .m5-scanner-body>section.m5-panel,#winScanner.pg34-agent .m6-online,#winScanner.pg34-agent label:has(#m5Online){display:none!important;}
+#winScanner.pg34-agent .m5-scan-bar>label{font-size:0;}#winScanner.pg34-agent .m5-scan-bar>label::after{content:'QR / номер упаковки';font-size:14px;}
+.pg34-dialog{color:var(--os-window-text,#e2e8f0);background:var(--os-window-solid,#172033);border:1px solid var(--os-panel-border,#64748b);border-radius:14px;padding:16px;width:min(560px,95vw);max-height:90dvh;overflow:auto;position:fixed;inset:0;margin:auto;}.pg34-dialog[open]{display:grid;gap:10px;}.pg34-dialog::backdrop{background:#0009;}.pg34-dialog button,.pg34-dialog input,.pg34-dialog textarea{border:1px solid var(--os-panel-border,#64748b);border-radius:7px;padding:8px;background:var(--os-panel-bg,#172033);color:inherit;}.pg34-dialog canvas{width:min(100%,520px);height:auto;image-rendering:pixelated;margin:auto;}.pg34-dialog header{display:flex;align-items:center;justify-content:space-between;}.pg34-dialog button:disabled{opacity:.5;}
+.pg34-panel[hidden],.pg34-result[hidden],.pg34-dialog [hidden],#pg34Exit[hidden]{display:none!important;}
+body.pg34-direct #winScanner{position:fixed!important;inset:0!important;width:100vw!important;height:100dvh!important;max-width:none!important;max-height:none!important;transform:none!important;z-index:9999!important;border-radius:0!important;background:var(--os-window-solid,#172033)!important;}
+body.pg34-direct .os-window:not(#winScanner){visibility:hidden!important;}body.pg34-direct #osTopBar,body.pg34-direct #taskbar,body.pg34-direct #m5MobileNav{visibility:hidden!important;}
+@media(max-width:600px){.pg34-fields{grid-template-columns:1fr;}.pg34-panel{padding:8px;}.pg34-top{font-size:11px;}#winScanner .win-header{flex-wrap:wrap;}}
+html body.pg34-direct #pgDesktopViewport{position:fixed!important;inset:0!important;overflow:hidden!important;z-index:9998!important;}
+html body.pg34-direct #desktopArea{width:100%!important;height:100%!important;zoom:1!important;transform:none!important;}
+body.pg34-direct #winScanner :is(.win-btn-min,.win-btn-max,.win-btn-close),body.pg34-direct #pgTourInvite{display:none!important;}
+body.pg34-direct #winScanner .m5-scanner-body{overscroll-behavior:contain;padding-bottom:max(12px,env(safe-area-inset-bottom));}
+#winScanner.pg34-agent #pg34Result:not([hidden]){position:sticky;top:0;z-index:2;}
+.pg34-test{margin:0;padding:20px;background:#111827;color:#f1f5f9;font:16px/1.5 system-ui,sans-serif;}.pg34-test main{max-width:900px;margin:auto;}.pg34-test h1{font-size:26px;font-weight:700;}.pg34-test h2{font-size:20px;font-weight:700;margin:18px 0 8px;}.pg34-test p,.pg34-test li{margin:8px 0;}.pg34-test button{padding:10px 16px;border:1px solid #93c5fd;border-radius:8px;background:#075985;color:#fff;}.pg34-test a{color:#93c5fd;}.pg34-test canvas{width:240px;max-width:100%;image-rendering:pixelated;}.pg34-test ol{list-style:decimal;padding-left:28px;}
+.pg34-result button{display:block;margin:10px auto 0;font-size:14px!important;background:#fff2!important;color:#fff!important;border-color:#fff8!important;}.pg34-result.pg34-result-expanded:not([hidden]){position:absolute!important;inset:0!important;z-index:100!important;display:flex;flex-direction:column;justify-content:center;align-items:center;overflow:auto;padding:20px;}.pg34-test{overflow:auto!important;height:auto!important;min-height:100vh;}

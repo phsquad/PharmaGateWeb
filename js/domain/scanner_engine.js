@@ -79,3 +79,47 @@ export function addScan(lines,scan,product,source) { const serial=scan.sgtin; if
 export function invoiceRows(lines) { return lines.map(({scan,product:p,quantity,source})=>{const price=numeric(p.PRICE2),nds=numeric(p.NDS); const r={...p,NAME:p.NAME||'',CODEPST:p.CODEPST||'',EAN13:scan.ean?.length===13?scan.ean:(String(p.EAN13||'').length===13?p.EAN13:''),GTIN:scan.gtin||p.GTIN||'',QNT:quantity,SER:scan.batch||p.SER||'',GDATE:scan.expiry||p.GDATE||null,MARK:scan.sgtin?1:0,SGTIN:scan.sgtin||'',KIZ:scan.sgtin?`01${scan.gtin}21${scan.serial}`:'',SCANCODE:scan.raw,SCAN_SOURCE:source}; if(price!=null&&nds!=null&&nds>=0&&nds<=100)Object.assign(r,Object.fromEntries(Object.entries(PharmaMath.calculateLine(quantity,price,nds)).map(([k,v])=>[k.toUpperCase(),v]))); return r;}); }
 export function demoCatalog() { return Array.from({length:50},(_,i)=>{const stem='46012345'+String(i).padStart(4,'0'),ean=stem+GS1.calculateModulo10(stem);return {NAME:i===0?'ДЕМО - Лекарство ЖНВЛП':i===1?'ДЕМО - Лекарство (просрочка)':i===2?'ДЕМО - БАД':`ДЕМО - Позиция ${i+1}`,CODEPST:`DEMO${i+1}`,EAN13:ean,GTIN:'0'+ean,PRICE1:100+i,PRICE2:120+i,NDS:10,REGPRC:i<2?110+i:null,STOCK:20+i,SUPPLIER:'Учебный поставщик',LOCATION:`A-${i+1}`,demo:true};}); }
 export function demoCodes(){const [a,b,c]=demoCatalog();const unknown='299999999999';return [`01${a.GTIN}21DemoAbc123456\x1d1729123110LOT1`,`01${b.GTIN}21DemoAbc123457\x1d1720010110LOT2`,c.EAN13,unknown+GS1.calculateModulo10(unknown)];}
+
+// 2026.3.4 — independent field-agent ledger; never enters the pharmacy GS1 parser.
+export const AGENT_COLUMNS = Object.freeze(['Дата','Препарат','Кол-во','Бонус','Номер','Агент','ФИО','Комментарии']);
+const canonicalNumber = s => String(s).replace(/^0+(?=\d)/,'');
+export function normalizeAgentQR(raw) {
+    const full=String(raw??'').trim();
+    if(!full||full.length>8192)throw Error('Пустой или слишком длинный QR');
+    let candidates=[full];
+    if(/^https?:\/\//i.test(full)){
+        const u=new URL(full); candidates=[...u.searchParams.values(),...u.pathname.split('/').filter(Boolean).map(decodeURIComponent),decodeURIComponent(u.hash.slice(1))];
+    }
+    const numbers=new Set();
+    for(const c of candidates){const s=c.trim();const m=s.match(/^(?:[\p{L}\d]+[-–])?(\d{1,15})$/u);if(m)numbers.add(canonicalNumber(m[1]));}
+    if(numbers.size!==1)throw Error('QR не содержит однозначного номера. Введите номер со стикера вручную.');
+    return {full,number:[...numbers][0]};
+}
+export function agentNumbers(cell){
+    const out=new Set();
+    for(const part of String(cell??'').split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean)){
+        const range=part.match(/^(\d{1,15})\s*[-–—]\s*(\d{1,15})$/);
+        if(range){const a=Number(range[1]),b=Number(range[2]);if(b<a||b-a>10000)throw Error('Недопустимый диапазон: '+part);for(let n=a;n<=b;n++)out.add(String(n));}
+        else out.add(normalizeAgentQR(part).number);
+        if(out.size>20000)throw Error('Слишком много номеров в ячейке');
+    }return [...out];
+}
+export function agentRows(matrix){
+    const header=matrix[0]?.map(x=>String(x).replace(/^\uFEFF/,'').trim());
+    if(!header||AGENT_COLUMNS.some(k=>header.filter(h=>h===k).length!==1))throw Error('Ожидаются 8 колонок реестра: '+AGENT_COLUMNS.join(' | '));
+    return matrix.slice(1).map((r,i)=>({r,i})).filter(({r})=>r.some(x=>String(x??'').trim())).map(({r,i})=>({...Object.fromEntries(AGENT_COLUMNS.map(k=>[k,String(r[header.indexOf(k)]??'').trim()])),_sourceRow:i+2}));
+}
+export function agentIndex(rows){const map=new Map();rows.forEach((row,i)=>{for(const n of agentNumbers(row['Номер'])){const hits=map.get(n)||[];hits.push({row,index:Number.isInteger(row._sourceRow)?row._sourceRow:i+2});map.set(n,hits);}});return map;}
+export function makeAgentRow(visit,number,now=new Date()){
+    const {agent,doctor,drug,bonus,comments=''}=visit;
+    if(!String(agent||'').trim()||!String(doctor||'').trim()||!String(drug||'').trim())throw Error('Заполните Агент, ФИО / Клиника и Препарат');
+    const b=String(bonus??'').trim().replace(',','.');if(!b||!(b==='без бонуса'||(/^\d+(?:\.\d{1,2})?$/.test(b)&&Number.isFinite(Number(b)))))throw Error('Укажите бонус или «без бонуса»');
+    const date=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
+    return {'Дата':date,'Препарат':drug.trim(),'Кол-во':1,'Бонус':b==='без бонуса'?0:Number(b),'Номер':normalizeAgentQR(number).number,'Агент':agent.trim(),'ФИО':doctor.trim(),'Комментарии':comments.trim()};
+}
+export function appendAgentRow(rows,row,group=true){
+    const numbers=agentNumbers(row['Номер']);if(!numbers.length)throw Error('Нет номера');const index=agentIndex(rows);if(numbers.some(n=>index.has(n)))return false;
+    const last=rows.at(-1),same=last&&AGENT_COLUMNS.filter(k=>!['Номер','Кол-во'].includes(k)).every(k=>String(last[k])===String(row[k]));
+    if(group&&same){const all=[...agentNumbers(last['Номер']),...numbers];last['Номер']=all.join(',');last['Кол-во']=all.length;}
+    else rows.push({...row,'Номер':numbers.join(','),'Кол-во':numbers.length});return true;
+}
