@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer">
+<title>PharmaGate 2026.3.8 — браузерная приёмка</title>
+<link rel="stylesheet" href="../css/webos_theme.css">
+</head>
+<body class="pg34-test pg38-stand">
+<main>
+<h1>2026.3.8 · Field Agent — браузерная приёмка</h1>
+<p>Локальный стенд использует реальные функции релиза и фиктивный реестр. Он не подключается к Google, не меняет рабочую ведомость, не сохраняет секреты и не регистрирует новый Service Worker. Для проверки реальной камеры, OAuth, Apps Script и ТСД используйте отдельную тестовую таблицу и профиль браузера.</p>
+<p><a href="../index.html?mode=agent" target="_blank" rel="noopener noreferrer">Открыть реальное приложение в режиме агента</a></p>
+<section class="pg38-stand-card"><h2>1. Автоматические браузерные проверки</h2><button id="run" type="button">Запустить проверки повторно</button><p id="summary" role="status">Загрузка ES-модулей…</p><ol id="results"></ol></section>
+<section class="pg38-stand-card" id="winScanner"><h2>2. Ввод номера и фокус</h2><label for="m5ScanInput">Номер / список / диапазон / QR</label><input id="m5ScanInput" value="2541, 2542 2543; 002541" autocomplete="off" autocapitalize="off" spellcheck="false"><div class="pg38-stand-actions"><button id="parse" type="button">Разобрать ввод</button><button id="bare" type="button">Имитировать голый QR</button><button id="range" type="button">Диапазон &gt; 200</button></div><p id="parseResult" role="status"></p><p>Для голого QR ожидается фокус, прокрутка, жёлтая рамка на 2 секунды, вибрация при поддержке устройства. Открытие клавиатуры после автоматического фокуса зависит от браузера.</p></section>
+<section class="pg38-stand-card"><h2>3. Частичный конфликт и возраст кэша</h2><p id="cache" class="pg38-cache" role="status"></p><p>Тестовая группа: <span id="group"></span></p><button id="trim" type="button">Убрать дубли из группы (фиктивная строка)</button><button id="reset" type="button">Вернуть тестовую группу</button><p id="trimResult" role="status"></p><p>Бонус считается на всю строку и не умножается автоматически.</p></section>
+<section class="pg38-stand-card"><h2>4. Приглашение без ключей</h2><label for="sheet">Тестовый ID таблицы</label><input id="sheet" value="Demo_123"><label for="tab">Вкладка</label><input id="tab" value="Визиты декабрь"><button id="invite" type="button">Сформировать ссылку (не открывать)</button><p id="inviteResult" class="pg38-stand-break" role="status"></p></section>
+<section class="pg38-stand-card"><h2>5. Приёмка на физическом устройстве</h2><p>Отметьте каждый пункт только после реальной проверки. Не используйте рабочие данные. Эти отметки не являются автотестами.</p><div id="manualChecks"></div><p id="manualSummary" role="status"></p></section>
+</main>
+<script type="module">
+import { AGENT_COLUMNS as H, normalizeAgentQR, agentNumbers, agentRows, agentIndex, agentBonus, agentCacheInfo, agentDebounce, makeAgentRow, agentConflicts, removeAgentConflicts } from '../js/domain/scanner_engine.js';
+import { googleAgentSnapshot, planGoogleAgentAppend, googleSheetTarget, agentShareURL, agentInviteTarget, GoogleAgentSheets, GOOGLE_SHEETS_SCOPE } from '../js/services/scanner_catalog.js';
+import { ScannerController } from '../js/ui/scanner_controller.js';
+const $=id=>document.getElementById(id), check=(condition,message='Проверка не прошла')=>{if(!condition)throw Error(message);};
+const visit={agent:'Тестовый агент',doctor:'Тестовый врач',drug:'суприм',bonus:'2 000 ₽',comments:'=1+1'};
+const row=n=>makeAgentRow(visit,n,new Date(2026,11,9,12)), registry=[row('2542')], map=agentIndex(registry), fresh=()=>({...row('2541'),'Номер':'2541,2542','Кол-во':2});
+const target=googleSheetTarget('https://docs.google.com/spreadsheets/d/Demo_123/edit','Визиты декабрь');
+const focusController={};let group=fresh();
+function showGroup(){const box=$('group');box.replaceChildren();if(!group){box.textContent='Группа пуста';return;}agentNumbers(group['Номер']).forEach((n,i)=>{if(i)box.append(document.createTextNode(', '));const span=document.createElement('span');span.textContent=n;if(map.has(n))span.className='pg38-duplicate';box.append(span);});$('trimResult').textContent=`Количество: ${group['Кол-во']} · бонус: ${group['Бонус']} ₽`;}
+$('cache').textContent=agentCacheInfo(Date.now()-14400001,registry.length).text;$('cache').dataset.stale='true';showGroup();
+$('trim').onclick=()=>{if(group)group=removeAgentConflicts(group,map);showGroup();};$('reset').onclick=()=>{group=fresh();showGroup();};
+$('parse').onclick=()=>{try{$('parseResult').textContent='Номера: '+agentNumbers($('m5ScanInput').value,{maxTotal:1000}).join(', ');}catch(e){$('parseResult').textContent=e.message;ScannerController.prototype.focusAgentNumber.call(focusController);}};
+$('bare').onclick=()=>{try{normalizeAgentQR('https://artromovia.ru');}catch(e){$('parseResult').textContent=e.message;ScannerController.prototype.focusAgentNumber.call(focusController);}};
+$('range').onclick=()=>{$('m5ScanInput').value='1–201';$('parse').click();};
+$('invite').onclick=()=>{try{$('inviteResult').textContent=agentShareURL(new URL('../index.html',location.href).href,'','',{url:'https://docs.google.com/spreadsheets/d/'+$('sheet').value+'/edit',sheet:$('tab').value});}catch(e){$('inviteResult').textContent=e.message;}};
+const tests=[
+ ['Голый QR без номера',()=>{let error;try{normalizeAgentQR('https://artromovia.ru');}catch(e){error=e;}check(error?.code==='AGENT_NUMBER_REQUIRED');}],
+ ['Фокус и рамка реального контроллера',()=>{ScannerController.prototype.focusAgentNumber.call(focusController);check(document.activeElement===$('m5ScanInput'));check($('m5ScanInput').classList.contains('pg38-focus'));}],
+ ['Кириллица, управляющие символы, ведущие нули',()=>check(normalizeAgentQR('\uFEFFС280826/\u200B00234').number==='234')],
+ ['Список и диапазон',()=>check(agentNumbers('234; 235 236, 237–239').join(',')==='234,235,236,237,238,239')],
+ ['Защита диапазона',()=>{let failed=false;try{agentNumbers('1-201');}catch{failed=true;}check(failed);}],
+ ['Анти-дребезг 2500 мс',()=>{const m=new Map();check(agentDebounce(m,'00234',1)&&!agentDebounce(m,'234',2500)&&agentDebounce(m,'234',2501));}],
+ ['Заголовок на 3-й строке и перестановка колонок',()=>{const order=[4,3,2,1,0,7,6,5],matrix=[['Реестр'],[],order.map(i=>H[i]),order.map(i=>H.map(k=>row('234')[k])[i]),['Всего']];const s=googleAgentSnapshot(matrix);check(s.rows[0]._sourceRow===4&&s.rows[0]['Номер']==='234');check(planGoogleAgentAppend(s.rows,[row('235')],s.layout).values[0][0]==="'235");}],
+ ['Бонус с ₽, отсутствие бонуса, формулы',()=>{check(agentBonus('2 000 ₽')===2000&&agentBonus('без бонуса')===0);check(planGoogleAgentAppend([], [row('234')]).values[0][7]==="'=1+1");}],
+ ['Частичная группа и пересчёт количества',()=>{check(agentConflicts(fresh(),map).join(',')==='2542');check(removeAgentConflicts(fresh(),map)['Кол-во']===1);}],
+ ['Приглашение без токена',()=>{const link=agentShareURL(location.href,'','',{url:'https://docs.google.com/spreadsheets/d/Demo_123/edit',sheet:'Визиты декабрь'}),u=new URL(link);check(!u.hash&&!u.searchParams.has('token')&&agentInviteTarget(u.searchParams).sheet==='Визиты декабрь');}],
+ ['OAuth renewal с имитацией GIS, без сети',async()=>{const previous=globalThis.google,prompts=[];const client=new GoogleAgentSheets({fetcher:async(u,o)=>{check(o.headers.Authorization==='Bearer mock-2');return {ok:true,status:200,json:async()=>({values:[H]})};}});try{globalThis.google={accounts:{oauth2:{initTokenClient:c=>({requestAccessToken:({prompt})=>{prompts.push(prompt);c.callback({access_token:'mock-'+prompts.length,scope:GOOGLE_SHEETS_SCOPE,expires_in:prompts.length===1?45:3600});}})}}};await client.authorize();await client.read(target);check(prompts.length===2&&prompts[1]==='');}finally{client.clear();globalThis.google=previous;}}],
+ ['Потерянный POST: уведомление и запрет автоматического повтора',async()=>{const previous=globalThis.google,seq=[];const client=new GoogleAgentSheets({fetcher:async(u,o)=>{seq.push(o.method);if(o.method==='POST')throw Error('offline');return {ok:true,status:200,json:async()=>({values:[H]})};}});try{globalThis.google={accounts:{oauth2:{initTokenClient:c=>({requestAccessToken:()=>c.callback({access_token:'mock',scope:GOOGLE_SHEETS_SCOPE,expires_in:3600})})}}};await client.authorize();let error;try{await client.push(target,[row('2541')],{beforeWrite:async()=>seq.push('journal')});}catch(e){error=e;}check(error?.uncertainWrite&&seq.join(',')==='GET,journal,POST');}finally{client.clear();globalThis.google=previous;}}]
+];
+async function run(){const out=$('results');out.replaceChildren();$('run').disabled=true;let passed=0;for(const [title,fn] of tests){const li=document.createElement('li');try{await fn();li.textContent='✓ '+title;li.dataset.result='pass';passed++;}catch(e){li.textContent='✗ '+title+' — '+e.message;li.dataset.result='fail';}out.append(li);}$('summary').textContent=`${passed}/${tests.length} проверок пройдено`; $('run').disabled=false;}
+$('run').onclick=run;void run();
+const manual=[
+ 'Открыть мобильное приглашение с sheet/tab: верная таблица и вкладка, нет секретов в адресе.',
+ 'Google: вход в приватную тестовую таблицу; проверить отказ 403 на аккаунте без права редактора.',
+ 'Создать заголовки на строке 5 в изменённом порядке, добавить Итого и проверить чтение и запись именно в правильные колонки.',
+ 'Камера: считать голую ссылку, проверить фокус и рамку; затем вручную ввести номер. Повторить с фото / Ctrl+V.',
+ 'Проверить несколько QR подряд, повтор в течение 2,5 с и диапазон 200/201.',
+ 'После загрузки реестра настройки свёрнуты; обновление остаётся доступно; возраст кэша виден.',
+ 'На iOS Safari и Android Chrome проверить нижнюю панель, клавиатуру, поворот экрана, изменение четырёх полей и подсчёт упаковок.',
+ 'Отредактировать строку, перезагрузить приложение и убедиться, что ведомость восстановилась; проверить предупреждение перед уходом (если поддерживается).',
+ 'При активной камере проверить Screen Wake Lock; выключить камеру/перейти в другой режим и проверить освобождение блокировки.',
+ 'Имитировать потерю POST на тестовой таблице: отключить сеть сразу после отправки; повтор должен требовать обновления исходного реестра.',
+ 'Сверить частичный конфликт, удалить только дубль, проверить Кол-во и бонус на строку.',
+ 'Проверить Apps Script /exec после обновления развёртывания; убедиться, что ТСД HTTPS продолжает передавать сканы и получать ACK.',
+ 'Установленная PWA: нажать обновление версии, подтвердить сохранение черновика и проверить 2026.3.8 после перезагрузки.'
+];
+const m=$('manualChecks');for(const text of manual){const label=document.createElement('label'),c=document.createElement('input');c.type='checkbox';label.append(c,document.createTextNode(' '+text));m.append(label);c.onchange=()=>{$('manualSummary').textContent=m.querySelectorAll('input:checked').length+' из '+manual.length+' пунктов отмечено';};}
+$('manualSummary').textContent='0 из '+manual.length+' пунктов отмечено';
+</script>
+</body></html>
