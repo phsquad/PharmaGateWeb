@@ -1,0 +1,94 @@
+TAP version 13
+# Subtest: all 552 legacy DOM IDs preserved; no duplicate IDs; 83 PWA paths identical
+ok 1 - all 552 legacy DOM IDs preserved; no duplicate IDs; 83 PWA paths identical
+  ---
+  duration_ms: 3.155023
+  type: 'test'
+  ...
+# Subtest: HTTPS QR uses URL and fragment secret, not a query secret; bootstrap removes it
+ok 2 - HTTPS QR uses URL and fragment secret, not a query secret; bootstrap removes it
+  ---
+  duration_ms: 1.307378
+  type: 'test'
+  ...
+# Subtest: HTTPS port 443 and ICE validation; no HTTP, credentials or google placeholder
+ok 3 - HTTPS port 443 and ICE validation; no HTTP, credentials or google placeholder
+  ---
+  duration_ms: 1.023209
+  type: 'test'
+  ...
+# Subtest: simple HTTPS POST follows redirects, no AGENT_TOKEN, no preflight custom headers
+ok 4 - simple HTTPS POST follows redirects, no AGENT_TOKEN, no preflight custom headers
+  ---
+  duration_ms: 20.458543
+  type: 'test'
+  ...
+# Subtest: standalone and combined GAS use identical queue; no sheet access or agent secret
+ok 5 - standalone and combined GAS use identical queue; no sheet access or agent secret
+  ---
+  duration_ms: 3.574341
+  type: 'test'
+  ...
+# Subtest: roles, wrong session, second phone, forged ACK, replay and collision
+ok 6 - roles, wrong session, second phone, forged ACK, replay and collision
+  ---
+  duration_ms: 1.156486
+  type: 'test'
+  ...
+# Subtest: fixed ten minute TTL, lock contention, explicit session close and cache eviction
+ok 7 - fixed ten minute TTL, lock contention, explicit session close and cache eviction
+  ---
+  duration_ms: 0.845968
+  type: 'test'
+  ...
+# Subtest: bounded queue, no silent overwrite, rejected scans remain rejected
+ok 8 - bounded queue, no silent overwrite, rejected scans remain rejected
+  ---
+  duration_ms: 5.689581
+  type: 'test'
+  ...
+# Subtest: delivery confirmation only after PC callback; wait while PC receiver inactive
+ok 9 - delivery confirmation only after PC callback; wait while PC receiver inactive
+  ---
+  duration_ms: 3.093943
+  type: 'test'
+  ...
+# Subtest: lost push/ACK responses retry same scan ID, exactly once within active PC session
+ok 10 - lost push/ACK responses retry same scan ID, exactly once within active PC session
+  ---
+  duration_ms: 2.21708
+  type: 'test'
+  ...
+# Subtest: PC error propagates to phone instead of false delivered; stop aborts and clears polling
+ok 11 - PC error propagates to phone instead of false delivered; stop aborts and clears polling
+  ---
+  duration_ms: 1.693798
+  type: 'test'
+  ...
+# Subtest: WSS cascade attempts configured priority plus all defaults; no WebRTC dependency for HTTPS
+ok 12 - WSS cascade attempts configured priority plus all defaults; no WebRTC dependency for HTTPS
+  ---
+  duration_ms: 2.261716
+  type: 'test'
+  ...
+# Subtest: Worker adapter supports same protocol and CORS; alarm removes data
+ok 13 - Worker adapter supports same protocol and CORS; alarm removes data
+  ---
+  duration_ms: 5.531588
+  type: 'test'
+  ...
+# Subtest: offline QR transport remains compatible
+ok 14 - offline QR transport remains compatible
+  ---
+  duration_ms: 23.262834
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 148.133179

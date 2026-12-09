@@ -1,0 +1,9 @@
+name = "pharmagate-tsd-relay"
+main = "tsd_relay_worker.mjs"
+compatibility_date = "2026-03-01"
+[[durable_objects.bindings]]
+name = "TSD"
+class_name = "TSDRelay"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TSDRelay"]
