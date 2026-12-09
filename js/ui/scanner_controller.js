@@ -1,5 +1,5 @@
 import { AGENT_COLUMNS, normalizeAgentQR, agentNumbers, agentRows, agentIndex, makeAgentRow, appendAgentRow } from '../domain/scanner_engine.js';
-import { agentStore, fetchAgentRegistry, pushAgentRegistry, agentCSV, AGENT_DEFAULT_URL, agentSavedURL, agentBridgeURL, agentShareURL, loadAgentKey, persistAgentKey } from '../services/scanner_catalog.js';
+import { agentStore, fetchAgentRegistry, pushAgentRegistry, agentCSV, AGENT_DEFAULT_URL, agentSavedURL, agentBridgeURL, agentShareURL, loadAgentKey, persistAgentKey, GoogleAgentSheets, loadAgentGIS, googleSheetTarget } from '../services/scanner_catalog.js';
 import { parseCSV, decodeCsv } from '../engine/csv_engine.js';
 import { PhoneTerminalBridge, terminalFrames, drawQR, terminalRelayURL, terminalIce, terminalLink } from '../services/phone_terminal_bridge.js';
 import { EdgeCaseGuard } from '../engine/edge_case_guard.js';
@@ -63,22 +63,27 @@ export class ScannerController {
         this.agentMode=read('pg34_mode','pharmacy');this.agentRows=[];this.agentRegistry=[];this.agentMap=new Map();this.agentReady=false;this.agentBusy=false;
         const bind=(id,fn)=>$(id).addEventListener('click',()=>Promise.resolve().then(fn).catch(e=>this.agentStatus(e.message,true)));
         $('pg34Name').value=read('pg34_name','');$('pg34Name').addEventListener('input',()=>save('pg34_name',$('pg34Name').value));
-        $('pg34URL').value=agentSavedURL(read('pg34_url',AGENT_DEFAULT_URL));this.initAgentAccess();
-        $('pg34URL').addEventListener('change',()=>{save('pg34_url',$('pg34URL').value);this.agentReady=false;this.agentMap=new Map();this.agentRegistry=[];this.agentStatus('Источник изменён. Обновите реестр.');});
+        $('pg34URL').value=agentSavedURL(read('pg34_url',AGENT_DEFAULT_URL));this.initAgentAccess();this.initGoogleAgent();
+        $('pg34URL').addEventListener('input',()=>this.invalidateAgentRegistry('Источник изменён. Обновите реестр.'));$('pg34URL').addEventListener('change',()=>save('pg34_url',$('pg34URL').value.trim()));
         for(const b of document.querySelectorAll('[data-pg34-drug]'))b.onclick=()=>$('pg34Drug').value=b.dataset.pg34Drug;
         for(const b of document.querySelectorAll('[data-pg34-bonus]'))b.onclick=()=>$('pg34Bonus').value=b.dataset.pg34Bonus;
         bind('pg34Pharmacy',()=>this.setAgentMode('pharmacy'));bind('pg34Agent',()=>this.setAgentMode('agent'));bind('pg34Exit',()=>this.exitAgentDirect());
-        bind('pg34Refresh',()=>this.agentExclusive(async()=>{const url=$('pg34URL').value.trim();const rows=await fetchAgentRegistry(url);if(url!==$('pg34URL').value.trim())throw Error('Источник изменился');await this.installAgentRegistry(rows,url);}));
-        $('pg34File').addEventListener('change',()=>{const f=$('pg34File').files[0];$('pg34File').value='';if(!f)return;void this.agentExclusive(async()=>{const buf=await f.arrayBuffer();if(buf.byteLength>25*1024*1024)throw Error('Файл больше 25 МБ');let matrix;if(/\.xlsx?$/i.test(f.name)){if(!globalThis.XLSX)throw Error('SheetJS недоступен');const wb=XLSX.read(buf,{type:'array'});matrix=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames.includes('Лист1')?'Лист1':wb.SheetNames[0]],{header:1,defval:'',raw:false});}else matrix=parseCSV(decodeCsv(buf));await this.installAgentRegistry(agentRows(matrix),$('pg34URL').value.trim());}).catch(e=>this.agentStatus(e.message,true));});
-        bind('pg34Push',()=>this.agentExclusive(async()=>{const url=$('pg34BridgeURL').value.trim(),token=$('pg34Token').value;if(token.length<24)throw Error('Укажите AGENT_TOKEN (от 24 символов)');const rows=structuredClone(this.agentRows);if(!await this.confirm(`Отправить ${rows.length} строк в настроенный Google Apps Script?`))return;const data=await pushAgentRegistry(url,token,rows);if(url!==$('pg34BridgeURL').value.trim())throw Error('Адрес изменился после отправки; обновите прежний реестр для сверки');await this.installAgentRegistry(data.rows,$('pg34URL').value.trim());const confirmed=new Set(data.acceptedNumbers||[]);const matched=r=>agentNumbers(r['Номер']).every(n=>confirmed.has(n)||(this.agentMap.get(n)||[]).some(h=>['Агент','ФИО','Препарат','Комментарии'].every(k=>String(h.row[k])===String(r[k]))&&Number(String(h.row['Бонус']).replace(/\s/g,'').replace(',','.'))===Number(r['Бонус'])));const left=this.agentRows.filter(r=>!matched(r));await agentStore('pending',left);this.agentRows=left;this.renderAgent();this.agentStatus(`Подтверждено сервером: ${data.accepted}; осталось ${left.length} строк. Конфликты: ${(data.conflicts||[]).join(', ')||'нет'}.`);}));
+        bind('pg34Refresh',()=>this.agentExclusive(()=>this.refreshAgentCloud()));
+        $('pg34File').addEventListener('change',()=>{const f=$('pg34File').files[0];$('pg34File').value='';if(!f)return;void this.agentExclusive(async()=>{const buf=await f.arrayBuffer();if(buf.byteLength>25*1024*1024)throw Error('Файл больше 25 МБ');let matrix;if(/\.xlsx?$/i.test(f.name)){if(!globalThis.XLSX)throw Error('SheetJS недоступен');const wb=XLSX.read(buf,{type:'array'});matrix=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames.includes('Лист1')?'Лист1':wb.SheetNames[0]],{header:1,defval:'',raw:false});}else matrix=parseCSV(decodeCsv(buf));await this.installAgentRegistry(agentRows(matrix),this.agentSourceKey(),'локальный файл');}).catch(e=>this.agentStatus(e.message,true));});
+        bind('pg34Push',()=>this.agentExclusive(()=>this.pushAgentCloud()));
         bind('pg34CSV',()=>this.exportAgent('csv'));bind('pg34XLSX',()=>this.exportAgent('xlsx'));
-        this.agentRestore=Promise.all([agentStore('registry'),agentStore('pending')]).then(([cache,rows])=>{if(Array.isArray(rows)){agentIndex(rows);this.agentRows=rows;}if(cache?.source===$('pg34URL').value.trim()&&cache.bridge===$('pg34BridgeURL').value.trim()){this.agentMap=agentIndex(cache.rows);this.agentRegistry=cache.rows;this.agentReady=true;this.agentStatus('Кэш реестра: '+new Date(cache.at).toLocaleString()+' · может быть устаревшим');}this.renderAgent();}).catch(e=>this.agentStatus('Хранилище: '+e.message,true));
+        this.agentRestore=Promise.all([agentStore('registry'),agentStore('pending')]).then(([cache,rows])=>{
+            if(Array.isArray(rows)){agentIndex(rows);this.agentRows=rows;}
+            const legacy=this.agentConnection()==='script'&&cache&&!cache.key&&cache.source===$('pg34URL').value.trim()&&cache.bridge===$('pg34BridgeURL').value.trim();
+            if(cache&&(cache.key===this.agentSourceKey()||legacy)){this.agentMap=agentIndex(cache.rows);this.agentRegistry=cache.rows;this.agentReady=true;this.agentStatus('Кэш реестра: '+new Date(cache.at).toLocaleString()+' · может быть устаревшим');}
+            this.renderAgent();
+        }).catch(e=>this.agentStatus('Хранилище: '+e.message,true));
         this.initPhoneTerminal();this.setAgentMode(this.agentMode);
     }
     initAgentAccess(){
         const bridge=$('pg34BridgeURL'),key=$('pg34Token'),remember=$('pg35Remember'),include=$('pg35IncludeToken'),status=$('pg35AccessStatus');
         const note=message=>{status.textContent=message;};
-        const setup=window.__pg35AgentSetup;delete window.__pg35AgentSetup;
+        const setup=window.__pg35AgentSetup;delete window.__pg35AgentSetup;this.agentScriptProvisioned=Boolean(setup?.exec||setup?.token);
         bridge.value=agentSavedURL(read('pg34_bridge',AGENT_DEFAULT_URL));
         let accepted=true;
         if(setup?.exec!==null&&setup?.exec!==undefined){
@@ -105,8 +110,7 @@ export class ScannerController {
             bridge.value=next;
             if(next!==current){
                 current=next;restore();
-                this.agentReady=false;this.agentMap=new Map();this.agentRegistry=[];
-                this.agentStatus('Apps Script изменён. Проверьте источник.');
+                if(this.agentConnection()==='script')this.invalidateAgentRegistry('Apps Script изменён. Проверьте источник.');
             }
             if(valid){save('pg34_bridge',next);note(next===AGENT_DEFAULT_URL?'Укажите рабочий адрес Apps Script /exec.':'Адрес сохранён. Ключ привязан к этому /exec.');}
             else note('Некорректный /exec: адрес не сохранён.');
@@ -128,9 +132,70 @@ export class ScannerController {
             }catch(e){note(e.message);}
         });
     }
+    agentConnection(){return $('pg37Connection').value==='script'?'script':'google';}
+    agentSourceKey(){
+        const url=$('pg34URL').value.trim();
+        if(this.agentConnection()==='google'){try{return googleSheetTarget(url,$('pg37Sheet').value).key;}catch{return JSON.stringify(['google-invalid',url,$('pg37Sheet').value.trim()]);}}
+        return JSON.stringify(['script',url,$('pg34BridgeURL').value.trim()]);
+    }
+    invalidateAgentRegistry(message){this.agentReady=false;this.agentMap=new Map();this.agentRegistry=[];$('pg34Result').hidden=true;this.renderAgent();if(message)this.agentStatus(message);}
+    initGoogleAgent(){
+        const method=$('pg37Connection'),sheet=$('pg37Sheet'),login=$('pg37GoogleLogin'),logout=$('pg37GoogleLogout'),status=$('pg37GoogleStatus');
+        const note=(text,error=false)=>{status.textContent=text;status.dataset.state=error?'error':'normal';};
+        this.googleAgent=new GoogleAgentSheets({onChange:(message,connected)=>{note(message);logout.disabled=Boolean(this.agentBusy||this.agentLoginBusy);}});
+        method.value=this.agentScriptProvisioned?'script':read('pg37_connection','google');if(!method.value)method.value='google';sheet.value=read('pg37_sheet','Лист1');logout.disabled=false;
+        const show=()=>{$('pg37GooglePanel').hidden=method.value!=='google';$('pg37ScriptPanel').hidden=method.value!=='script';};show();save('pg37_connection',method.value);
+        method.addEventListener('change',()=>{if(method.value==='script')this.googleAgent.clear();save('pg37_connection',method.value);show();this.invalidateAgentRegistry('Способ подключения изменён. Обновите реестр.');});
+        sheet.addEventListener('input',()=>this.invalidateAgentRegistry('Вкладка изменена. Обновите реестр.'));
+        sheet.addEventListener('change',()=>save('pg37_sheet',sheet.value.trim()));
+        // Call requestAccessToken from a user gesture. On a slow first load, a second click is necessary.
+        login.addEventListener('click',async()=>{
+            if(this.agentBusy||this.agentLoginBusy)return;this.agentLoginBusy=true;login.disabled=true;method.disabled=true;logout.disabled=true;$('pg34Refresh').disabled=true;$('pg34Push').disabled=true;
+            try{
+                if(!globalThis.google?.accounts?.oauth2?.initTokenClient){note('Загрузка Google Identity Services…');await loadAgentGIS();if(navigator.userActivation&&!navigator.userActivation.isActive){note('Google загружен. Нажмите «Войти через Google» ещё раз, чтобы открыть окно входа.');return;}}
+                this.invalidateAgentRegistry('Вход Google: обновите реестр после авторизации.');await this.googleAgent.authorize();await this.agentRestore;const cache=await agentStore('registry');if(typeof cache?.key==='string'&&cache.key.startsWith('["google"'))await agentStore('registry',null);this.invalidateAgentRegistry('Google: обновите реестр для текущего аккаунта.');
+            }catch(e){note(e.message,true);}finally{this.agentLoginBusy=false;login.disabled=this.agentBusy;method.disabled=this.agentBusy;logout.disabled=this.agentBusy;$('pg34Refresh').disabled=this.agentBusy;$('pg34Push').disabled=this.agentBusy;}
+        });
+        logout.addEventListener('click',()=>void this.agentExclusive(async()=>{
+            this.googleAgent.clear('Вы вышли из приложения. Локальная ведомость сохранена.');this.invalidateAgentRegistry('Google: выход. Обновите реестр после входа.');
+            const cache=await agentStore('registry');if(typeof cache?.key==='string'&&cache.key.startsWith('["google"'))await agentStore('registry',null);
+        }).catch(e=>note(e.message,true)));
+    }
     agentStatus(message,error=false){$('pg34CloudStatus').textContent=message;if(error)this.status(message,true);}
-    async agentExclusive(fn){const job=this.pending.then(async()=>{await this.agentRestore;this.agentBusy=true;try{return await fn();}finally{this.agentBusy=false;}});this.pending=job.catch(()=>{});return job;}
-    async installAgentRegistry(rows,source){const map=agentIndex(rows),at=Date.now();await agentStore('registry',{rows,source,at,bridge:$('pg34BridgeURL').value.trim()});this.agentRegistry=rows;this.agentMap=map;this.agentReady=true;this.renderAgent();this.agentStatus(`Реестр: ${map.size} номеров · ${new Date(at).toLocaleString()} · локальный снимок`);}
+    async agentExclusive(fn){const job=this.pending.then(async()=>{await this.agentRestore;this.agentBusy=true;const ids=['pg34URL','pg34BridgeURL','pg34Token','pg35Remember','pg37Connection','pg37Sheet','pg37GoogleLogin','pg37GoogleLogout','pg34Refresh','pg34Push','pg34File'];const controls=ids.map($),old=controls.map(e=>e.disabled);controls.forEach(e=>e.disabled=true);try{return await fn();}finally{this.agentBusy=false;controls.forEach((e,i)=>e.disabled=old[i]);$('pg37GoogleLogout').disabled=Boolean(this.agentLoginBusy);$('pg34Refresh').disabled=Boolean(this.agentLoginBusy);$('pg34Push').disabled=Boolean(this.agentLoginBusy);$('pg37GoogleLogin').disabled=Boolean(this.agentLoginBusy);$('pg37Connection').disabled=Boolean(this.agentLoginBusy);}});this.pending=job.catch(()=>{});return job;}
+    async installAgentRegistry(rows,key,kind='облачный реестр'){
+        if(key!==this.agentSourceKey())throw Error('Источник изменился. Обновите нужный реестр.');
+        const map=agentIndex(rows),at=Date.now();await agentStore('registry',{rows,key,at,source:$('pg34URL').value.trim(),bridge:$('pg34BridgeURL').value.trim(),kind});
+        if(key!==this.agentSourceKey())throw Error('Источник изменился. Обновите нужный реестр.');
+        this.agentRegistry=rows;this.agentMap=map;this.agentReady=true;this.renderAgent();this.agentStatus(`Реестр: ${map.size} номеров · ${new Date(at).toLocaleString()} · ${kind}`);
+    }
+    async refreshAgentCloud(){
+        const key=this.agentSourceKey();let rows;
+        if(this.agentConnection()==='google'){const target=googleSheetTarget($('pg34URL').value,$('pg37Sheet').value);rows=await this.googleAgent.read(target);}
+        else{const bridge=$('pg34BridgeURL').value.trim(),token=$('pg34Token').value;rows=token.length>=24&&bridge!==AGENT_DEFAULT_URL?(await pushAgentRegistry(bridge,token,[])).rows:await fetchAgentRegistry($('pg34URL').value.trim());}
+        await this.installAgentRegistry(rows,key);
+    }
+    async pushAgentCloud(){
+        const key=this.agentSourceKey(),direct=this.agentConnection()==='google',rows=structuredClone(this.agentRows);let data;
+        if(direct){
+            const target=googleSheetTarget($('pg34URL').value,$('pg37Sheet').value);
+            if(!this.googleAgent.connected)throw Error('Сначала войдите через Google');
+            if(!await this.confirm(`Отправить ${rows.length} строк в Google Таблицу, вкладка «${target.sheet}» (ID ${target.id})? Проверьте назначение. Дубли при одновременной записи с разных устройств возможны.`))return;
+            if(key!==this.agentSourceKey())throw Error('Источник изменён');
+            data=await this.googleAgent.push(target,rows);
+        }else{
+            const url=agentBridgeURL($('pg34BridgeURL').value),token=$('pg34Token').value;if(token.length<24)throw Error('Укажите AGENT_TOKEN (от 24 символов)');
+            if(!await this.confirm(`Отправить ${rows.length} строк в настроенный Google Apps Script?`))return;
+            if(key!==this.agentSourceKey())throw Error('Источник изменён');data=await pushAgentRegistry(url,token,rows);
+        }
+        if(key!==this.agentSourceKey())throw Error('Источник изменился после отправки; обновите прежний реестр для сверки');
+        if(data.rows)await this.installAgentRegistry(data.rows,key);else this.invalidateAgentRegistry('Запись подтверждена, но обновить снимок не удалось.');
+        const confirmed=new Set(data.acceptedNumbers||[]);
+        // Direct API: remove only acknowledged numbers, retain all conflict groups for explicit reconciliation.
+        const matched=r=>{const nums=agentNumbers(r['Номер']);return nums.length>0&&nums.every(n=>confirmed.has(n)||(!direct&&(this.agentMap.get(n)||[]).some(h=>['Агент','ФИО','Препарат','Комментарии'].every(k=>String(h.row[k])===String(r[k]))&&Number(String(h.row['Бонус']).replace(/\s/g,'').replace(',','.'))===Number(r['Бонус']))));};
+        const acceptedIndexes=new Set(data.acceptedIndexes||[]);const left=this.agentRows.filter((r,i)=>direct?!acceptedIndexes.has(i):!matched(r));await agentStore('pending',left);this.agentRows=left;this.renderAgent();
+        this.agentStatus(`Подтверждено сервером: ${data.accepted}; осталось ${left.length} строк. Конфликты: ${(data.conflicts||[]).join(', ')||'нет'}.`+(data.refreshError?' Снимок не обновлён: '+data.refreshError+'; нажмите «Обновить из таблицы».':''),Boolean(data.refreshError));
+    }
     setAgentMode(mode){this.agentMode=mode==='agent'?'agent':'pharmacy';save('pg34_mode',this.agentMode);const active=this.agentMode==='agent';$('winScanner').classList.toggle('pg34-agent',active);$('pg34Visit').hidden=$('pg34Ledger').hidden=!active;$('pg34Result').hidden=true;$('pg34Agent').setAttribute('aria-pressed',String(active));$('pg34Pharmacy').setAttribute('aria-pressed',String(!active));$('m5ScanInput').placeholder=active?'C280826-2541 / номер / QR-ссылка':'Ренгалин, Ибупрофен, EAN / GTIN…';this.hideSuggestions();}
     launchAgentDirect(){
         const q=new URLSearchParams(location.search),code=q.get('tsd')??q.get('terminal');
@@ -142,7 +207,7 @@ export class ScannerController {
     showAgentResult(state,title,detail){const r=$('pg34Result');r.hidden=false;r.dataset.state=state;const toggle=el('button','⛶ На весь экран');toggle.type='button';toggle.onclick=()=>{const expanded=r.classList.toggle('pg34-result-expanded');toggle.textContent=expanded?'Продолжить сканирование':'⛶ На весь экран';};r.classList.remove('pg34-result-expanded');r.replaceChildren(el('strong',title),el('small',detail),toggle);this.app.crossPlatform?.playSound(state==='found'?'error':'success');try{navigator.vibrate?.(state==='found'?[100,50,100]:70);}catch{} }
     async scanAgent(value,visit=this.agentVisit(),group=$('pg34Group').checked){await this.agentRestore;if(this.agentBusy)throw Error('Дождитесь синхронизации');const {full,number}=normalizeAgentQR(value);const hits=this.agentMap.get(number);if(hits?.length){this.showAgentResult('found','✅ ПРОВЕДЕНО',`${full} → ${number}\nДубль — бонус повторно не начисляется.\n`+hits.map(h=>`Строка ${h.index}: `+AGENT_COLUMNS.filter(k=>!['Номер','Кол-во'].includes(k)).map(k=>`${k}: ${h.row[k]}`).join(' · ')).join('\n'));return;}if(agentIndex(this.agentRows).has(number)){this.showAgentResult('unknown','⚠ Уже в ведомости',`${number} · повтор не добавлен`);return;}const row=makeAgentRow(visit,number);const next=structuredClone(this.agentRows);appendAgentRow(next,row,group);await agentStore('pending',next);this.agentRows=next;save('pg34_doctors',[...new Set([row['ФИО'],...read('pg34_doctors',[])])].slice(0,200));this.renderAgent();this.showAgentResult(this.agentReady?'new':'unknown',this.agentReady?'⛔ НЕ ПРОВЕДЕНО':'⚠ Реестр не проверен',`${full} → ${number}\nДобавлено в локальную ведомость${this.agentReady?' по снимку реестра':' без подтверждения облака'}.`);}
     renderAgent(){const body=$('pg34Rows');body.replaceChildren();this.agentRows.forEach((row,i)=>{const tr=el('tr');for(const k of AGENT_COLUMNS)tr.append(el('td',row[k]));const td=el('td'),b=el('button','Удалить');b.type='button';b.onclick=()=>void this.agentExclusive(async()=>{if(!await this.confirm('Удалить строку из локальной ведомости?'))return;const next=this.agentRows.filter((_,j)=>j!==i);await agentStore('pending',next);this.agentRows=next;this.renderAgent();}).catch(e=>this.agentStatus(e.message,true));td.append(b);tr.append(td);body.append(tr);});$('pg34Count').textContent=`${this.agentRows.reduce((n,r)=>n+agentNumbers(r['Номер']).length,0)} шт. / ${this.agentRows.length} строк`;$('pg34History').replaceChildren(...[...new Set([...this.agentRegistry,...this.agentRows].map(r=>r['ФИО']).filter(Boolean).concat(read('pg34_doctors',[])))].slice(0,1000).map(v=>option(v,v)));}
-    exportAgent(format){const rows=this.agentRows;if(format==='xlsx'){if(!globalThis.XLSX)throw Error('SheetJS недоступен');const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([AGENT_COLUMNS,...rows.map(r=>AGENT_COLUMNS.map(k=>r[k]))]),'Лист1');XLSX.writeFile(wb,'Agent-2026.3.6.xlsx');}else{const u=URL.createObjectURL(new Blob([agentCSV(rows)],{type:'text/csv;charset=utf-8'}));const a=el('a');a.href=u;a.download='Agent-2026.3.6.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),2000);}}
+    exportAgent(format){const rows=this.agentRows;if(format==='xlsx'){if(!globalThis.XLSX)throw Error('SheetJS недоступен');const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([AGENT_COLUMNS,...rows.map(r=>AGENT_COLUMNS.map(k=>r[k]))]),'Лист1');XLSX.writeFile(wb,'Agent-2026.3.7.xlsx');}else{const u=URL.createObjectURL(new Blob([agentCSV(rows)],{type:'text/csv;charset=utf-8'}));const a=el('a');a.href=u;a.download='Agent-2026.3.7.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),2000);}}
     initPhoneTerminal(){
         this.terminal=new PhoneTerminalBridge({onScan:(v,f)=>{const job=(this.terminalReceivePending||Promise.resolve()).then(()=>this.receiveTerminalScan(v,f));this.terminalReceivePending=job.catch(()=>{});return job;},onStatus:s=>this.terminalStatus(s),onVerify:s=>{$('pg34SAS').textContent='Контрольный код: '+s;$('pg34Approve').disabled=false;},onFrames:f=>{this.stopCamera();if(!$('pg34Terminal').open)$('pg34Terminal').showModal();this.showTerminalFrames(f);}});
         const d=$('pg34Terminal'),bind=(id,fn)=>$(id).onclick=()=>Promise.resolve().then(fn).catch(e=>this.terminalStatus(e.message));

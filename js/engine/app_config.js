@@ -8,7 +8,7 @@
 export const APP_CONFIG = Object.freeze({
     NAME: "PharmaGate_EDI_Pro",
     DISPLAY_NAME: "PharmaGate AccessForge Studio · Interactive Client Demo",
-    VERSION: "2026.3.6",
+    VERSION: "2026.3.7",
     RELEASE_DATE: "2026-12-09",
     COMPANY: "Alexander Talents Agency",
     COPYRIGHT: "© 2026 Alexander Talents Agency. All Rights Reserved.",

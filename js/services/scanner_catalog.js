@@ -65,7 +65,7 @@ export class ScannerCatalog {
 export {ScannerCatalog as ScannerCatalogService};
 
 // Separate IndexedDB store: agent ledger is not a pharmacy catalogue or SessionVault.
-import { AGENT_COLUMNS, agentRows, agentIndex } from '../domain/scanner_engine.js';
+import { AGENT_COLUMNS, agentRows, agentIndex, agentNumbers } from '../domain/scanner_engine.js';
 // 2026.3.5: placeholder addresses and endpoint-scoped, opt-in credential storage.
 export const AGENT_DEFAULT_URL = 'https://google.com';
 const AGENT_KEY_STORAGE = 'pg35_agent_key';
@@ -115,3 +115,97 @@ export async function pushAgentRegistry(url,token,rows){
     if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json();if(!data.ok||!Array.isArray(data.rows))throw Error(data.error||'Нет подтверждения записи');agentIndex(data.rows);return data;
 }
 export function agentCSV(rows){const cell=v=>'"'+String(typeof v==='number'?v:/^\s*[=+\-@\t\r]/.test(String(v??''))?"'"+v:v??'').replaceAll('"','""')+'"';return '\uFEFF'+[AGENT_COLUMNS.map(cell).join(';'),...rows.map(r=>AGENT_COLUMNS.map(k=>cell(r[k])).join(';'))].join('\r\n');}
+
+// 2026.3.7: official Google OAuth token model, optional and memory-only.
+export const GOOGLE_SHEETS_CLIENT_ID = '191587868809-5gso2mbc6edfp54ec4ghmmd45dkncdfu.apps.googleusercontent.com';
+export const GOOGLE_SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+export const GOOGLE_GIS_URL = 'https://accounts.google.com/gsi/client';
+let gisLoading;
+export function loadAgentGIS(){
+    if(globalThis.google?.accounts?.oauth2?.initTokenClient)return Promise.resolve();
+    if(!gisLoading)gisLoading=new Promise((resolve,reject)=>{
+        const script=document.createElement('script');script.src=GOOGLE_GIS_URL;script.async=true;script.referrerPolicy='no-referrer';
+        const finish=(error)=>{clearTimeout(timer);script.onload=script.onerror=null;if(error){script.remove();reject(error);}else resolve();};
+        const timer=setTimeout(()=>finish(Error('Google Identity Services: время загрузки истекло. Проверьте сеть или используйте Apps Script.')),15000);
+        script.onload=()=>finish(globalThis.google?.accounts?.oauth2?.initTokenClient?null:Error('Google Identity Services недоступен'));
+        script.onerror=()=>finish(Error('Не удалось загрузить Google Identity Services. Проверьте интернет или используйте Apps Script.'));
+        document.head.append(script);
+    }).catch(e=>{gisLoading=undefined;throw e;});
+    return gisLoading;
+}
+export function googleSheetTarget(value,name='Лист1'){
+    let u;try{u=new URL(value);}catch{}
+    const m=u?.pathname.match(/^\/spreadsheets\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]+)(?:\/.*)?$/);
+    if(!u||u.origin!=='https://docs.google.com'||u.username||u.password||!m||m[1]==='e')throw Error('Вставьте обычную ссылку https://docs.google.com/spreadsheets/d/…/edit');
+    const sheet=String(name??'').trim();if(!sheet||sheet.length>100||/[\u0000-\u001f]/.test(sheet))throw Error('Введите имя вкладки Google Таблицы (до 100 символов)');
+    const base=`https://sheets.googleapis.com/v4/spreadsheets/${m[1]}/values/`;
+    const prefix="'"+sheet.replaceAll("'","''")+"'!";
+    return {id:m[1],sheet,key:JSON.stringify(['google',m[1],sheet]),readURL:base+encodeURIComponent(prefix+'A1:H')+'?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING',appendURL:base+encodeURIComponent(prefix+'A:H')+':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS'};
+}
+export function googleAgentRows(matrix){
+    if(!Array.isArray(matrix)||matrix[0]?.length!==8||AGENT_COLUMNS.some((k,i)=>String(matrix[0][i]??'').replace(/^\uFEFF/,'').trim()!==k))throw Error('В выбранной вкладке A1:H1 должны содержать восемь колонок в точном порядке: '+AGENT_COLUMNS.join(' | '));
+    const rows=agentRows(matrix);agentIndex(rows);return rows;
+}
+export function planGoogleAgentAppend(existing,pending){
+    if(!Array.isArray(pending)||pending.length>1000)throw Error('Отправляйте не более 1000 строк за раз');
+    const seen=new Set(agentIndex(existing).keys()),accepted=[],acceptedIndexes=[],conflicts=new Set(),values=[];
+    for(const [index,r] of pending.entries()){
+        const nums=agentNumbers(r['Номер']);const bonus=Number(r['Бонус']);
+        if(!nums.length||!['Агент','ФИО','Препарат'].every(k=>String(r[k]??'').trim())||!/^\d{4}-\d{2}-\d{2}$/.test(String(r['Дата']))||String(r['Бонус']??'').trim()===''||!Number.isFinite(bonus)||bonus<0)throw Error('Некорректная строка визита: проверьте дату, номера, препарат, агента, ФИО и бонус');
+        const duplicates=nums.filter(n=>seen.has(n));if(duplicates.length){duplicates.forEach(n=>conflicts.add(n));continue;}
+        const row={...r,'Номер':nums.join(','),'Кол-во':nums.length,'Бонус':bonus};
+        // USER_ENTERED: force every string to literal text (including QR lists, dates and formula-like comments).
+        const cells=AGENT_COLUMNS.map(k=>{const v=row[k];if(typeof v==='number')return v;const text=String(v??'');if(text.length>20000)throw Error('Ячейка больше 20 000 символов');return text?"'"+text:'';});
+        nums.forEach(n=>seen.add(n));accepted.push(row);acceptedIndexes.push(index);values.push(cells);
+    }
+    return {accepted,acceptedIndexes,conflicts:[...conflicts],values};
+}
+export class GoogleAgentSheets {
+    #token='';#expires=0;#epoch=0;#timer;#fetcher;#onChange;
+    constructor({fetcher=globalThis.fetch?.bind(globalThis),onChange=()=>{}}={}){this.#fetcher=fetcher;this.#onChange=onChange;}
+    get connected(){return Boolean(this.#token&&Date.now()<this.#expires);}
+    clear(message='Вход не выполнен. Офлайн-ведомость доступна.'){
+        this.#epoch++;this.#token='';this.#expires=0;clearTimeout(this.#timer);this.#onChange(message,false);
+    }
+    authorize(){
+        const oauth=globalThis.google?.accounts?.oauth2;if(!oauth?.initTokenClient)return Promise.reject(Error('Google Identity Services ещё не загружен'));
+        this.clear('Открываем окно Google…');const epoch=this.#epoch;
+        return new Promise((resolve,reject)=>{
+            let settled=false;const finish=error=>{if(settled)return;settled=true;clearTimeout(timeout);if(error)reject(error);else resolve();};
+            const timeout=setTimeout(()=>{if(epoch===this.#epoch)this.clear('Вход не завершён. Повторите попытку.');finish(Error('Google: время входа истекло'));},120000);
+            try{
+                const client=oauth.initTokenClient({client_id:GOOGLE_SHEETS_CLIENT_ID,scope:GOOGLE_SHEETS_SCOPE,include_granted_scopes:false,
+                    callback:r=>{if(settled)return;if(epoch!==this.#epoch)return finish(Error('Вход отменён'));if(r.error||!r.access_token)return finish(Error('Google: доступ не предоставлен. Проверьте согласие и настройки OAuth.'));
+                        if(!String(r.scope??'').split(/\s+/).includes(GOOGLE_SHEETS_SCOPE))return finish(Error('Google: не предоставлено разрешение на чтение и запись Sheets'));
+                        const seconds=Number(r.expires_in);if(!Number.isFinite(seconds)||seconds<=10)return finish(Error('Google: некорректный срок действия ключа'));
+                        this.#token=r.access_token;this.#expires=Date.now()+(seconds-5)*1000;this.#timer=setTimeout(()=>this.clear('Срок доступа Google истёк. Войдите снова.'),Math.min((seconds-5)*1000,2147483647));
+                        this.#onChange('Google: доступ разрешён до '+new Date(this.#expires).toLocaleTimeString()+'. Обновите реестр.',true);finish();},
+                    error_callback:r=>finish(Error(r?.type==='popup_failed_to_open'?'Google: всплывающее окно заблокировано. Разрешите его и повторите вход.':r?.type==='popup_closed'?'Google: окно входа закрыто.':'Google: не удалось открыть окно авторизации.'))});
+                client.requestAccessToken({prompt:'select_account'});
+            }catch{finish(Error('Google: не удалось запустить авторизацию. Проверьте OAuth Client ID и разрешённый origin.'));}
+        });
+    }
+    async #request(url,body){
+        if(!this.connected){this.clear('Срок доступа Google истёк или вход не выполнен. Войдите снова.');throw Error('Войдите через Google для работы с таблицей');}
+        const endpoint=new URL(url);if(endpoint.origin!=='https://sheets.googleapis.com'||!endpoint.pathname.startsWith('/v4/spreadsheets/'))throw Error('Недопустимый адрес Google Sheets API');
+        const token=this.#token,epoch=this.#epoch;let response;
+        try{response=await this.#fetcher(url,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(25000)});}catch{throw Error('Google Sheets: сеть недоступна или превышено время запроса');}
+        if(epoch!==this.#epoch)throw Error('Google: сеанс изменился во время запроса');
+        if(response.status===401){this.clear('Google: доступ истёк или отозван. Войдите снова.');throw Error('Google Sheets HTTP 401: повторите вход');}
+        if(!response.ok){const hints={400:'проверьте имя вкладки и формат таблицы',403:'проверьте права на таблицу, согласие OAuth и включение Sheets API',404:'таблица не найдена или нет доступа',429:'лимит запросов; повторите позже'};throw Error('Google Sheets HTTP '+response.status+': '+(hints[response.status]||'ошибка API'));}
+        return response.json();
+    }
+    async read(target){const data=await this.#request(target.readURL);return googleAgentRows(data.values);}
+    async push(target,pending){
+        const execute=async()=>{
+            const before=await this.read(target),plan=planGoogleAgentAppend(before,pending);
+            if(!plan.values.length)return {rows:before,accepted:0,acceptedNumbers:[],acceptedIndexes:[],conflicts:plan.conflicts};
+            let ack;try{ack=await this.#request(target.appendURL,{majorDimension:'ROWS',values:plan.values});}catch(e){throw Error(e.message+'. Запись могла состояться; ведомость сохранена. Обновите реестр перед повторной отправкой.');}
+            if(ack.spreadsheetId!==target.id||ack.updates?.updatedRows!==plan.values.length||![7,8].includes(ack.updates?.updatedColumns)||!(ack.updates?.updatedCells>=plan.values.length*7&&ack.updates?.updatedCells<=plan.values.length*8))throw Error('Google не подтвердил точный объём записи. Ведомость сохранена; обновите реестр перед повтором.');
+            const result={accepted:plan.accepted.length,acceptedIndexes:plan.acceptedIndexes,acceptedNumbers:plan.accepted.flatMap(r=>agentNumbers(r['Номер'])),conflicts:plan.conflicts};
+            try{return {...result,rows:await this.read(target)};}catch(e){return {...result,rows:null,refreshError:e.message};}
+        };
+        // Serialize cooperating tabs on this origin only; Sheets append has no cross-device compare-and-swap.
+        return globalThis.navigator?.locks?.request?navigator.locks.request('pg37:'+target.key,execute):execute();
+    }
+}

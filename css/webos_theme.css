@@ -1010,3 +1010,11 @@ body.pg34-direct #winScanner .m5-scanner-body{overscroll-behavior:contain;paddin
 .pg36-settings{display:grid;gap:8px;padding:10px;border:1px solid var(--os-panel-border,#64748b);border-radius:8px;min-width:0;}
 .pg36-settings label{display:grid;gap:4px;min-width:0;}.pg36-settings :is(input,textarea,select){width:100%;min-width:0;border:1px solid var(--os-panel-border,#64748b);border-radius:7px;padding:8px;background:var(--os-panel-bg,#172033);color:inherit;}
 .pg36-settings details{display:grid;gap:8px;}.pg36-settings summary{cursor:pointer;}.pg36-settings details label{margin-top:8px;}.pg36-actions{display:flex;flex-wrap:wrap;gap:7px;}.pg36-actions button{flex:1 1 155px;}.pg36-actions #pg36ChooseHTTPS{border-color:#0ea5e9;}.pg36-settings p{font-size:.85em;}.pg36-settings button:focus-visible,.pg36-actions button:focus-visible{outline:2px solid #38bdf8;outline-offset:2px;}
+
+/* 2026.3.7 — Google Sheets connection panel */
+.pg37-google{display:grid;gap:8px;min-width:0;border:1px solid var(--os-panel-border,#64748b);border-radius:8px;padding:10px;}
+.pg37-google[hidden]{display:none!important;}
+#pg37Connection{width:100%;min-width:0;}
+#pg37GoogleLogin{font-weight:700;border-color:#4285f4!important;}
+#pg37GoogleStatus{overflow-wrap:anywhere;}
+#pg37GoogleStatus[data-state="error"]{color:inherit;border-left:3px solid #ef4444;padding-left:8px;}
