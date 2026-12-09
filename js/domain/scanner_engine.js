@@ -178,3 +178,52 @@ export function appendAgentRow(rows,row,group=true){
     if(group&&same){const all=[...agentNumbers(last['Номер']),...numbers];last['Номер']=all.join(',');last['Кол-во']=all.length;}
     else rows.push({...row,'Номер':numbers.join(','),'Кол-во':numbers.length});return true;
 }
+
+
+// 2026.3.9 — One read-only classification shared by optical, HID and manual input.
+// A missing snapshot is NOT an empty registry. Local pending numbers are not cloud hits.
+export function inspectAgentNumbers(value,registry,pending,{ready=false}={}){
+    const numbers=agentNumbers(value,{maxTotal:1000});
+    if(!numbers.length)throw Error('Введите номер упаковки');
+    const found=[],duplicates=[],missing=[],unknown=[];
+    for(const number of numbers){
+        const hits=ready?registry.get(number):null;
+        if(hits?.length)found.push({number,hits});
+        else if(pending.has(number))duplicates.push(number);
+        else if(ready)missing.push(number);
+        else unknown.push(number);
+    }
+    return {numbers,found,duplicates,missing,unknown};
+}
+// Pure planner: checking never validates visit fields, clones a ledger or creates rows.
+// Only a confirmed snapshot allows a new entry (offline cached snapshots are valid).
+export function planAgentInput(value,{registry=new Map(),rows=[],ready=false,action='write',visit,group=true}={}){
+    const result=inspectAgentNumbers(value,registry,agentIndex(rows),{ready});
+    if(action==='check'||!ready||!result.missing.length)return {...result,rows,added:[]};
+    const next=structuredClone(rows);
+    for(const number of result.missing){
+        if(!appendAgentRow(next,makeAgentRow(visit,number),group))throw Error('Номер уже в ведомости: '+number);
+    }
+    return {...result,rows:next,added:result.missing.slice()};
+}
+export function previewAgentInput(value){
+    try{const numbers=agentNumbers(value,{maxTotal:1000});return {numbers,count:numbers.length,error:''};}
+    catch(e){return {numbers:[],count:0,error:e.message};}
+}
+// Local history and currently selected cloud snapshot only. Do not copy cloud names
+// into persistent history: changing source/account must remove those suggestions.
+export function agentSuggestions(registry=[],pending=[],history={}){
+    const result={};
+    for(const field of ['ФИО','Агент','Препарат']){
+        const unique=new Map();
+        const local=Array.isArray(history?.[field])?history[field]:[];
+        for(const value of [...local,...pending.map(r=>r?.[field]),...registry.map(r=>r?.[field])]){
+            if(typeof value!=='string'&&typeof value!=='number')continue;
+            const text=String(value).trim();if(!text||text.length>20000)continue;
+            const key=text.normalize('NFKC').replace(/\s+/g,' ').toLocaleLowerCase('ru');
+            if(!unique.has(key))unique.set(key,text);
+        }
+        result[field]=[...unique.values()].sort((a,b)=>a.localeCompare(b,'ru'));
+    }
+    return result;
+}

@@ -1,0 +1,496 @@
+TAP version 13
+# Subtest: 01 bare URL requires manual number
+ok 1 - 01 bare URL requires manual number
+  ---
+  duration_ms: 3.199702
+  type: 'test'
+  ...
+# Subtest: 02 manual focus scrolls and highlights for 2 seconds
+ok 2 - 02 manual focus scrolls and highlights for 2 seconds
+  ---
+  duration_ms: 2.759634
+  type: 'test'
+  ...
+# Subtest: 03 leading zeroes canonicalized
+ok 3 - 03 leading zeroes canonicalized
+  ---
+  duration_ms: 0.71319
+  type: 'test'
+  ...
+# Subtest: 04 dash and slash sticker prefixes
+ok 4 - 04 dash and slash sticker prefixes
+  ---
+  duration_ms: 0.233734
+  type: 'test'
+  ...
+# Subtest: 05 Cyrillic homoglyph and № prefix
+ok 5 - 05 Cyrillic homoglyph and № prefix
+  ---
+  duration_ms: 0.678138
+  type: 'test'
+  ...
+# Subtest: 06 invisible characters, HID controls, clipboard
+ok 6 - 06 invisible characters, HID controls, clipboard
+  ---
+  duration_ms: 0.293162
+  type: 'test'
+  ...
+# Subtest: 07 URL number and named query, not tracking ID
+ok 7 - 07 URL number and named query, not tracking ID
+  ---
+  duration_ms: 1.212676
+  type: 'test'
+  ...
+# Subtest: 08 mixed separators and duplicate elimination
+ok 8 - 08 mixed separators and duplicate elimination
+  ---
+  duration_ms: 0.700521
+  type: 'test'
+  ...
+# Subtest: 09 hyphen/en dash ranges, max 200 inclusive
+ok 9 - 09 hyphen/en dash ranges, max 200 inclusive
+  ---
+  duration_ms: 0.899114
+  type: 'test'
+  ...
+# Subtest: 10 camera debounce 2500 ms per canonical number
+ok 10 - 10 camera debounce 2500 ms per canonical number
+  ---
+  duration_ms: 0.443213
+  type: 'test'
+  ...
+# Subtest: 11 header on row 5 and source row retained
+ok 11 - 11 header on row 5 and source row retained
+  ---
+  duration_ms: 1.218624
+  type: 'test'
+  ...
+# Subtest: 12 reordered header, case, BOM, whitespace
+ok 12 - 12 reordered header, case, BOM, whitespace
+  ---
+  duration_ms: 1.116834
+  type: 'test'
+  ...
+# Subtest: 13 A:H fallback for headerless data, not HTML or partial header
+ok 13 - 13 A:H fallback for headerless data, not HTML or partial header
+  ---
+  duration_ms: 0.74003
+  type: 'test'
+  ...
+# Subtest: 14 empty and total rows skipped without hiding numbered rows
+ok 14 - 14 empty and total rows skipped without hiding numbered rows
+  ---
+  duration_ms: 0.55701
+  type: 'test'
+  ...
+# Subtest: 15 formatted money and zero bonus, reject invalid values
+ok 15 - 15 formatted money and zero bonus, reject invalid values
+  ---
+  duration_ms: 0.257429
+  type: 'test'
+  ...
+# Subtest: 16 formula injection escaped for Google and CSV
+ok 16 - 16 formula injection escaped for Google and CSV
+  ---
+  duration_ms: 1.529352
+  type: 'test'
+  ...
+# Subtest: 17 append follows actual column layout
+ok 17 - 17 append follows actual column layout
+  ---
+  duration_ms: 2.54641
+  type: 'test'
+  ...
+# Subtest: 18 legacy registry ranges still indexed, canonical duplicate
+ok 18 - 18 legacy registry ranges still indexed, canonical duplicate
+  ---
+  duration_ms: 0.221696
+  type: 'test'
+  ...
+# Subtest: 19 partially conflicting group retained, trim recomputes quantity
+ok 19 - 19 partially conflicting group retained, trim recomputes quantity
+  ---
+  duration_ms: 0.485575
+  type: 'test'
+  ...
+# Subtest: 20 token renews with prompt empty within 60 seconds
+ok 20 - 20 token renews with prompt empty within 60 seconds
+  ---
+  duration_ms: 5.744548
+  type: 'test'
+  ...
+# Subtest: 21 valid token not refreshed and token remains private
+ok 21 - 21 valid token not refreshed and token remains private
+  ---
+  duration_ms: 0.704217
+  type: 'test'
+  ...
+# Subtest: 22 popup blocked on renewal: explicit re-login instruction
+ok 22 - 22 popup blocked on renewal: explicit re-login instruction
+  ---
+  duration_ms: 0.757295
+  type: 'test'
+  ...
+# Subtest: 23 double push service mutex, one GET/POST/GET
+ok 23 - 23 double push service mutex, one GET/POST/GET
+  ---
+  duration_ms: 1.722526
+  type: 'test'
+  ...
+# Subtest: 24 preflight conflict does not POST or mark write journal
+ok 24 - 24 preflight conflict does not POST or mark write journal
+  ---
+  duration_ms: 0.717637
+  type: 'test'
+  ...
+# Subtest: 25 lost POST response has warning and journal callback before request
+ok 25 - 25 lost POST response has warning and journal callback before request
+  ---
+  duration_ms: 0.954114
+  type: 'test'
+  ...
+# Subtest: 26 beforeunload handler and persistent uncertainty guard
+ok 26 - 26 beforeunload handler and persistent uncertainty guard
+  ---
+  duration_ms: 0.256868
+  type: 'test'
+  ...
+# Subtest: 27 Google invitation contains sheet/tab, no secrets
+ok 27 - 27 Google invitation contains sheet/tab, no secrets
+  ---
+  duration_ms: 0.462671
+  type: 'test'
+  ...
+# Subtest: 28 invite reconstructs sheet and Unicode tab
+ok 28 - 28 invite reconstructs sheet and Unicode tab
+  ---
+  duration_ms: 0.634935
+  type: 'test'
+  ...
+# Subtest: 29 legacy exec invite plus sheet, optional explicit fragment key
+ok 29 - 29 legacy exec invite plus sheet, optional explicit fragment key
+  ---
+  duration_ms: 0.421331
+  type: 'test'
+  ...
+# Subtest: 30 settings details collapsed after cloud refresh; refresh stays available
+ok 30 - 30 settings details collapsed after cloud refresh; refresh stays available
+  ---
+  duration_ms: 0.113537
+  type: 'test'
+  ...
+# Subtest: 31 cache indicator timestamp and count
+ok 31 - 31 cache indicator timestamp and count
+  ---
+  duration_ms: 0.836001
+  type: 'test'
+  ...
+# Subtest: 32 cache stale threshold exactly four hours
+ok 32 - 32 cache stale threshold exactly four hours
+  ---
+  duration_ms: 0.216008
+  type: 'test'
+  ...
+# Subtest: 33 mobile toolbar outside scroller and safe area
+ok 33 - 33 mobile toolbar outside scroller and safe area
+  ---
+  duration_ms: 0.317999
+  type: 'test'
+  ...
+# Subtest: 34 inline fields editable, bonus validates before saving
+ok 34 - 34 inline fields editable, bonus validates before saving
+  ---
+  duration_ms: 0.191391
+  type: 'test'
+  ...
+# Subtest: 35 visit quick buttons persist product and bonus in session
+ok 35 - 35 visit quick buttons persist product and bonus in session
+  ---
+  duration_ms: 0.083283
+  type: 'test'
+  ...
+# Subtest: 36 wake lock acquires only active agent camera and releases
+ok 36 - 36 wake lock acquires only active agent camera and releases
+  ---
+  duration_ms: 0.557131
+  type: 'test'
+  ...
+# Subtest: 37 unsupported wake lock is safe
+ok 37 - 37 unsupported wake lock is safe
+  ---
+  duration_ms: 0.152585
+  type: 'test'
+  ...
+# Subtest: 38 PWA update button updates SW without clearing user storage
+ok 38 - 38 PWA update button updates SW without clearing user storage
+  ---
+  duration_ms: 0.331729
+  type: 'test'
+  ...
+# Subtest: 39 401 localized and token invalidated
+ok 39 - 39 401 localized and token invalidated
+  ---
+  duration_ms: 0.529389
+  type: 'test'
+  ...
+# Subtest: 40 403 localized no editor rights
+ok 40 - 40 403 localized no editor rights
+  ---
+  duration_ms: 0.537001
+  type: 'test'
+  ...
+# Subtest: 41 400 invalid sheet name
+ok 41 - 41 400 invalid sheet name
+  ---
+  duration_ms: 0.421871
+  type: 'test'
+  ...
+# Subtest: 42 429 quota message, no automatic retry
+ok 42 - 42 429 quota message, no automatic retry
+  ---
+  duration_ms: 0.308334
+  type: 'test'
+  ...
+# Subtest: 43 published /pubhtml cannot be mistaken for editable URL
+ok 43 - 43 published /pubhtml cannot be mistaken for editable URL
+  ---
+  duration_ms: 0.223529
+  type: 'test'
+  ...
+# Subtest: 44 URL and sheet name safely encoded
+ok 44 - 44 URL and sheet name safely encoded
+  ---
+  duration_ms: 0.170952
+  type: 'test'
+  ...
+# Subtest: 45 append group, repeated scan, exact count
+ok 45 - 45 append group, repeated scan, exact count
+  ---
+  duration_ms: 0.241686
+  type: 'test'
+  ...
+# Subtest: 46 all 577 prior DOM IDs preserved, no duplicates
+ok 46 - 46 all 577 prior DOM IDs preserved, no duplicates
+  ---
+  duration_ms: 0.8423
+  type: 'test'
+  ...
+# Subtest: 47 all 83 prior cache paths identical, cache version raised
+ok 47 - 47 all 83 prior cache paths identical, cache version raised
+  ---
+  duration_ms: 0.45514
+  type: 'test'
+  ...
+# Subtest: 48 Apps Script locked write with reordered headers, duplicate group and TSD health
+ok 48 - 48 Apps Script locked write with reordered headers, duplicate group and TSD health
+  ---
+  duration_ms: 6.671594
+  type: 'test'
+  ...
+# Subtest: 49 legacy TSD module and Apps Script endpoint remain importable
+ok 49 - 49 legacy TSD module and Apps Script endpoint remain importable
+  ---
+  duration_ms: 0.29199
+  type: 'test'
+  ...
+# Subtest: 50 GIS official endpoints, offline load and styles unchanged in cache
+ok 50 - 50 GIS official endpoints, offline load and styles unchanged in cache
+  ---
+  duration_ms: 0.726981
+  type: 'test'
+  ...
+# Subtest: 51 preview normalizes prefix, leading zeros and repeated numbers
+ok 51 - 51 preview normalizes prefix, leading zeros and repeated numbers
+  ---
+  duration_ms: 0.337707
+  type: 'test'
+  ...
+# Subtest: 52 preview handles ranges and empty input, no partial preview on typo
+ok 52 - 52 preview handles ranges and empty input, no partial preview on typo
+  ---
+  duration_ms: 0.253784
+  type: 'test'
+  ...
+# Subtest: 53 preview respects maximum total and bare URL does not invent a number
+ok 53 - 53 preview respects maximum total and bare URL does not invent a number
+  ---
+  duration_ms: 0.762893
+  type: 'test'
+  ...
+# Subtest: 54 write plan classifies cloud and pending duplicates before adding fresh numbers
+ok 54 - 54 write plan classifies cloud and pending duplicates before adding fresh numbers
+  ---
+  duration_ms: 1.018439
+  type: 'test'
+  ...
+# Subtest: 55 write grouping and per-row mode use same canonical quantities
+ok 55 - 55 write grouping and per-row mode use same canonical quantities
+  ---
+  duration_ms: 0.987864
+  type: 'test'
+  ...
+# Subtest: 56 check-only found returns complete original registry references, no visit required
+ok 56 - 56 check-only found returns complete original registry references, no visit required
+  ---
+  duration_ms: 0.326981
+  type: 'test'
+  ...
+# Subtest: 57 check-only not-found, pending and mixed checks never clone or change ledger
+ok 57 - 57 check-only not-found, pending and mixed checks never clone or change ledger
+  ---
+  duration_ms: 0.44822
+  type: 'test'
+  ...
+# Subtest: 58 missing snapshot is unknown for both actions; no new local rows
+ok 58 - 58 missing snapshot is unknown for both actions; no new local rows
+  ---
+  duration_ms: 0.348202
+  type: 'test'
+  ...
+# Subtest: 59 verified empty registry permits new record; check mode does not write
+ok 59 - 59 verified empty registry permits new record; check mode does not write
+  ---
+  duration_ms: 0.229358
+  type: 'test'
+  ...
+# Subtest: 60 bad visit cannot partially append, check-only needs no fields
+ok 60 - 60 bad visit cannot partially append, check-only needs no fields
+  ---
+  duration_ms: 0.500367
+  type: 'test'
+  ...
+# Subtest: 61 classification accepts manual and optical prefix/URL equivalently
+ok 61 - 61 classification accepts manual and optical prefix/URL equivalently
+  ---
+  duration_ms: 0.413159
+  type: 'test'
+  ...
+# Subtest: 62 check-only controller returns found full card with no IndexedDB write
+ok 62 - 62 check-only controller returns found full card with no IndexedDB write
+  ---
+  duration_ms: 2.215943
+  type: 'test'
+  ...
+# Subtest: 63 check-only missing and pending show not-conducted without writes
+ok 63 - 63 check-only missing and pending show not-conducted without writes
+  ---
+  duration_ms: 0.798135
+  type: 'test'
+  ...
+# Subtest: 64 mixed batch presents both statuses and does not mislabel all codes as found
+ok 64 - 64 mixed batch presents both statuses and does not mislabel all codes as found
+  ---
+  duration_ms: 0.623127
+  type: 'test'
+  ...
+# Subtest: 65 queued checks stay read-only after action switch; current check blocks old queued write
+ok 65 - 65 queued checks stay read-only after action switch; current check blocks old queued write
+  ---
+  duration_ms: 0.776794
+  type: 'test'
+  ...
+# Subtest: 66 write controller commits exactly once and persists only valid new rows
+ok 66 - 66 write controller commits exactly once and persists only valid new rows
+  ---
+  duration_ms: 2.116396
+  type: 'test'
+  ...
+# Subtest: 67 write without snapshot blocks creation and preserves unknown feedback
+ok 67 - 67 write without snapshot blocks creation and preserves unknown feedback
+  ---
+  duration_ms: 0.796693
+  type: 'test'
+  ...
+# Subtest: 68 failed local transaction leaves previous ledger and releases scan guard
+ok 68 - 68 failed local transaction leaves previous ledger and releases scan guard
+  ---
+  duration_ms: 0.690056
+  type: 'test'
+  ...
+# Subtest: 69 manual mode switch stops active camera, releases wake, focuses and saves selection
+ok 69 - 69 manual mode switch stops active camera, releases wake, focuses and saves selection
+  ---
+  duration_ms: 0.98486
+  type: 'test'
+  ...
+# Subtest: 70 manual mode cannot start camera through stale handler; pharmacy remains independent
+ok 70 - 70 manual mode cannot start camera through stale handler; pharmacy remains independent
+  ---
+  duration_ms: 0.309165
+  type: 'test'
+  ...
+# Subtest: 71 check mode UI disables sending, shows preview and restores write controls
+ok 71 - 71 check mode UI disables sending, shows preview and restores write controls
+  ---
+  duration_ms: 0.693401
+  type: 'test'
+  ...
+# Subtest: 72 active write blocks mode transition; explicit check blocks both sending methods
+ok 72 - 72 active write blocks mode transition; explicit check blocks both sending methods
+  ---
+  duration_ms: 0.676927
+  type: 'test'
+  ...
+# Subtest: 73 autocomplete merges three columns, deduplicates case/whitespace and ignores blanks
+ok 73 - 73 autocomplete merges three columns, deduplicates case/whitespace and ignores blanks
+  ---
+  duration_ms: 1.749886
+  type: 'test'
+  ...
+# Subtest: 74 actual datalists include cloud and local history, source invalidation clears cloud-only names
+ok 74 - 74 actual datalists include cloud and local history, source invalidation clears cloud-only names
+  ---
+  duration_ms: 1.68415
+  type: 'test'
+  ...
+# Subtest: 75 shared registry install rebuilds dictionaries for CSV/XLSX and cloud sources
+ok 75 - 75 shared registry install rebuilds dictionaries for CSV/XLSX and cloud sources
+  ---
+  duration_ms: 3.535476
+  type: 'test'
+  ...
+# Subtest: 76 TSD phone check mode processes locally, write mode still forwards
+ok 76 - 76 TSD phone check mode processes locally, write mode still forwards
+  ---
+  duration_ms: 0.630749
+  type: 'test'
+  ...
+# Subtest: 77 remote TSD scan honors receiver check action and never writes
+ok 77 - 77 remote TSD scan honors receiver check action and never writes
+  ---
+  duration_ms: 0.404286
+  type: 'test'
+  ...
+# Subtest: 78 check-only rejects bulk data import while terminal control frames remain accepted
+ok 78 - 78 check-only rejects bulk data import while terminal control frames remain accepted
+  ---
+  duration_ms: 0.453949
+  type: 'test'
+  ...
+# Subtest: 79 manual plan does not weaken literal cell escaping and formula-safe CSV
+ok 79 - 79 manual plan does not weaken literal cell escaping and formula-safe CSV
+  ---
+  duration_ms: 0.50267
+  type: 'test'
+  ...
+# Subtest: 80 new HTML control wiring, existing camera/photo handler and CSS isolated to agent mode
+ok 80 - 80 new HTML control wiring, existing camera/photo handler and CSS isolated to agent mode
+  ---
+  duration_ms: 0.543219
+  type: 'test'
+  ...
+1..80
+# tests 80
+# suites 0
+# pass 80
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 271.26119
+
+Additional checks:
+Node: v22.16.0
+Browser module syntax: PASS
+Browser live execution: NOT RUN — Chromium localhost navigation ERR_BLOCKED_BY_ADMINISTRATOR.
+No actual Google requests, camera or physical TSD session performed.

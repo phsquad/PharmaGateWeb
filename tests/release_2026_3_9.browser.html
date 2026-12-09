@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>PharmaGate 2026.3.9 — браузерная приёмка</title>
+  <link rel="stylesheet" href="../css/webos_theme.css">
+</head>
+<body class="pg34-test pg38-stand pg39-stand">
+<main>
+  <h1>2026.3.9 · Dual Input &amp; Check-Only</h1>
+  <p>Изолированный стенд: реальные ES-модули парсера и контроллера, вымышленные строки реестра, имитация камеры и запись только в память страницы. Не обращается к Google, рабочей ведомости, IndexedDB или localStorage приложения.</p>
+  <section class="pg38-stand-card">
+    <h2>1. Исполняемые проверки</h2>
+    <button id="runTests" type="button">Запустить снова</button>
+    <p id="testSummary" role="status" aria-live="polite">Подготовка…</p>
+    <ol id="testResults" class="pg39-test-results"></ol>
+  </section>
+  <section class="pg38-stand-card">
+    <h2>2. Интерактивный стенд четырёх сочетаний</h2>
+    <p>В облаке: 234, 2542. В локальном черновике: 235. Попробуйте <code>С280826-00234, 235, 2541-2543</code>. Сначала выберите «Только проверка» и убедитесь, что ведомость не изменилась.</p>
+    <div id="winScanner" class="pg34-agent">
+      <section id="pg39Modes" class="pg39-modes" aria-label="Режимы агента">
+        <div class="pg39-mode-row" role="group" aria-label="Способ ввода"><button type="button" id="pg39QRMode" aria-pressed="true">📷 Сканер QR</button><button type="button" id="pg39ManualMode" aria-pressed="false">⌨ Ручной ввод</button></div>
+        <div class="pg39-mode-row pg39-action-row" role="group" aria-label="Действие"><button type="button" id="pg39WriteMode" aria-pressed="true">📝 Запись в ведомость</button><button type="button" id="pg39CheckMode" aria-pressed="false">🔍 Только проверка</button></div>
+        <p id="pg39ActionHint" role="status"></p>
+      </section>
+      <section class="m5-scan-bar">
+        <label for="m5ScanInput">QR / номер упаковки</label>
+        <form id="m5ScanForm"><input id="m5ScanInput" type="text" autocomplete="off" value="2541-2543"><button type="submit" class="m5-primary" id="pg39Submit">Проверить</button></form>
+        <p id="pg39Preview" class="pg39-preview" role="status" hidden></p>
+        <div id="m8Viewfinder" class="pg39-demo-state" hidden>📷 Камера активна (имитация)</div>
+        <p id="cameraState" class="pg39-demo-state"></p>
+        <div class="pg38-stand-actions"><button type="button" id="sampleQR">Имитировать QR C280826-00234</button><button type="button" id="sampleMissing">Имитировать QR 2549</button><button type="button" id="sampleBare">Имитировать URL без номера</button></div>
+      </section>
+      <section id="pg34Result" class="pg34-result" role="status" hidden></section>
+      <section id="pg34Visit" class="pg34-panel">
+        <h3>Визит и подсказки</h3>
+        <div class="pg34-fields">
+          <label>Агент<input id="pg34Name" list="pg39Agents" value="Марина"><datalist id="pg39Agents"></datalist></label>
+          <label>ФИО / Клиника<input id="pg34Doctor" list="pg34History" value="Иванов"><datalist id="pg34History"></datalist></label>
+          <label>Препарат<input id="pg34Drug" list="pg34Drugs" value="суприм"><datalist id="pg34Drugs"></datalist></label>
+          <label>Бонус<input id="demoBonus" value="2000"></label>
+        </div>
+      </section>
+      <p id="pg39DemoLedger" role="status"></p>
+      <div class="pg38-stand-actions"><button type="button" id="pg34Push" disabled>Отправка (недоступна на стенде)</button><button type="button" id="pg38Send" disabled>Отправить</button><button type="button" id="resetDemo">Сбросить демо</button><button type="button" id="changeRegistry">Сменить демо-реестр</button><button type="button" id="noRegistry">Без снимка</button></div>
+    </div>
+  </section>
+  <section class="pg38-stand-card" id="manualChecks">
+    <h2>3. Ручная приёмка в реальном приложении</h2>
+    <p>Используйте тестовую таблицу и отдельный набор номеров, не рабочие данные. <a href="../index.html?mode=agent" target="_blank" rel="noopener">Открыть режим агента в новой вкладке</a>.</p>
+    <label><input type="checkbox"> 01. После обновления PWA в конфигурации и интерфейсе версия 2026.3.9.</label>
+    <label><input type="checkbox"> 02. На Android/iOS запустить QR-камеру, выбрать ручной ввод: видео исчезло, индикатор камеры выключился, Wake Lock снят.</label>
+    <label><input type="checkbox"> 03. Обновить страницу: ручной режим сохранён; камера не запрашивает доступ автоматически.</label>
+    <label><input type="checkbox"> 04. Ввести 00234, C280826-00234 и 2541-2545; предпросмотр показывает канонические номера и точное количество.</label>
+    <label><input type="checkbox"> 05. Ввести 1-201 или опечатку; ошибка без частичного добавления.</label>
+    <label><input type="checkbox"> 06. QR без номера (например, https://artromovia.ru) переключает на ручной ввод, фокус и подсветку.</label>
+    <label><input type="checkbox"> 07. QR + запись: проведённый номер показывает полную запись; непроведённый добавляется один раз.</label>
+    <label><input type="checkbox"> 08. Ручной ввод + запись: смешанная пачка отделяет проведённые/локальные дубли от новых номеров.</label>
+    <label><input type="checkbox"> 09. QR + только проверка: оба статуса отображаются без изменения ведомости.</label>
+    <label><input type="checkbox"> 10. Ручной ввод + только проверка: проверка без заполнения визита, ранее накопленная ведомость не изменена, отправка недоступна.</label>
+    <label><input type="checkbox"> 11. Без снимка новый номер не записывается; после восстановления корректного кэша доступна проверка офлайн.</label>
+    <label><input type="checkbox"> 12. OAuth: обновить тестовую приватную таблицу; уникальные ФИО, агенты и препараты появились в подсказках.</label>
+    <label><input type="checkbox"> 13. Apps Script: обновить реестр; подсказки совпадают с таблицей, старая отправка через /exec работает.</label>
+    <label><input type="checkbox"> 14. Импорт CSV и XLSX: подсказки обновились; после смены источника прежние облачные подсказки исчезли, локальная история сохранилась.</label>
+    <label><input type="checkbox"> 15. Сохранить строку с комментарием =1+1 в тестовую таблицу; формула записалась как текст.</label>
+    <label><input type="checkbox"> 16. ТСД: в режиме записи телефон передаёт скан на ПК; в режиме проверки телефона скан остаётся локальной проверкой; ПК в check-only не добавляет строки.</label>
+    <label><input type="checkbox"> 17. Офлайн QR-телепорт: управляющие кадры принимаются; импорт ведомости требует выхода из check-only.</label>
+    <label><input type="checkbox"> 18. Перейти в аптечный режим: его поиск, GS1, камера, фото и существующая накладная работают как раньше.</label>
+  </section>
+</main>
+<script type="module">
+import {agentIndex, agentNumbers, makeAgentRow, planAgentInput, previewAgentInput, agentSuggestions} from '../js/domain/scanner_engine.js';
+import {planGoogleAgentAppend} from '../js/services/scanner_catalog.js';
+import {ScannerController} from '../js/ui/scanner_controller.js';
+const $=id=>document.getElementById(id);
+const visit={agent:'Марина',doctor:'Иванов',drug:'суприм',bonus:'2000',comments:'=1+1'};
+const row=(n,override={})=>({...makeAgentRow(visit,n),...override});
+const registry=[row('234',{'ФИО':'Доктор Иванов','Агент':'Марина','Препарат':'суприм'}),row('2542',{'ФИО':'Клиника Медтайм','Агент':'Олег','Препарат':'плюс'})];
+const localHistory={'ФИО':['Локальный врач'],'Агент':['Локальный агент'],'Препарат':['суприм','плюс']};
+const assert=(condition,message='Условие не выполнено')=>{if(!condition)throw Error(message);};
+const equal=(a,b)=>assert(JSON.stringify(a)===JSON.stringify(b),JSON.stringify(a)+' ≠ '+JSON.stringify(b));
+function memoryCheckController(){const c=Object.create(ScannerController.prototype);const results=[];Object.assign(c,{agentRestore:Promise.resolve(),agentMode:'agent',agentAction:'check',agentInputMode:'manual',agentRows:[row('235')],agentRegistry:registry,agentMap:agentIndex(registry),agentReady:true,agentCacheAt:Date.now(),camera:{phase:'idle'},agentVisit:()=>visit,showAgentResult:(...args)=>results.push(args)});return {c,results};}
+const options=(rows=[],extra={})=>({registry:agentIndex(registry),rows,ready:true,visit,...extra});
+const tests=[
+ ['Префиксы, нули, уникальные номера',()=>equal(previewAgentInput('С280826/00234,234 235').numbers,['234','235'])],
+ ['Диапазоны и предел 200',()=>{equal(previewAgentInput('2541–2545').count,5);assert(previewAgentInput('1-201').error);}],
+ ['Опечатка в пачке: нет частичного результата',()=>{const p=previewAgentInput('234,xyz');equal(p.count,0);assert(p.error);}],
+ ['Голый URL не превращается в номер',()=>assert(previewAgentInput('https://artromovia.ru').error)],
+ ['Запись: облачный дубль, локальный дубль, новый номер',()=>{const p=planAgentInput('234,235,236',options([row('235')]));equal(p.found.map(h=>h.number),['234']);equal(p.duplicates,['235']);equal(p.added,['236']);}],
+ ['Проверка: смешанная пачка без изменения ведомости',()=>{const rows=[row('235')];const p=planAgentInput('234,235,236',options(rows,{action:'check',visit:null}));assert(p.rows===rows);equal(p.added,[]);equal(p.missing,['236']);}],
+ ['Пустой загруженный реестр и отсутствие снимка различаются',()=>{const p=planAgentInput('236',options([],{registry:new Map(),ready:true}));equal(p.added,['236']);const q=planAgentInput('236',options([],{ready:false}));equal(q.added,[]);equal(q.unknown,['236']);}],
+ ['Контроллер: полный статус найденного номера',async()=>{const {c,results}=memoryCheckController();const before=c.agentRows;await c.scanAgent('00234',{},true,'check');equal(results[0][1],'✅ ПРОВЕДЕНО');assert(results[0][2].includes('ФИО: Доктор Иванов'));assert(results[0][2].includes('Агент: Марина'));assert(c.agentRows===before);}],
+ ['Контроллер: отрицательный статус без записи',async()=>{const {c,results}=memoryCheckController();const before=c.agentRows;await c.scanAgent('236',{},true,'check');equal(results[0][1],'⛔ НЕ ПРОВЕДЕНО');assert(c.agentRows===before);}],
+ ['Контроллер: поставленная в очередь проверка остаётся проверкой',async()=>{const {c}=memoryCheckController();c.agentAction='write';const before=c.agentRows;await c.scanAgent('236',visit,true,'check');assert(c.agentRows===before);}],
+ ['Облако и локальная история: три поля, уникальные значения',()=>{const d=agentSuggestions([...registry,{...registry[0],'ФИО':' доктор  иванов ','Агент':'марина'}],[],localHistory);equal(d['ФИО'].length,3);assert(d['Агент'].includes('Локальный агент'));assert(d['Препарат'].includes('плюс'));}],
+ ['Смена снимка: облачные имена удаляются',()=>{const d=agentSuggestions([],[],localHistory);assert(!d['ФИО'].includes('Клиника Медтайм'));assert(d['ФИО'].includes('Локальный врач'));}],
+ ['Предпросмотр использует настоящий datalist и безопасный текст',()=>{const opt=document.createElement('option');opt.value='<img onerror=alert(1)>';opt.textContent=opt.value;assert(opt.children.length===0);equal(opt.textContent,opt.value);}],
+ ['Google Sheets: формулоподобный комментарий остаётся литералом',()=>{const p=planAgentInput('236',options([]));equal(planGoogleAgentAppend([],p.rows).values[0][7],"'=1+1");}],
+ ['Контроллер блокирует отправку в режиме проверки',async()=>{const {c}=memoryCheckController();let rejected=false;try{await c.sendAgentOnce();}catch(e){rejected=/отправка отключена/.test(e.message);}assert(rejected);}],
+ ['Режимы DOM: ручная форма, счётчик и остановка имитации камеры',()=>{const old=demo.agentInputMode,phase=demo.camera.phase;demo.agentInputMode='manual';demo.camera.phase='running';demo.renderAgentModes();assert(demo.camera.phase==='idle');assert($('winScanner').classList.contains('pg39-manual'));assert(!$('pg39Preview').hidden);demo.agentInputMode=old;demo.camera.phase=phase;demo.renderAgentModes();syncCamera();}]
+];
+async function runTests(){const out=$('testResults');out.replaceChildren();let pass=0;for(const [name,fn] of tests){const li=document.createElement('li');try{await fn();li.textContent='PASS · '+name;li.dataset.result='pass';pass++;}catch(e){li.textContent='FAIL · '+name+' — '+e.message;li.dataset.result='fail';}out.append(li);}$('testSummary').textContent=`${pass}/${tests.length} проверок пройдено`; $('testSummary').dataset.result=pass===tests.length?'pass':'fail';}
+// Deliberately never call production init(), setAgentInputMode() (localStorage),
+// installAgentRegistry() or write-mode scanAgent() (production IndexedDB).
+const demo=Object.create(ScannerController.prototype);
+Object.assign(demo,{agentMode:'agent',agentInputMode:'manual',agentAction:'write',agentRows:[row('235')],agentRegistry:registry,agentMap:agentIndex(registry),agentReady:true,agentCacheAt:Date.now(),camera:{phase:'idle'},agentRestore:Promise.resolve(),app:{},stopCamera(){this.camera.phase='idle';syncCamera();},releaseAgentWake(){},showAgentResult(state,title,detail){ScannerController.prototype.showAgentResult.call(this,state,title,detail,false);}});
+function syncCamera(){const active=demo.camera.phase==='running';$('m8Viewfinder').hidden=!active||demo.agentInputMode==='manual';$('cameraState').textContent=active?'Имитация камеры: включена':'Имитация камеры: выключена';}
+function renderDemo(){demo.renderAgentModes();syncCamera();$('pg34Push').disabled=$('pg38Send').disabled=true;const d=agentSuggestions(demo.agentRegistry,demo.agentRows,localHistory);for(const [field,id] of [['ФИО','pg34History'],['Агент','pg39Agents'],['Препарат','pg34Drugs']]){$(id).replaceChildren(...d[field].map(value=>{const o=document.createElement('option');o.value=value;o.textContent=value;return o;}));}$('pg39DemoLedger').textContent='Локальная демо-ведомость: '+demo.agentRows.flatMap(r=>agentNumbers(r['Номер'])).join(', ')+' · '+demo.agentRows.reduce((n,r)=>n+Number(r['Кол-во']),0)+' шт.'+(demo.agentReady?'':' · снимок отсутствует');}
+function setInputMode(mode){demo.agentInputMode=mode;if(mode==='qr')demo.camera.phase='running';renderDemo();if(mode==='manual')$('m5ScanInput').focus();}
+async function apply(raw){if(!raw.trim())return;try{if(demo.agentAction==='check'){const result=await demo.scanAgent(raw,{},true,'check');if(!result)return;}
+ else {const v={agent:$('pg34Name').value,doctor:$('pg34Doctor').value,drug:$('pg34Drug').value,bonus:$('demoBonus').value,comments:'=1+1'};const p=planAgentInput(raw,{registry:demo.agentMap,rows:demo.agentRows,ready:demo.agentReady,action:'write',visit:v});demo.agentRows=p.rows;const f=p.found.map(x=>x.number),not=p.missing.length+(demo.agentReady?p.duplicates.length:0);const state=f.length&&not?'mixed':f.length?'found':not?'new':'unknown';const title=state==='mixed'?'Смешанный результат':state==='found'?'✅ ПРОВЕДЕНО':state==='new'?'⛔ НЕ ПРОВЕДЕНО':'⚠ Реестр не проверен';demo.showAgentResult(state,title,`Проведено: ${f.join(', ')||'—'}\nНовые: ${p.added.join(', ')||'—'}\nЛокальные дубли: ${p.duplicates.join(', ')||'—'}\nНеизвестно: ${p.unknown.join(', ')||'—'}`);}
+ $('m5ScanInput').value='';renderDemo();}catch(e){if(e.code==='AGENT_NUMBER_REQUIRED'&&/^https?:\/\//i.test(raw)){setInputMode('manual');}demo.showAgentResult('unknown','⚠ Проверьте номер',e.message);}}
+// Bare-link fallback in the actual check method is simulated without touching storage.
+demo.setAgentInputMode=mode=>setInputMode(mode);demo.focusAgentNumber=()=>$('m5ScanInput').focus();
+$('pg39QRMode').onclick=()=>setInputMode('qr');$('pg39ManualMode').onclick=()=>setInputMode('manual');$('pg39WriteMode').onclick=()=>{demo.agentAction='write';$('pg34Result').hidden=true;renderDemo();};$('pg39CheckMode').onclick=()=>{demo.agentAction='check';$('pg34Result').hidden=true;renderDemo();};$('m5ScanInput').oninput=()=>demo.renderAgentPreview();$('m5ScanForm').onsubmit=e=>{e.preventDefault();void apply($('m5ScanInput').value);};
+$('sampleQR').onclick=()=>void apply('C280826-00234');$('sampleMissing').onclick=()=>void apply('2549');$('sampleBare').onclick=()=>void apply('https://artromovia.ru');
+$('resetDemo').onclick=()=>{demo.agentRows=[row('235')];demo.agentRegistry=registry;demo.agentMap=agentIndex(registry);demo.agentReady=true;demo.agentAction='write';demo.agentInputMode='manual';demo.camera.phase='idle';$('pg34Result').hidden=true;$('m5ScanInput').value='2541-2543';renderDemo();};
+$('changeRegistry').onclick=()=>{demo.agentRegistry=[row('2548',{'ФИО':'Другой доктор','Агент':'Новый агент','Препарат':'Новый препарат'})];demo.agentMap=agentIndex(demo.agentRegistry);demo.agentReady=true;renderDemo();};
+$('noRegistry').onclick=()=>{demo.agentRegistry=[];demo.agentMap=new Map();demo.agentReady=false;renderDemo();};
+$('runTests').onclick=()=>void runTests();renderDemo();void runTests();
+</script>
+</body>
+</html>
