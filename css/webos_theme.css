@@ -1353,3 +1353,13 @@ html body.pg-ux32.pg-studio-shell.pg41-focus.pg34-direct #pgDesktopViewport{inse
 .pg42-open-link{display:inline-flex;align-items:center;min-height:44px;padding:7px 10px;border:1px solid var(--pg-border,#64748b);border-radius:7px;color:var(--pg-link,var(--os-panel-link,#7dd3fc));text-decoration:underline;box-sizing:border-box;overflow-wrap:anywhere;}
 /* 2026.4.2 isolated acceptance stand. */
 body.pg42-acceptance{box-sizing:border-box;padding:clamp(8px,2vw,24px);overflow-x:hidden!important;}body.pg42-acceptance main{min-width:0;width:100%;}body.pg42-acceptance #manual{display:grid;gap:8px;}body.pg42-acceptance #manual label{display:flex;align-items:flex-start;gap:8px;line-height:1.5;}body.pg42-acceptance #manual input{flex:none;margin-top:5px;}body.pg42-acceptance a{color:#7dd3fc;}body.pg42-acceptance .pg42-viewer input{color:#e2e8f0;}body.pg42-acceptance h1{overflow-wrap:anywhere;}
+
+/* 2026.4.3 — readable scanner validation in all dark palettes.
+   Override .m5-note's theme color only for the error queue, not normal notes. */
+html:not(.theme-pharma-light):not(.theme-retro-win95) #winScanner :is(#m5ScanStatus.m5-expiry-critical,#pg39Preview[data-state="error"]) {
+    background: rgba(127, 29, 29, 0.45);
+    border: 1px solid rgba(248, 113, 113, 0.5);
+    color: #fecaca;
+    opacity: 1;
+    overflow-wrap: anywhere;
+}

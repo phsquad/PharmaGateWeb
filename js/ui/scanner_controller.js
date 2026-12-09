@@ -1,5 +1,5 @@
 import {capitalizeDoctor,exportPreferences,portablePreferences} from '../services/smart_habits_engine.js';
-import { AGENT_COLUMNS, normalizeAgentQR, agentNumbers, agentRows, agentIndex, makeAgentRow, appendAgentRow, cleanAgentCode, agentBonus, agentCacheInfo, agentDebounce, agentConflicts, removeAgentConflicts, planAgentInput, previewAgentInput, agentSuggestions } from '../domain/scanner_engine.js';
+import { AGENT_COLUMNS, normalizeAgentQR, agentNumbers, agentRows, agentIndex, makeAgentRow, appendAgentRow, cleanAgentCode, agentBonus, agentCacheInfo, agentDebounce, agentConflicts, removeAgentConflicts, planAgentInput, previewAgentInput, prepareAgentPaste, agentSuggestions } from '../domain/scanner_engine.js';
 import { agentStore, fetchAgentRegistry, pushAgentRegistry, agentCSV, AGENT_DEFAULT_URL, agentSavedURL, agentBridgeURL, agentShareURL, loadAgentKey, persistAgentKey, GoogleAgentSheets, loadAgentGIS, googleSheetTarget, agentInviteTarget, SAVED_SHEETS_KEY, SHEET_ACCESS42, sheetURL42, normalizeSavedSheets42, savedSheetEntry42, sheetAccessAfter42, planDraftSwitch42, filterCloudRows42, summarizeCloudRows42 } from '../services/scanner_catalog.js';
 import { parseCSV, decodeCsv } from '../engine/csv_engine.js';
 import { PhoneTerminalBridge, terminalFrames, drawQR, terminalRelayURL, terminalIce, terminalLink } from '../services/phone_terminal_bridge.js';
@@ -39,7 +39,7 @@ export class ScannerController {
         this.initOpticalControls();
         this.initFieldAgent();
         const bind=(id,fn)=>$(id).addEventListener('click',()=>Promise.resolve().then(fn).catch(e=>this.status(e.message,true)));
-        $('m5ScanForm').addEventListener('submit',e=>{e.preventDefault();const input=$('m5ScanInput'),value=input.value.trim();if(!value)return;if(this.agentMode==='agent'||this.terminal?.role==='phone'||value.startsWith('PGT1:')||this.isScan(value)||this.catalog.index.has('c:'+value)){this.hideSuggestions();if(this.agentMode==='agent'&&(this.terminal?.role!=='phone'||this.agentAction==='check')&&!value.startsWith('PGT1:')){try{agentNumbers(value,{maxTotal:1000});}catch(e){this.showAgentResult('unknown','⚠ Проверьте номер',e.message);this.focusAgentNumber();return;}}input.value='';this.renderAgentPreview();this.enqueue(value,'',false,false,true);}else this.suggest(value,true);});
+        $('m5ScanForm').addEventListener('submit',e=>{e.preventDefault();this.submitScanInput();});
         let searchTimer;const input=$('m5ScanInput');input.addEventListener('input',()=>{clearTimeout(searchTimer);this.hideSuggestions();const q=input.value.trim();if(this.agentMode!=='agent'&&this.terminal?.role!=='phone'&&q.length>=2&&!this.isScan(q))searchTimer=setTimeout(()=>this.suggest(q,false),160);});
         input.addEventListener('keydown',e=>{if(e.key==='Escape'){this.hideSuggestions();}if(e.key==='ArrowDown'&&!$('m6Suggestions').hidden){e.preventDefault();$('m6Suggestions').querySelector('button')?.focus();}});
         const config=read('pharmagate_scan_m6_online',{});$('m6Proxy').value=config.proxy||'';$('m6NationalTemplate').value=config.nationalTemplate??'https://национальный-каталог.рф/product/{gtin}';$('m6PublicFallback').checked=Boolean(config.publicFallback);try{this.catalog.configureOnline(config);}catch(e){this.status(e.message,true);}
@@ -47,7 +47,7 @@ export class ScannerController {
         bind('m6ImportRegistry',()=>$('m6RegistryFile').click());$('m6RegistryFile').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(f)await this.importFile(f,true);});
         document.addEventListener('keydown',e=>{if(e.ctrlKey||e.altKey||e.metaKey||e.isComposing||document.querySelector('dialog[open]')||($('columnMapperOverlay')&&!$('columnMapperOverlay').classList.contains('hidden')&&!$('columnMapperOverlay').hidden)||!$('commandPaletteModal')?.classList.contains('hidden')||!$('winScanner').classList.contains('active-window')||$('winScanner').classList.contains('minimized')||e.target.closest('input,textarea,select,button,[contenteditable=true]'))return;if(e.key.length===1){const input=$('m5ScanInput');input.focus();input.value+=e.key;this.renderAgentPreview();e.preventDefault();}},true);
         $('m5ScanInput').addEventListener('keydown',e=>{if(e.ctrlKey&&!e.altKey&&(e.key===']'||e.code==='BracketRight')){e.preventDefault();const input=e.currentTarget;input.setRangeText('\x1d',input.selectionStart,input.selectionEnd,'end');this.renderAgentPreview();}});
-        $('m5ScanInput').addEventListener('paste',e=>{const code=e.clipboardData?.getData('text/plain');if(code&&code.includes('\x1d')){e.preventDefault();$('m5ScanInput').value=code;this.renderAgentPreview();}});
+        $('m5ScanInput').addEventListener('paste',e=>{if(this.handleAgentPaste43(e))return;const code=e.clipboardData?.getData('text/plain');if(code&&code.includes('\x1d')){e.preventDefault();$('m5ScanInput').value=code;this.renderAgentPreview();}});
         bind('m5CameraStart',()=>this.startCamera());bind('m5CameraStop',()=>{this.stopCamera();});
         $('m5Region').append(...Object.values(JNVLP_REGIONAL_REGISTRY).filter(r=>r.regionCode&&r.regionCode!=='default').map(r=>option(r.regionCode,r.name)));$('m5Region').value=read('pharmagate_scan_region',this.app.metaHeader?.REGION_CODE||'');$('m5Region').addEventListener('change',()=>{save('pharmagate_scan_region',$('m5Region').value);this.renderCard();});
         $('m5Network').append(...NETWORKS.map(n=>option(n,n)));$('m5Network').value=read('pharmagate_scan_network','Другая сеть');if(!$('m5Network').value)$('m5Network').value='Другая сеть';$('m5Network').addEventListener('change',()=>save('pharmagate_scan_network',$('m5Network').value));
@@ -69,7 +69,7 @@ export class ScannerController {
         $('pg39ManualMode').addEventListener('click',()=>this.setAgentInputMode('manual',true));
         $('pg39WriteMode').addEventListener('click',()=>this.setAgentAction('write'));
         $('pg39CheckMode').addEventListener('click',()=>this.setAgentAction('check'));
-        $('m5ScanInput').addEventListener('input',()=>this.renderAgentPreview());
+        $('m5ScanInput').addEventListener('input',()=>{this.agentPaste43=null;this.renderAgentPreview();});
         $('pg34URL').value=agentSavedURL(read('pg34_url',AGENT_DEFAULT_URL));const oldConnection=read('pg37_connection','google'),oldSheet=read('pg37_sheet','Лист1'),oldURL=$('pg34URL').value.trim();let legacySource;try{legacySource=oldConnection==='script'?JSON.stringify(['script',oldURL,agentSavedURL(read('pg34_bridge',AGENT_DEFAULT_URL))]):googleSheetTarget(oldURL,oldSheet).key;}catch{legacySource=JSON.stringify(['google-invalid',oldURL,String(oldSheet).trim()]);}this.initAgentAccess();this.initGoogleAgent();this.initSheetManager42();
         $('pg34URL').addEventListener('input',()=>this.invalidateAgentRegistry('Источник изменён. Обновите реестр.'));$('pg34URL').addEventListener('change',()=>save('pg34_url',$('pg34URL').value.trim()));
         $('pg34Doctor').addEventListener('change',()=>{$('pg34Doctor').value=capitalizeDoctor($('pg34Doctor').value);});$('pg34Bonus').addEventListener('change',()=>{try{$('pg34Bonus').value=String(agentBonus($('pg34Bonus').value));this.saveAgentVisit();}catch{}});for(const [id,k] of [['pg34Drug','drug'],['pg34Bonus','bonus']]){try{const v=sessionStorage.getItem('pg38_visit_'+k);if(v!==null)$(id).value=v;}catch{}$(id).addEventListener('input',()=>this.saveAgentVisit());}
@@ -225,7 +225,7 @@ export class ScannerController {
         const acceptedIndexes=new Set(data.acceptedIndexes||[]);const left=this.agentRows.filter((r,i)=>direct?!acceptedIndexes.has(i):!matched(r));await this.persistDraft42(left);this.agentRows=left;if(!data.refreshError){await agentStore('pg38_uncertain',null);this.agentWriteGuard=null;}this.renderAgent();
         this.agentStatus(`Подтверждено сервером: ${data.accepted}; осталось ${left.length} строк. Конфликты: ${(data.conflicts||[]).join(', ')||'нет'}.`+(data.refreshError?' Снимок не обновлён: '+data.refreshError+'; нажмите «Обновить из таблицы».':''),Boolean(data.refreshError));
     }
-    setAgentMode(mode){const next=mode==='agent'?'agent':'pharmacy';if(this.agentMode!==next){if(this.agentBusy||this.agentScanInFlight||this.agentPushInFlight){this.agentStatus('Дождитесь завершения операции перед сменой роли.',true);return;}this.stopCamera();this.hideSuggestions();this.generation++;}this.agentMode=next;save('pg34_mode',this.agentMode);const active=this.agentMode==='agent';$('winScanner').classList.toggle('pg34-agent',active);$('pg34Visit').hidden=$('pg34Ledger').hidden=!active;$('pg34Result').hidden=true;$('pg38MobileActions').hidden=!active;if(!active)this.releaseAgentWake();else if(this.camera?.phase==='running')void this.acquireAgentWake();$('pg34Agent').setAttribute('aria-pressed',String(active));$('pg34Pharmacy').setAttribute('aria-pressed',String(!active));$('m5ScanInput').placeholder=active?'C280826-2541 / номер / QR-ссылка':'Ренгалин, Ибупрофен, EAN / GTIN…';this.hideSuggestions();this.renderAgentModes();this.app?.studio?.syncScannerSettings?.();this.renderSavedSheets42?.();this.renderCloudViewer42?.();}
+    setAgentMode(mode){const next=mode==='agent'?'agent':'pharmacy';if(this.agentMode!==next){if(this.agentBusy||this.agentScanInFlight||this.agentPushInFlight){this.agentStatus('Дождитесь завершения операции перед сменой роли.',true);return;}this.stopCamera();this.hideSuggestions();this.agentPaste43=null;this.generation++;}this.agentMode=next;save('pg34_mode',this.agentMode);const active=this.agentMode==='agent';$('winScanner').classList.toggle('pg34-agent',active);$('pg34Visit').hidden=$('pg34Ledger').hidden=!active;$('pg34Result').hidden=true;$('pg38MobileActions').hidden=!active;if(!active)this.releaseAgentWake();else if(this.camera?.phase==='running')void this.acquireAgentWake();$('pg34Agent').setAttribute('aria-pressed',String(active));$('pg34Pharmacy').setAttribute('aria-pressed',String(!active));$('m5ScanInput').placeholder=active?'C280826-2541 / номер / QR-ссылка':'Ренгалин, Ибупрофен, EAN / GTIN…';this.hideSuggestions();this.renderAgentModes();this.app?.studio?.syncScannerSettings?.();this.renderSavedSheets42?.();this.renderCloudViewer42?.();}
     setAgentInputMode(mode,focus=false){
         this.agentInputMode=mode==='manual'?'manual':'qr';save('pg39_input',this.agentInputMode);
         this.renderAgentModes();
@@ -249,14 +249,51 @@ export class ScannerController {
         if(manual)this.releaseAgentWake();
         this.renderAgentPreview();
     }
+    submitScanInput(){
+        const input=$('m5ScanInput'),value=input.value.trim();if(!value)return;
+        const paste=this.agentPasteNotice43();
+        if(this.agentMode==='agent'&&paste?.blocked){this.showAgentResult('unknown','⚠ Проверьте номер',paste.warning);this.focusAgentNumber();return;}
+        if(this.agentMode==='agent'||this.terminal?.role==='phone'||value.startsWith('PGT1:')||this.isScan(value)||this.catalog.index.has('c:'+value)){
+            this.hideSuggestions();
+            if(this.agentMode==='agent'&&(this.terminal?.role!=='phone'||this.agentAction==='check')&&!value.startsWith('PGT1:')){
+                try{agentNumbers(value,{maxTotal:1000});}catch(e){this.showAgentResult('unknown','⚠ Проверьте номер',e.message);this.focusAgentNumber();return;}
+            }
+            input.value='';this.renderAgentPreview();return this.enqueue(value,'',false,false,true);
+        }
+        return this.suggest(value,true);
+    }
+    // Handle multiline clipboard data before input[type=text] removes newlines.
+    // Never auto-submit, and keep the regular queue / check-only / dedupe path intact.
+    handleAgentPaste43(event){
+        const raw=event.clipboardData?.getData('text/plain');
+        if(this.agentMode!=='agent'||(this.terminal?.role==='phone'&&this.agentAction!=='check')||!raw||!/[\r\n\u2028\u2029]/.test(raw)||raw.trimStart().startsWith('PGT1:'))return false;
+        event.preventDefault();
+        const input=$('m5ScanInput');let parsed;
+        try{parsed=prepareAgentPaste(raw);}catch(e){this.agentPaste43={value:input.value,warning:e.message,blocked:false};this.renderAgentPreview();return true;}
+        if(!parsed.value)return true;
+        const before=input.value.slice(0,input.selectionStart??input.value.length),after=input.value.slice(input.selectionEnd??input.value.length);
+        // A multiline paste represents complete stickers, not digits to concatenate.
+        const join=(a,b)=>a&&b&&!/[,;\s]$/.test(a)&&!/^([,;\s])/.test(b)?a+'; '+b:a+b;
+        input.value=join(join(before,parsed.value),after);
+        const preview=previewAgentInput(input.value);
+        const warning=[parsed.warning,preview.error&&!parsed.blocked?preview.error:''].filter(Boolean).join(' ');
+        this.agentPaste43=warning?{value:input.value,warning,blocked:parsed.blocked||Boolean(preview.error)}:null;
+        this.hideSuggestions();this.renderAgentPreview();return true;
+    }
+    agentPasteNotice43(){
+        const notice=this.agentPaste43;if(notice&&notice.value===$('m5ScanInput').value)return notice;
+        this.agentPaste43=null;return null;
+    }
     renderAgentPreview(){
         const out=$('pg39Preview');if(!out)return;
-        out.hidden=this.agentMode!=='agent'||this.agentInputMode!=='manual';if(out.hidden)return;
+        const notice=this.agentPasteNotice43();
+        out.hidden=this.agentMode!=='agent'||(this.agentInputMode!=='manual'&&!notice);if(out.hidden)return;
         const raw=$('m5ScanInput').value.trim();
         if(raw.startsWith('PGT1:')){out.dataset.state='idle';out.textContent='QR-пакет ТСД';return;}
         if(this.terminal?.role==='phone'&&this.agentAction!=='check'){out.dataset.state='idle';out.textContent='ТСД: код будет передан на ПК';return;}
-        const p=previewAgentInput(raw);out.dataset.state=p.error?'error':p.count?'ok':'idle';
-        out.textContent=p.error?p.error:p.count?`${p.count} шт. · ${p.numbers.slice(0,20).join(', ')}${p.count>20?' …':''}`:'Введите номер, список или диапазон (до 200 в диапазоне)';
+        const p=previewAgentInput(raw);out.dataset.state=notice?.warning||p.error?'error':p.count?'ok':'idle';
+        const valid=p.count?`${p.count} шт. · ${p.numbers.slice(0,20).join(', ')}${p.count>20?' …':''}`:'';
+        out.textContent=notice?.warning?[notice.warning,notice.blocked?'Исправьте список перед отправкой на проверку.':valid].filter(Boolean).join(' · '):p.error?p.error:valid||'Введите номер, список или диапазон (до 200 в диапазоне)';
     }
     rememberAgentRows(rows){
         const stored=read('pg39_visit_history',{});const history=agentSuggestions([],rows,stored);

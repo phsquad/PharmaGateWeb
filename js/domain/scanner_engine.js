@@ -102,7 +102,7 @@ export function normalizeAgentQR(raw) {
         candidates=[...named,path.at(-1)||'',decodeURIComponent(u.hash.slice(1))];
     }
     const numbers=new Set(candidates.map(singleAgentNumber).filter(n=>n!==null));
-    if(numbers.size!==1){const error=Error('QR не содержит однозначного номера. Введите номер со стикера вручную.');error.code='AGENT_NUMBER_REQUIRED';throw error;}
+    if(numbers.size!==1){const error=Error('QR не содержит однозначного номера. Введите номер со стикера вручную.');error.code='AGENT_NUMBER_REQUIRED';error.reason=numbers.size?'ambiguous':'missing';throw error;}
     return {full,number:[...numbers][0]};
 }
 export function agentNumbers(cell,{maxRange=200,maxTotal=20000}={}){
@@ -116,6 +116,46 @@ export function agentNumbers(cell,{maxRange=200,maxTotal=20000}={}){
         else out.add(normalizeAgentQR(part).number);
         if(out.size>maxTotal)throw Error('Слишком много номеров в списке (максимум '+maxTotal+')');
     }return [...out];
+}
+// 2026.4.3: inspect clipboard lines before a single-line input strips CR/LF.
+// This is an input-only repair: registry imports and the write pipeline stay strict.
+export function prepareAgentPaste(raw){
+    const text=String(raw??'');
+    if(text.length>200000)throw Error('Слишком длинный список номеров. Разделите вставку на части.');
+    const entries=[],links=[],invalid=[],numbers=new Set();
+    const lines=text.split(/\r\n|[\r\n\u2028\u2029]/);
+    for(let i=0;i<lines.length;i++){
+        const line=cleanAgentCode(lines[i]);if(!line)continue;
+        let parsed;
+        if(/^https?:\/\/\S+$/i.test(line)){
+            try{parsed=[normalizeAgentQR(line).number];}
+            catch(e){
+                // A URL with competing numbers or an explicit malformed serial is
+                // not an ordinary homepage link; leave it for manual correction.
+                let general=false;
+                if(e.code==='AGENT_NUMBER_REQUIRED'&&e.reason==='missing'){
+                    try{const u=new URL(line);general=!!u.hostname&&!/\d/.test(decodeURIComponent(u.pathname).split('/').filter(Boolean).at(-1)||'')&&!/\d/.test(decodeURIComponent(u.hash.slice(1)))&&![...u.searchParams.keys()].some(k=>/^(id|number|num|code|serial|qr|n|номер)$/i.test(k));}catch{}
+                }
+                if(general){links.push(i+1);entries.push({line,link:true});continue;}
+                invalid.push(i+1);entries.push({line});continue;
+            }
+        }else{
+            try{parsed=agentNumbers(line,{maxTotal:1000});}
+            catch{invalid.push(i+1);entries.push({line});continue;}
+        }
+        const unique=[];
+        for(const n of parsed){if(numbers.has(n))continue;numbers.add(n);unique.push(n);if(numbers.size>1000)throw Error('Слишком много номеров в списке (максимум 1000). Разделите вставку на части.');}
+        if(unique.length)entries.push({line,numbers:unique});
+    }
+    const skipLinks=numbers.size>0;
+    // Keep malformed non-link rows verbatim. Block submission until the user edits them.
+    // Keep standalone links too if there are no usable numbers at all.
+    const value=entries.filter(e=>!(e.link&&skipLinks)).map(e=>e.numbers?e.numbers.join(', '):e.line).join('; ');
+    const label=a=>a.length===1?'Строка '+a[0]:'Строки '+a.slice(0,12).join(', ')+(a.length>12?' и ещё '+(a.length-12):'');
+    const messages=[];
+    if(links.length)messages.push(label(links)+': '+(links.length===1?'ссылка без номера упаковки':'ссылки без номера упаковки')+'. '+(skipLinks?'Исключено из вставки. Корректные номера сохранены.':'Введите номер со стикера вручную.'));
+    if(invalid.length)messages.push(label(invalid)+': некорректный или неоднозначный номер. Исправьте указанные строки; данные не удалены.');
+    return {value,numbers:[...numbers],ignoredLines:skipLinks?links:[],invalidLines:invalid,blocked:invalid.length>0||(!skipLinks&&links.length>0),warning:messages.join(' ')};
 }
 // Historical registries can contain larger ranges from older releases. Keep them indexed.
 export function registryAgentNumbers(cell){return agentNumbers(cell,{maxRange:10001});}
