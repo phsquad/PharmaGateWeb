@@ -225,7 +225,8 @@ export class GridController {
     _loadView(data) {
         const table = this.tabulator;
         const revision = this._viewRevision;
-        const ready = Promise.resolve(table.setData(data)).then(() => {
+        const previous=this._viewTable===table?this._viewReady:null;this._viewTable=table;
+        const ready = Promise.resolve(previous).catch(()=>{}).then(() => {if(this.tabulator!==table||revision!==this._viewRevision)return;return table.setData(data);}).then(() => {
             if (this.tabulator !== table || revision !== this._viewRevision) return;
             this._syncQuickFilter();
             this._paintVisibleIssues();
@@ -403,16 +404,16 @@ export class GridController {
         if (Math.abs(end - start) < 2) return;
         holder.scrollTo({ top: start, behavior: 'instant' });
         await new Promise(resolve => {
-            let timer;
+            let timer,finished=false;
             const finish = () => {
-                clearTimeout(timer);
+                if(finished)return;finished=true;clearTimeout(timer);
                 holder.removeEventListener('scrollend', onEnd);
                 resolve();
             };
             const onEnd = () => { if (Math.abs(holder.scrollTop - end) <= 2 || !current()) finish(); };
             holder.addEventListener('scrollend', onEnd);
             timer = setTimeout(finish, 1000);
-            holder.scrollTo({ top: end, behavior: 'smooth' });
+            try{holder.scrollTo({ top: end, behavior: 'smooth' });}catch{finish();}
         });
         if (current() && (!row.getElement().isConnected || Math.abs(holder.scrollTop - end) > 2)) {
             await table.scrollToRow(row, 'center', true);

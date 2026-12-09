@@ -12,7 +12,7 @@ export function tooltipPosition(anchor,size,viewport,preferred='auto',gap=10){
 export class SmartTooltip2 {
     constructor(root=$('osGlobalTooltip')){this.root=root;this.target=null;this.timer=null;this.nativeTitle=null;this.previousDescription=null;}
     find(node){return node?.closest?.('[data-tooltip-title], .desktop-icon, #taskbar button, #taskbar select, #desktopQuickWidget button, [title]');}
-    init(){if(!this.root)return;document.body.append(this.root);this.hide();
+    init(){if(!this.root||this.initialized)return;this.initialized=true;document.body.append(this.root);this.hide();
         document.addEventListener('pointerover',e=>{if(e.pointerType==='touch'||document.body.classList.contains('pg-window-interacting'))return;const t=this.find(e.target);if(t&&t!==this.target)this.schedule(t);});
         document.addEventListener('pointerout',e=>{if(this.target?.contains(e.target)&&!(e.relatedTarget instanceof Node&&this.target.contains(e.relatedTarget)))this.hide();});
         document.addEventListener('focusin',e=>{const t=this.find(e.target);if(t&&e.target.matches(':focus-visible'))this.schedule(t);});
@@ -68,7 +68,7 @@ export class Dock2 {
 /** Fixed outer viewport reserves the real chrome. Inner desktop is CSS-zoomed, never body. */
 export class DesktopUX {
     constructor(app,engine){this.app=app;this.engine=engine;this.viewport=$('pgDesktopViewport');this.desktop=$('desktopArea');this.dock=new Dock2(app);this.frame=null;this.last='';}
-    init(){if(!this.viewport)return;document.body.classList.add('pg-ux32');this.dock.init();
+    init(){if(!this.viewport||this.initialized)return;this.initialized=true;document.body.classList.add('pg-ux32');this.dock.init();
         const refresh=()=>this.schedule();window.addEventListener('resize',refresh);window.visualViewport?.addEventListener('resize',refresh);
         if(globalThis.ResizeObserver){this.observer=new ResizeObserver(refresh);this.observer.observe(this.viewport);}
         this.app.kernel.subscribe(()=>{this.dock.render();this.schedule();});
@@ -77,14 +77,15 @@ export class DesktopUX {
     schedule(){if(this.frame!==null)return;this.frame=requestAnimationFrame(()=>{this.frame=null;this.sync();});}
     sync(){if(!this.viewport)return;const W=this.viewport.clientWidth,H=this.viewport.clientHeight;if(!W||!H)return;
         const pref=this.app.crossPlatform?.zoomFactor||parseFloat(this.desktop.style.zoom)||1;const raw=this.app.crossPlatform?.zoomFactor||(pref>2?pref/100:pref);
-        const {zoom,mode}=desktopLayout(W,raw,window.innerWidth);const r=this.viewport.getBoundingClientRect();const key=[W,H,zoom,mode,r.left,r.top].join(':');
-        if(key===this.last)return;this.last=key;document.body.dataset.pgLayout=mode;document.documentElement.style.setProperty('--desktop-zoom',String(zoom));
+        const {zoom,mode,tier}=desktopLayout(W,raw,window.innerWidth);const r=this.viewport.getBoundingClientRect();const key=[W,H,zoom,mode,tier,r.left,r.top].join(':');
+        if(key===this.last)return;this.last=key;document.body.dataset.pgLayout=mode;document.body.dataset.pgScreen=tier;$('pg40Split').hidden=tier!=='mission';document.body.classList.toggle('pg40-mobile',tier==='mobile');if(tier!=='laptop'){document.body.classList.remove('pg40-widgets-open');$('pg40Widgets').setAttribute('aria-expanded','false');}this.updateMobileFocus(document.querySelector('.os-window.active-window:not(.minimized)')?.id||document.querySelector('.os-window:not(.minimized)')?.id||'');document.documentElement.style.setProperty('--desktop-zoom',String(zoom));
         this.desktop.style.setProperty('--pg-work-w',`${W/zoom}px`);this.desktop.style.setProperty('--pg-work-h',`${H/zoom}px`);
         this.engine.reflow();this.app.hideTooltip?.();this.positionStartMenu();
         clearTimeout(this.redrawTimer);this.redrawTimer=setTimeout(()=>{for(const [id,grid] of [['winEditor',this.app.mainGrid?.tabulator],['winDb',this.app.erpGrid],['winReconcile',this.app.reconcilerGrid]])if(!$(id)?.classList.contains('minimized'))try{grid?.redraw();}catch{}},160);
     }
+    updateMobileFocus(id){const mobile=window.innerWidth<768;const active=id&&$(id);if(mobile&&active&&!active.classList.contains('minimized')&&!active.classList.contains('active-window'))active.classList.add('active-window');for(const w of document.querySelectorAll('.os-window')){w.classList.toggle('pg40-mobile-inactive',Boolean(mobile&&id&&w.id!==id));}document.body.classList.toggle('pg40-has-window',Boolean(id));for(const b of document.querySelectorAll('#pg40MobileNav [data-pg40-open]'))b.setAttribute('aria-current',b.dataset.pg40Open===id?'page':'false');}
     moveStartMenu(left,top){const m=$('startMenu');if(!m||m.style.display!=='flex')return;const b=this.viewport.getBoundingClientRect(),r=m.getBoundingClientRect();m.style.left=clamp(left,b.left,b.right-r.width)+'px';m.style.top=clamp(top,b.top,b.bottom-r.height)+'px';m.style.bottom='auto';}
-    positionStartMenu(reset=false){const m=$('startMenu');if(!m||m.style.display!=='flex')return;const b=this.viewport.getBoundingClientRect(),full=m.classList.contains('start-menu-fullscreen'),mobile=window.innerWidth<=900;
+    positionStartMenu(reset=false){const m=$('startMenu');if(!m||m.style.display!=='flex')return;const b=this.viewport.getBoundingClientRect(),full=m.classList.contains('start-menu-fullscreen'),mobile=window.innerWidth<768;
         const scale=full||mobile?1:this.app.crossPlatform?.startMenuScaleSync?clamp(this.app.crossPlatform.zoomFactor||1,.75,1.25):1;
         const gap=full||mobile?0:8,w=Math.max(0,Math.min(full||mobile?b.width:740*scale,b.width-2*gap)),h=Math.max(0,Math.min(full?b.height:580*scale,b.height-2*gap));
         m.style.setProperty('--pg-menu-scale',String(scale));m.style.setProperty('--pg-menu-w',w/scale+'px');m.style.setProperty('--pg-menu-h',h/scale+'px');

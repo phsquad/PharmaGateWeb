@@ -5,7 +5,7 @@
  * © 2026 Alexander Talents Agency. All Rights Reserved.
  */
 
-const CACHE_NAME = 'pharmagate-pwa-v2026.3.9';
+const CACHE_NAME = 'pharmagate-pwa-v2026.4.0';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -36,6 +36,7 @@ const ASSETS_TO_CACHE = [
     './js/engine/scanner_camera.js',
     './js/services/scanner_catalog.js',
     './js/services/phone_terminal_bridge.js',
+    './js/services/smart_habits_engine.js',
     './js/services/print_forms_service.js',
     './js/services/webos_module5.js',
     './js/ui/scanner_controller.js',
@@ -92,59 +93,44 @@ const ASSETS_TO_CACHE = [
     './js/workers/import_worker.js',
 ];
 
+// A release is activated only after every declared resource has been fetched.
+// A failed update must not discard the previous working offline shell.
+const assetURLs = new Set(ASSETS_TO_CACHE.map(path => new URL(path, self.registration.scope).href));
+const indexURL = new URL('./index.html', self.registration.scope).href;
 self.addEventListener('install', event => {
-    event.waitUntil(
-        caches.open(CACHE_NAME).then(async cache => {
-            console.log('[PWA] Кэширование модулей для автономной работы...');
-            await Promise.allSettled(
-                ASSETS_TO_CACHE.map(url => cache.add(url).catch(err => console.warn(`[PWA] Пропущен кэш ${url}:`, err)))
-            );
-        }).then(() => self.skipWaiting())
-    );
+    event.waitUntil((async () => {
+        const cache = await caches.open(CACHE_NAME);
+        try { await cache.addAll([...assetURLs].map(url => new Request(url, {cache:'reload'}))); }
+        catch (error) { await caches.delete(CACHE_NAME); throw error; }
+    })());
 });
-
+// User-confirmed update from Settings; otherwise normal browser activation
+// waits until existing clients close. Never force a reload from this worker.
+self.addEventListener('message', event => {
+    if (event.data?.type === 'PG_SKIP_WAITING') event.waitUntil(self.skipWaiting());
+});
 self.addEventListener('activate', event => {
-    event.waitUntil(
-        caches.keys().then(keys => {
-            return Promise.all(
-                keys.filter(key => key.startsWith('pharmagate-pwa-') && key !== CACHE_NAME).map(key => caches.delete(key))
-            );
-        }).then(() => self.clients.claim())
-    );
+    event.waitUntil((async () => {
+        const keys=await caches.keys();
+        await Promise.all(keys.filter(key=>key.startsWith('pharmagate-pwa-')&&key!==CACHE_NAME).map(key=>caches.delete(key)));
+        await self.clients.claim();
+    })());
 });
-
-// Стратегия Network-First: при наличии интернета всегда берём свежий код и обновляем кэш,
-// а при отсутствии сети отдаём сохранённую копию.
 self.addEventListener('fetch', event => {
-    if (event.request.method !== 'GET') return;
-
-    const requestUrl = new URL(event.request.url);
-    const isSameOrigin = requestUrl.origin === self.location.origin;
-    if (!isSameOrigin) return; // Public data is cached by PharmaScan in IndexedDB only.
-    // Never persist a legacy provisioning URL containing the token in CacheStorage.
-    const secretNavigation = event.request.mode === 'navigate' && requestUrl.searchParams.has('token');
-    if (secretNavigation) requestUrl.searchParams.delete('token');
-    const networkFetch = secretNavigation
-        ? fetch(requestUrl.href, { cache: 'no-cache', credentials: 'same-origin', referrerPolicy: 'no-referrer' })
-        : fetch(event.request, { cache: 'no-cache' });
-
-    event.respondWith(
-        networkFetch
-            .then(networkResponse => {
-                if (!secretNavigation && networkResponse && networkResponse.status === 200) {
-                    const responseClone = networkResponse.clone();
-                    caches.open(CACHE_NAME).then(cache => cache.put(event.request, responseClone));
-                }
-                return networkResponse;
-            })
-            .catch(() => {
-                return caches.match(secretNavigation ? './index.html' : event.request).then(cachedResponse => {
-                    if (cachedResponse) return cachedResponse;
-                    if (event.request.mode === 'navigate') {
-                        return caches.match('./index.html');
-                    }
-                    return Response.error();
-                });
-            })
-    );
+    if(event.request.method!=='GET')return;
+    const url=new URL(event.request.url),scope=new URL(self.registration.scope);
+    if(url.origin!==scope.origin||!url.pathname.startsWith(scope.pathname))return;
+    // Never use navigation query/fragment (including provisioning or relay
+    // secrets) as a cache key. Serve the release-pinned application entry only.
+    const navigation=event.request.mode==='navigate'&&(url.pathname===scope.pathname||url.pathname===new URL(indexURL).pathname);
+    const key=navigation?indexURL:url.href;
+    if(!assetURLs.has(key))return;
+    event.respondWith((async()=>{
+        const cache=await caches.open(CACHE_NAME),hit=await cache.match(key);
+        if(hit)return hit;
+        // Missing files indicate an evicted or incomplete cache. Fetch, but do
+        // not repopulate with arbitrary future-version modules.
+        if(navigation)return fetch(indexURL,{cache:'no-cache',credentials:'same-origin',referrerPolicy:'no-referrer'});
+        return fetch(event.request);
+    })());
 });

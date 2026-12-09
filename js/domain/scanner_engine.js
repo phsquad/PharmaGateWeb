@@ -175,7 +175,7 @@ export function makeAgentRow(visit,number,now=new Date()){
 export function appendAgentRow(rows,row,group=true){
     const numbers=agentNumbers(row['Номер']);if(!numbers.length)throw Error('Нет номера');const index=agentIndex(rows);if(numbers.some(n=>index.has(n)))return false;
     const last=rows.at(-1),same=last&&AGENT_COLUMNS.filter(k=>!['Номер','Кол-во'].includes(k)).every(k=>String(last[k])===String(row[k]));
-    if(group&&same){const all=[...agentNumbers(last['Номер']),...numbers];last['Номер']=all.join(',');last['Кол-во']=all.length;}
+    if(group&&same){const all=[...agentNumbers(last['Номер']),...numbers],joined=all.join(',');if(all.length>20000||joined.length>50000)throw Error('Группа слишком велика для одной ячейки Google. Отключите группировку.');last['Номер']=joined;last['Кол-во']=all.length;}
     else rows.push({...row,'Номер':numbers.join(','),'Кол-во':numbers.length});return true;
 }
 
@@ -201,9 +201,11 @@ export function planAgentInput(value,{registry=new Map(),rows=[],ready=false,act
     const result=inspectAgentNumbers(value,registry,agentIndex(rows),{ready});
     if(action==='check'||!ready||!result.missing.length)return {...result,rows,added:[]};
     const next=structuredClone(rows);
-    for(const number of result.missing){
-        if(!appendAgentRow(next,makeAgentRow(visit,number),group))throw Error('Номер уже в ведомости: '+number);
-    }
+    // Classification already proves all missing numbers are unique and not pending.
+    // Build the visit once; a 1000-number batch no longer reindexes the ledger 1000 times.
+    const first=makeAgentRow(visit,result.missing[0]);
+    if(group){if(!appendAgentRow(next,{...first,'Номер':result.missing.join(','),'Кол-во':result.missing.length},true))throw Error('Номер уже в ведомости');}
+    else for(const number of result.missing)next.push({...first,'Номер':number});
     return {...result,rows:next,added:result.missing.slice()};
 }
 export function previewAgentInput(value){

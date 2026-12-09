@@ -1,3 +1,4 @@
+import {readComplexity,writeComplexity,HABIT_TOOLS,MAIN_STEPS} from '../services/smart_habits_engine.js';
 import { EdgeCaseGuard } from '../engine/edge_case_guard.js';
 /** Cloud Desktop OS Edition — integration controller over the existing operational modules. */
 import { workflow } from '../engine/studio_bus.js';
@@ -42,10 +43,11 @@ export class StudioShell {
         this.parent='root';this.selected=null;this.nodes=[];this.editorId=uid();this.scannerArchivePrefix=uid();this.editorDemo=true;this.editorTouched=false;this.editorSavedRevision=-1;this.scannerSavedRevision=-1;this.saveQueue=Promise.resolve();this.routing=false;this.lastFilesRefresh=0;this.closed=false;
     }
     init(){
-        document.body.classList.add('pg-studio-shell');this.setupLauncher();this.setupFiles();this.setupControls();this.setupLinks();
+        if(this.initialized)return;this.initialized=true;
+        document.body.classList.add('pg-studio-shell');this.setupLauncher();this.setupFiles();this.setupControls();this.setupLinks();this.setupAdaptiveShell();
         this.vfs.subscribe(()=>this.refreshFiles());this.refreshFiles();
         this.bus.subscribe((state,event,old)=>{
-            this.render(state);
+            this.render(state);this.renderHabits();
             if(event.type==='editor.changed'&&this.editorTouched){this.scheduleEditor();if(old&&state.editor.rows)this.noticeDocumentChange(state);}
             if(event.type==='editor.audit'&&this.editorTouched)this.scheduleEditor();
             if(event.type==='scanner.changed'&&state.scanner.rows)this.scheduleScanner();
@@ -60,15 +62,100 @@ export class StudioShell {
     fail(error){const message=EdgeCaseGuard.environment(error);this.app._showToast('Студия: '+message);return false;}
     storageError(error){this.bus.publish('storage.error',{message:error?.message||String(error)});this.fail(error);}
     run(fn){return Promise.resolve().then(fn).catch(e=>this.fail(e));}
+    setupAdaptiveShell(){
+        if(this.adaptiveInitialized)return;this.adaptiveInitialized=true;
+        this.habits=this.app.habits;this.habits.onChange=()=>this.renderHabits();
+        const main=['winScanner','winEditor','winReconcile','winFiles','winSettings'];
+        const names=['📷 Сканкод','📄 Накладная','⚖ Сверка','📁 Файлы','⚙ Настройки'];
+        for(const [i,id] of main.entries()){
+            const b=button(names[i],()=>{this.app.openApp(id);if($('startMenu').style.display==='flex')this.app.toggleStartMenu();},'pg40-control');b.dataset.pg40Open=id;$('pg40CleanNav').append(b);
+        }
+        $('pg40MobileNav').addEventListener('click',e=>{const b=e.target.closest('[data-pg40-open]');if(b)this.app.openApp(b.dataset.pg40Open);});
+        $('pg40MobileMenu').onclick=e=>{e.stopPropagation();this.app.toggleStartMenu();};$('pg40Home').onclick=()=>{if(this.app.kernel.getState().zen_focus)this.app.kernel.setDriver('zen_focus',false);$('pgShowDesktop').click();};
+        for(const id of ['pg40ComplexityTop','pg40ComplexitySettings'])$(id).addEventListener('change',e=>this.setComplexity(e.target.value));
+        $('pg40Widgets').onclick=()=>{const v=document.body.classList.toggle('pg40-widgets-open');$('pg40Widgets').setAttribute('aria-expanded',String(v));};
+        $('pg40Split').onclick=()=>{const wins=[...document.querySelectorAll('.os-window:not(.minimized)')];if(wins.length<2){this.app.openApp(wins[0]?.id==='winEditor'?'winScanner':'winEditor');}this.app.windowEngine?.splitActive();};
+        $('pg40HabitsEnabled').checked=this.habits.state.enabled;$('pg40HabitsEnabled').onchange=e=>this.habits.setEnabled(e.target.checked);
+        $('pg40HabitsReset').onclick=async()=>{if(await this.dialogs.confirm('Очистить локальные шаблоны визитов и частоту действий? Документы и реестр не изменятся.'))this.habits.reset();};
+        $('pg40Update').onclick=()=>this.run(()=>this.app.scanner.updateAgentPWA());
+        $('pg40SettingsAgent').onclick=()=>this.openScannerSettings('agent');$('pg40SettingsPharmacy').onclick=()=>this.openScannerSettings('pharmacy');
+        this.groupSettings();this.prepareEditorTools();this.prepareScannerSettings();
+        document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(Object.hasOwn(HABIT_TOOLS,b.id))this.habits.recordTool(b.id);if(Object.hasOwn(MAIN_STEPS,b.id))this.habits.recordStep(b.id);},true);
+        this.setComplexity(readComplexity());this.renderHabits();
+    }
+    groupSettings(){
+        const root=$('settingsNavTabs');const buttons=new Map([...root.querySelectorAll('[data-tab]')].map(b=>[b.dataset.tab,b]));
+        for(const [label,ids] of [['1. Экран и уровень интерфейса',['tabPersonalization','tabDesktop','tabSounds']],['2. Облако, Google Таблицы и ТСД',['tabCloud40']],['3. Правила проверки',['tabFlk']],['4. Система, резервные копии и обновление PWA',['tabSystem','tabStorage','tabOptimization','tabTime','tabShortcuts']]]){
+            const details=el('details',null,'pg40-settings-group');details.open=ids.includes('tabPersonalization')||ids.includes('tabCloud40');details.append(el('summary',label));for(const id of ids){const b=buttons.get(id);if(b)details.append(b);}root.append(details);
+        }
+        const original=this.app.openSettingsTab;if(original)this.app.openSettingsTab=(id)=>{const b=root.querySelector(`[data-tab="${CSS.escape(id)}"]`);if(b?.closest('details'))b.closest('details').open=true;original(id);};
+    }
+    prepareEditorTools(){
+        const bar=$('pg40PrimaryTools'),container=bar.parentElement;container.before(bar);this.originalToolbar=container;container.classList.add('pg40-legacy-toolbar');
+        const nodes=[...container.children].flatMap(n=>[...n.children]).filter(n=>n.id&&n.tagName!=='INPUT' || n.id==='gridSearchInput');
+        this.toolOrigins=[];for(const n of nodes){const marker=document.createComment('pg40 origin '+n.id);n.before(marker);this.toolOrigins.push({n,marker});}
+        $('pg40Reconcile').onclick=()=>this.app.openApp('winReconcile');
+    }
+    applyEditorTools(clean){
+        if(!this.toolOrigins)return;
+        const root=$('pg40PrimaryTools'),body=$('pg40ToolBody');
+        for(const {n,marker} of this.toolOrigins){if(clean){if(['btnOpenFile','btnAutoRepair'].includes(n.id))root.insertBefore(n,$('pg40Reconcile'));else if(n.id==='btnSaveDbf')$('pg40Reconcile').after(n);else body.append(n);}else marker.after(n);}
+        // keep the new reconcile control available in expert mode as well.
+        $('pg40Tools').hidden=!clean;this.originalToolbar.classList.toggle('pg40-toolbar-empty',clean);
+    }
+    prepareScannerSettings(){
+        const scanner=this.app.scanner,body=$('winScanner').querySelector('.m5-scanner-body'),settings=$('pg38Settings'),ledger=$('pg34Ledger');
+        const settingsBody=settings.querySelector('.pg38-settings-body');settingsBody.append($('pg34Refresh'));
+        const guide=[...ledger.children].find(n=>n.tagName==='DETAILS'&&n!==settings);if(guide)settingsBody.append(guide);
+        settings.querySelector('summary').textContent='Подключение и база Google';settings.classList.add('pg40-disclosure');
+        body.insertBefore(settings,$('pg39Modes'));$('pg34Visit').querySelector('.pg34-fields').before($('pg40VisitHabits'));settingsBody.append(button('📱 Настройки ТСД',()=>{$('osTopBar').querySelector('[data-pg34-terminal]').click();},'pg40-control'));
+        const pharm=$('pg40PharmacyBody'),catalog=body.querySelector('.m5-catalog-panel');pharm.append(catalog);body.insertBefore($('pg40PharmacySettings'),$('pg39Modes'));pharm.append(button('📱 Настройки ТСД',()=>{$('osTopBar').querySelector('[data-pg34-terminal]').click();},'pg40-control'));
+        const online=body.querySelector('.m6-online');if(online&&!catalog.contains(online))pharm.append(online);
+        const fields=$('m5FieldSettings');if(fields){const panel=fields.closest('details');if(panel&&!catalog.contains(panel))pharm.append(panel);}
+        $('pg40Connection').onclick=()=>this.toggleScannerSettings();
+        $('pg40CheckRole').onclick=()=>{if(scanner.agentMode!=='agent')scanner.setAgentMode('agent');if(scanner.agentMode==='agent')scanner.setAgentAction('check');};
+        // Existing role buttons preserve their original event handlers; Agent explicitly returns to write mode.
+        for(const d of [settings,$('pg40PharmacySettings')])d.addEventListener('toggle',()=>{if(!d.hidden)$('pg40Connection').setAttribute('aria-expanded',String(d.open));});
+        scanner.renderAgentModes();this.syncScannerSettings();
+    }
+    syncScannerSettings(){
+        const sc=this.app.scanner;if(!this.adaptiveInitialized||!sc||!$('pg40DbStatus'))return;const agent=sc.agentMode==='agent';
+        $('pg40PharmacySettings').hidden=agent;$('pg38Settings').hidden=!agent;$('pg40CheckRole').setAttribute('aria-pressed',String(agent&&sc.agentAction==='check'));
+        $('pg34Agent').setAttribute('aria-pressed',String(agent&&sc.agentAction!=='check'));
+        const count=agent?(sc.agentRegistry?.length||0):((sc.catalog?.seed?.length||0)+(sc.catalog?.rows?.length||0));
+        $('pg40DbStatus').textContent=agent?(sc.agentReady?`🟢 База подключена · ${$('pg38Cache').textContent}`:'⚪ Реестр не загружен'):(count?`🟢 Локальная база · ${count} позиций`:'⚪ База аптеки не загружена');
+        if(agent&&!sc.agentReady&&!this.agentSettingsShown){$('pg38Settings').open=true;this.agentSettingsShown=true;}
+        if(!agent&&!count&&!this.pharmacySettingsShown){$('pg40PharmacySettings').open=true;this.pharmacySettingsShown=true;}
+        $('pg40Connection').setAttribute('aria-expanded',String((agent?$('pg38Settings'):$('pg40PharmacySettings')).open));
+        this.renderHabits();
+    }
+    toggleScannerSettings(force=false){const d=this.app.scanner.agentMode==='agent'?$('pg38Settings'):$('pg40PharmacySettings');d.open=force||!d.open;$('pg40Connection').setAttribute('aria-expanded',String(d.open));if(d.open){this.app.scanner.stopCamera();d.scrollIntoView({block:'nearest'});}}
+    openScannerSettings(mode){const sc=this.app.scanner;if(sc.agentBusy||sc.agentScanInFlight||sc.agentPushInFlight){this.app._showToast('Дождитесь завершения операции Сканкода.');return;}sc.setAgentMode(mode);this.app.openApp('winScanner');this.toggleScannerSettings(true);}
+    setComplexity(value){
+        const mode=value==='expert'?'expert':'clean';const clean=mode==='clean';document.body.dataset.pgComplexity=mode;writeComplexity(mode);for(const id of ['pg40ComplexityTop','pg40ComplexitySettings'])$(id).value=mode;
+        this.applyEditorTools(clean);if(clean){document.body.classList.remove('pg40-widgets-open');$('pg40Widgets').setAttribute('aria-expanded','false');const advanced=new Set(['winDb','winSchema','winInspector','winDbfDoctor','winDoctor']);for(const w of document.querySelectorAll('.os-window:not(.minimized)'))if(advanced.has(w.id))this.app.minimizeApp(w.id);}
+        this.app.desktopUX?.schedule();this.renderHabits();
+    }
+    renderHabits(){
+        if(!this.habits||!$('pg40VisitHabits'))return;const visits=this.habits.visits(),tools=this.habits.tools(),next=this.habits.nextStep(),sc=this.app.scanner;
+        const signature=JSON.stringify([visits,tools,next,sc.agentMode,sc.agentAction,this.app.driver?.id,tools.map(t=>{const b=$(t.id);return [t.id,b?.disabled,b?.classList.contains('hidden')];})]);if(signature===this.habitSignature)return;this.habitSignature=signature;
+        const fill=v=>{if(sc.agentBusy||sc.agentScanInFlight||sc.agentPushInFlight)return;if(sc.agentMode!=='agent')sc.setAgentMode('agent');sc.setAgentAction('write');if(sc.agentAction!=='write'||sc.agentMode!=='agent')return;for(const [id,key] of [['pg34Drug','drug'],['pg34Bonus','bonus'],['pg34Doctor','doctor']])$(id).value=v[key];sc.saveAgentVisit();};
+        const makeVisit=v=>button(`${v.drug} · ${v.bonus} ₽ · ${v.doctor}`,()=>fill(v),'pg40-chip');
+        const vr=$('pg40VisitHabits');vr.replaceChildren();if(visits.length&&sc.agentMode==='agent'&&sc.agentAction!=='check')vr.append(el('strong','⚡ Частые визиты'),...visits.map(makeVisit));vr.hidden=!vr.children.length;
+        const quick=$('pg40QuickTools');quick.replaceChildren();const canUse=id=>{const b=$(id);return b&&!b.disabled&&!b.classList.contains('hidden')&&(!b.classList.contains('nakl-only')||this.app.driver?.id==='nakl')&&(!b.classList.contains('price-only')||this.app.driver?.id==='price');};
+        const runTool=id=>{if(!canUse(id))return;this.app.openApp('winEditor');$(id).click();};
+        const visibleTools=tools.filter(t=>canUse(t.id));if(visibleTools.length)quick.append(el('strong','⚡ Частые инструменты'),...visibleTools.map(t=>button(t.label,()=>runTool(t.id),'pg40-chip')));quick.hidden=!quick.children.length;
+        const home=$('pg40HomeHabits');home.replaceChildren();if(visits.length)home.append(el('strong','⚡ Частые визиты'),...visits.map(v=>button(`${v.drug} · ${v.bonus} ₽ · ${v.doctor}`,()=>{this.app.openApp('winScanner');fill(v);},'pg40-chip')));if(visibleTools.length)home.append(el('strong','⚡ Частые инструменты'),...visibleTools.map(t=>button(t.label,()=>runTool(t.id),'pg40-chip')));if(next&&canUse(next.id))home.append(button('Привычный следующий шаг: '+next.label,()=>runTool(next.id),'pg40-chip'));home.hidden=!home.children.length;
+    }
     setupLauncher(){
         const layer=$('desktopIconsLayer'),icons=new Map([...layer.querySelectorAll('.desktop-icon[data-app]')].map(n=>[n.dataset.app,n]));
         const eyebrow=el('div','PHARMAGATE  /  STUDIO','pg-launch-eyebrow');layer.prepend(eyebrow);
         for(const [title,ids] of groupDefs){const section=el('section',null,'pg-launch-group');section.append(el('h3',title));for(const id of ids){const icon=icons.get(id);if(!icon)continue;icon.tabIndex=0;icon.setAttribute('role','button');icon.setAttribute('aria-label',icon.innerText.trim());section.append(icon);}layer.append(section);}
         // Existing legacy IDs and actions remain in Settings/Start; only hide duplicate desktop tiles.
         for(const [id,n] of icons)if(!groupDefs.some(([,ids])=>ids.includes(id)))n.classList.add('pg-launch-legacy');
-        layer.addEventListener('keydown',e=>{const n=e.target.closest('.desktop-icon');if(n&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.stopPropagation();this.app.openApp(n.dataset.app);}} ,true);
+        layer.addEventListener('keydown',e=>{const n=e.target.closest('.desktop-icon');if(n&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.stopImmediatePropagation();this.app.openApp(n.dataset.app);}} ,true);
         const pipeline=$('pgPipeline');stageNames.forEach((name,i)=>{const b=button('',()=>this.app.openApp(stageWindows[i]),'pg-stage');const label=el('span',name,'pg-stage-label');label.dataset.pgShort=['Ввод','EDI','ФЛК','Сверка','ERP'][i];b.setAttribute('aria-label',name);b.append(el('span',String(i+1),'pg-stage-number'),label,el('small','Ожидает'));pipeline.append(b);});
-        $('pgNextAction').addEventListener('click',()=>{const {next}=workflow(this.bus.getState());this.app.openApp(next.window);if(next.action==='audit')this.app._revalidateDocument(true);else if(next.action==='reconcile'&&this.app.orderRecords.length)this.run(()=>this.app._runReconciliation(false));});
+        $('pgNextAction').addEventListener('click',()=>{const {next}=workflow(this.bus.getState());const clean=document.body.dataset.pgComplexity==='clean';if(clean&&next.window==='winInspector'){this.app.openApp('winEditor');this.app._revalidateDocument(true);return;}if(clean&&next.window==='winDb'){this.run(async()=>{if(await this.dialogs.confirm('Для ERP нужен экспертный режим. Переключить интерфейс?')){this.setComplexity('expert');this.app.openApp('winDb');}});return;}this.app.openApp(next.window);if(next.action==='audit')this.app._revalidateDocument(true);else if(next.action==='reconcile'&&this.app.orderRecords.length)this.run(()=>this.app._runReconciliation(false));});
         $('pgHubUpload').addEventListener('click',()=> $('pgVfsInput').click());$('pgHubFiles').addEventListener('click',()=>this.app.openApp('winFiles'));
         $('pgVfsInput').addEventListener('change',e=>{const files=[...e.target.files];e.target.value='';this.run(async()=>{for(const file of files)await this.routeFile(file);});});
         $('pgShowDesktop').addEventListener('click',()=>{for(const w of document.querySelectorAll('.os-window:not(.minimized)'))this.app.minimizeApp(w.id);});

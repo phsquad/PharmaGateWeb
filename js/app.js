@@ -1,3 +1,4 @@
+import {SmartHabitsEngine,readComplexity} from './services/smart_habits_engine.js';
 import { DemoTourService } from './services/demo_tour_service.js';
 import { WindowEngine } from './engine/window_engine.js';
 import { DesktopUX, SmartTooltip2 } from './ui/desktop_ux.js';
@@ -129,6 +130,8 @@ export class PharmaGateWebOS {
      * Главная точка инициализации WebOS
      */
     async init() {
+        if(this._initStarted)return;this._initStarted=true;
+        this.habits=new SmartHabitsEngine();document.body.dataset.pgComplexity=readComplexity();
         this.demoTour = new DemoTourService(this, { legacySnapshots: () => SessionCacheManager.listSnapshots(1) });
         console.log(`%c[PharmaGate WebOS 2026] Запуск ${APP_CONFIG.DISPLAY_NAME} v${APP_CONFIG.VERSION}`, "color: #38bdf8; font-weight: bold; font-size: 14px;");
 
@@ -441,8 +444,10 @@ export class PharmaGateWebOS {
     focusWindow(winId) {
         const win = document.getElementById(winId);
         if (win && !win.classList.contains('minimized')) {
+            if(win.classList.contains('active-window')){this.desktopUX?.updateMobileFocus(winId);return;}
             document.querySelectorAll('.os-window').forEach(w => w.classList.remove('active-window'));
             if (winId !== 'winScanner') this.scanner?.stopCamera();
+            if(winId!=='winScanner'&&document.body.classList.contains('pg34-direct'))document.body.classList.remove('pg34-direct');
             if (this.topZIndex >= 500) {
                 const ordered = [...document.querySelectorAll('.os-window')].sort((a,b)=>(Number(a.style.zIndex)||0)-(Number(b.style.zIndex)||0));
                 ordered.forEach((w,i)=>w.style.zIndex=String(20+i));
@@ -452,6 +457,7 @@ export class PharmaGateWebOS {
             win.style.zIndex = String(this.topZIndex);
             win.classList.add('active-window');
             this._updateTaskbar();
+            this.desktopUX?.updateMobileFocus(winId);
             this.resilience?.vault.mark();
         }
     }
@@ -481,6 +487,7 @@ export class PharmaGateWebOS {
             this.desktopUX?.dock.opened(winId);
             this.windowEngine?.clamp(win);
             this.focusWindow(winId);
+            this.windowEngine?.placeOnOpen(win);
             this._updateTaskbar();
             this._redrawWindowContents(winId);
             if (winId === 'winScanner') this.scanner?.focus();
@@ -512,7 +519,7 @@ export class PharmaGateWebOS {
             if (winId === 'winScanner') { this.scanner?.stopCamera(); this.studio?.flushScanner().catch(e=>this.studio.storageError(e)); }
             if (winId === 'winEditor') this.studio?.flushEditor().catch(e=>this.studio.storageError(e));
             const front = [...document.querySelectorAll('.os-window:not(.minimized)')].sort((a,b)=>(Number(b.style.zIndex)||0)-(Number(a.style.zIndex)||0))[0];
-            if (front) this.focusWindow(front.id);
+            if (front) this.focusWindow(front.id);else this.desktopUX?.updateMobileFocus('');
             this._updateTaskbar();
         }
     }
@@ -650,7 +657,7 @@ export class PharmaGateWebOS {
                 syncStartMenuState();
                 this.desktopUX?.positionStartMenu(true);
                 this.crossPlatform?.playSound?.('click');
-                setTimeout(() => searchInput?.focus(), 50);
+                setTimeout(() => {if(startMenu.style.display==='flex'&&document.body.dataset.pgComplexity!=='clean')searchInput?.focus({preventScroll:true});}, 50);
             }
         };
 
