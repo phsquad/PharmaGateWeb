@@ -2554,7 +2554,7 @@ export class CrossPlatformHub {
         this._renderFlyoutCalendar(this.calCurrentYear, this.calCurrentMonth);
         this._updateClockTick();
         setInterval(() => {
-            if (!document.hidden) this._updateClockTick();
+            if (!document.hidden) {this._updateClockTick();if(new Date().getSeconds()===0)this.app.studio?.applyAutoTheme41?.();}
         }, 1000);
     }
 
@@ -2653,9 +2653,9 @@ export class CrossPlatformHub {
         const elGdgAmPm = document.getElementById('gadgetClockAmPm');
         const elGdgTz = document.getElementById('gadgetTimezoneLabel');
 
-        if (elGdgDigits) elGdgDigits.innerText = `${hoursStr}:${minutes}:${seconds}`;
-        if (elGdgDate) elGdgDate.innerText = dateLongStr;
-        if (elGdgAmPm) elGdgAmPm.innerText = ampm || '24H';
+        if (document.body.dataset.uiShell==='modern-os' && elGdgDigits) elGdgDigits.innerText = `${hoursStr}:${minutes}:${seconds}`;
+        if (document.body.dataset.uiShell==='modern-os' && elGdgDate) elGdgDate.innerText = dateLongStr;
+        if (document.body.dataset.uiShell==='modern-os' && elGdgAmPm) elGdgAmPm.innerText = ampm || '24H';
         if (elGdgTz) elGdgTz.innerText = tzLabels[this.timeZone] || this.timeZone;
 
         // 4. Мировое время филиалов
@@ -2934,7 +2934,7 @@ export class CrossPlatformHub {
         else document.body.appendChild(exit);
         // Резервный выход, если пользовательская тема скрывает заголовок окна.
         document.addEventListener('keydown', event => {
-            if (event.altKey && event.shiftKey && event.code === 'KeyZ' && this.kernel.getState().zen_focus) {
+            if (!event.target.closest?.('input,textarea,select,[contenteditable]') && event.altKey && event.shiftKey && event.code === 'KeyZ' && this.kernel.getState().zen_focus) {
                 event.preventDefault();
                 this.kernel.setDriver('zen_focus', false);
             }
@@ -3121,7 +3121,7 @@ export class CrossPlatformHub {
 
         this._syncHardwarePulse = () => {
             const gadget = document.getElementById('desktopGadgetPulse');
-            const isVisible = this._kernelState.desktop_shell && !this._kernelState.zen_focus && gadget && gadget.style.display !== 'none';
+            const isVisible = document.body.dataset.pg41Pulse==='on' && this._kernelState.desktop_shell && !this._kernelState.zen_focus && gadget && gadget.style.display !== 'none';
             const canRunRaf = isVisible && !document.hidden && !this.liteModeEnabled && !this.optBatterySaver;
 
             if (!canRunRaf) {
@@ -3151,7 +3151,7 @@ export class CrossPlatformHub {
                 let lastTime = performance.now();
                 const fpsLabel = document.getElementById('gadgetFpsVal');
                 const pulseLoop = () => {
-                    if (document.hidden || !this._kernelState.desktop_shell || this._kernelState.zen_focus || this.liteModeEnabled || this.optBatterySaver) {
+                    if (document.body.dataset.pg41Pulse!=='on' || document.hidden || !this._kernelState.desktop_shell || this._kernelState.zen_focus || this.liteModeEnabled || this.optBatterySaver) {
                         this._pulseRafId = null;
                         return;
                     }

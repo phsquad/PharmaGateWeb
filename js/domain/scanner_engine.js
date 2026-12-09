@@ -120,9 +120,11 @@ export function agentNumbers(cell,{maxRange=200,maxTotal=20000}={}){
 // Historical registries can contain larger ranges from older releases. Keep them indexed.
 export function registryAgentNumbers(cell){return agentNumbers(cell,{maxRange:10001});}
 const headerKey=x=>cleanAgentCode(x).toLocaleLowerCase('ru').replace(/[\s\-–—.]+/g,'');
+export function numericExpression(value){const s=String(value??'').trim().replace(/\s+/g,'').replace(/,/g,'.');if(!s||s.length>100||!/^\d+(?:\.\d+)?(?:[+*/-]\d+(?:\.\d+)?)*$/.test(s))throw Error('Введите число или простое выражение, например 1000+500');const tokens=s.match(/\d+(?:\.\d+)?|[+*/-]/g);let total=0,term=Number(tokens[0]),sign=1;for(let i=1;i<tokens.length;i+=2){const n=Number(tokens[i+1]),op=tokens[i];if(op==='*')term*=n;else if(op==='/'){if(n===0)throw Error('Деление на ноль');term/=n;}else{total+=sign*term;term=n;sign=op==='+'?1:-1;}}const n=total+sign*term;if(!Number.isFinite(n)||n<0||n>1e12)throw Error('Число вне допустимого диапазона');return Math.round(n*100)/100;}
 export function agentBonus(value){
     const s=cleanAgentCode(value).toLocaleLowerCase('ru').replace(/\s+/g,'').replace(/₽$|руб\.?$/,'').replace(',','.');
     if(s==='безбонуса')return 0;
+    if(/[+*/-]/.test(s))return numericExpression(s);
     if(!/^\d+(?:\.\d{1,2})?$/.test(s)||!Number.isFinite(Number(s)))throw Error('Укажите бонус числом или «без бонуса»');return Number(s);
 }
 export function agentLayout(matrix){
@@ -178,7 +180,6 @@ export function appendAgentRow(rows,row,group=true){
     if(group&&same){const all=[...agentNumbers(last['Номер']),...numbers],joined=all.join(',');if(all.length>20000||joined.length>50000)throw Error('Группа слишком велика для одной ячейки Google. Отключите группировку.');last['Номер']=joined;last['Кол-во']=all.length;}
     else rows.push({...row,'Номер':numbers.join(','),'Кол-во':numbers.length});return true;
 }
-
 
 // 2026.3.9 — One read-only classification shared by optical, HID and manual input.
 // A missing snapshot is NOT an empty registry. Local pending numbers are not cloud hits.

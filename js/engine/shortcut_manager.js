@@ -1,4 +1,9 @@
 const STORAGE_KEY = 'pharmagate_custom_hotkeys_v1';
+const PROFILE_KEY='pg_shortcut_profiles_v2';
+const SHELLS=['hub','app','modern-os','retro-os','tty-terminal'];
+const currentShell=()=>{const v=globalThis.document?.body?.dataset.uiShell;return SHELLS.includes(v)?v:'hub';};
+const comboKey=c=>`${!!c.ctrl}_${!!c.shift}_${!!c.alt}_${c.key}`;
+const reserved=c=>c.ctrl&&c.key==='w'||c.ctrl&&!c.alt&&!c.shift&&c.key==='e'||c.ctrl&&c.alt&&/^[123]$/.test(c.key)||c.alt&&c.shift&&c.key==='z'||c.ctrl&&c.shift&&!c.alt&&c.key==='z';
 
 const CODE_TO_KEY = {
     KeyA: 'a', KeyB: 'b', KeyC: 'c', KeyD: 'd', KeyE: 'e', KeyF: 'f', KeyG: 'g',
@@ -22,28 +27,27 @@ export const DEFAULT_SHORTCUTS = [
     { id: 'open_guide', category: 'Справка', title: 'Открыть Гид', why: 'Открывает пошаговую справку и обучающие песочницы.', defaultCombo: { ctrl: false, shift: false, alt: false, key: 'f1' } },
     { id: 'fullscreen', category: 'Окна', title: 'Полноэкранный режим', why: 'Убирает рамки браузера и освобождает место для таблицы.', defaultCombo: { ctrl: false, shift: false, alt: false, key: 'f11' } },
     { id: 'minimize_window', category: 'Окна', title: 'Свернуть активное окно', why: 'Скрывает текущее окно на панель задач WebOS.', defaultCombo: { ctrl: true, shift: false, alt: false, key: 'm' } },
-    { id: 'close_window', category: 'Окна', title: 'Закрыть активное окно', why: 'Закрывает окно WebOS без закрытия вкладки браузера.', defaultCombo: { ctrl: true, shift: false, alt: false, key: 'w' } }
+    { id: 'close_window', category: 'Окна', title: 'Закрыть активное окно', why: 'Закрывает окно WebOS без закрытия вкладки браузера.', defaultCombo: { ctrl: false, shift: false, alt: true, key: 'w' } },
+    ...['winScanner','winEditor','winReconcile','winFiles'].map((windowId,i)=>({id:'navigate_'+i,category:'Оболочка',title:['Сканкод','Накладная','Сверка','Файлы'][i],why:'Открывает рабочую карточку или вкладку по физической клавише.',shells:['hub','app'],windowId,defaultCombo:{ctrl:false,shift:false,alt:true,key:String(i+1)}})),
+    ...['left','right','max'].map((zone,i)=>({id:'snap_'+zone,category:'Modern OS',title:['Окно слева','Окно справа','Развернуть окно'][i],why:'Aero Snap для активного рабочего окна.',shells:['modern-os'],zone,defaultCombo:{ctrl:false,shift:false,alt:true,key:['arrowleft','arrowright','arrowup'][i]}}))
 ];
 
 export class ShortcutManager {
     constructor(app) {
         this.app = app;
-        this.customCombos = this._loadCustom();
+        this.profiles = this._loadCustom();
         this.isCapturing = false;
         this._boundHandler = null;
     }
 
-    _loadCustom() {
-        try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); }
-        catch (e) { return {}; }
-    }
-
-    _saveCustom() {
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(this.customCombos)); }
-        catch (e) {}
-    }
+    get customCombos(){return this.profiles[currentShell()]??(this.profiles[currentShell()]={});}
+    activeDefinitions(shell=currentShell()){return shell==='tty-terminal'?[]:DEFAULT_SHORTCUTS.filter(d=>!d.shells||d.shells.includes(shell));}
+    _loadCustom(){let prior={},saved={};try{prior=JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}')||{};saved=JSON.parse(localStorage.getItem(PROFILE_KEY)||'{}')||{};}catch{}const result={};for(const shell of SHELLS){const defs=this.activeDefinitions(shell),map=Object.create(null),raw=saved[shell]&&typeof saved[shell]==='object'?saved[shell]:prior;for(const d of defs){const c=raw?.[d.id];if(!c||typeof c.key!=='string'||!(/^[a-z0-9]$|^f(?:[1-9]|1[0-2])$|^arrow(?:left|right|up|down)$|^delete$|^insert$/.test(c.key))||reserved(c))continue;const candidate={ctrl:!!c.ctrl,alt:!!c.alt,shift:!!c.shift,key:c.key};if(!candidate.ctrl&&!candidate.alt&&!/^f\d+$/.test(candidate.key))continue;if(defs.some(other=>other.id!==d.id&&comboKey(map[other.id]||other.defaultCombo)===comboKey(candidate)))continue;map[d.id]=candidate;}result[shell]=map;}return result;}
+    _saveCustom(){try{localStorage.setItem(PROFILE_KEY,JSON.stringify(this.profiles));}catch{}}
 
     static extractNormalizedKey(e) {
+        if(CODE_TO_KEY[e.code])return CODE_TO_KEY[e.code];
+        if(/^Arrow(Left|Right|Up|Down)$/.test(e.code||''))return e.code.toLowerCase();
         const rawKey = (e.key || '').toLowerCase();
         if (/^[a-z0-9]$/.test(rawKey) || /^f\d{1,2}$/.test(rawKey) ||
             rawKey === 'escape' || rawKey === 'delete' || rawKey === 'insert') return rawKey;
@@ -68,7 +72,7 @@ export class ShortcutManager {
 
     getAll() {
         const isMac = this.app.crossPlatform?.getEffectiveOs?.() === 'macos';
-        return DEFAULT_SHORTCUTS.map(item => {
+        return this.activeDefinitions().map(item => {
             const combo = this.getCombo(item.id);
             return {
                 ...item,
@@ -80,15 +84,16 @@ export class ShortcutManager {
     }
 
     setCombo(actionId, newCombo) {
-        const normalized = `${!!newCombo.ctrl}_${!!newCombo.shift}_${!!newCombo.alt}_${newCombo.key}`;
-        for (const item of DEFAULT_SHORTCUTS) {
+        if(!this.activeDefinitions().some(d=>d.id===actionId)||!newCombo?.key||!(/^[a-z0-9]$|^f(?:[1-9]|1[0-2])$|^arrow(?:left|right|up|down)$|^delete$|^insert$/.test(newCombo.key))||(!newCombo.ctrl&&!newCombo.alt&&!/^f\d+$/.test(newCombo.key))||reserved(newCombo))return {ok:false,conflictTitle:'Системная или зарезервированная комбинация'};
+        const normalized = comboKey(newCombo);
+        for (const item of this.activeDefinitions()) {
             if (item.id === actionId) continue;
             const combo = this.getCombo(item.id);
-            if (combo && `${!!combo.ctrl}_${!!combo.shift}_${!!combo.alt}_${combo.key}` === normalized) {
+            if (combo && comboKey(combo)===normalized || comboKey(item.defaultCombo)===normalized) {
                 return { ok: false, conflictTitle: item.title };
             }
         }
-        this.customCombos[actionId] = newCombo;
+        this.customCombos[actionId] = {ctrl:!!newCombo.ctrl,alt:!!newCombo.alt,shift:!!newCombo.shift,key:newCombo.key};
         this._saveCustom();
         this.syncUiBadges();
         return { ok: true };
@@ -101,8 +106,7 @@ export class ShortcutManager {
     }
 
     resetAll() {
-        this.customCombos = {};
-        localStorage.removeItem(STORAGE_KEY);
+        this.profiles[currentShell()] = {};this._saveCustom();
         this.syncUiBadges();
     }
 
@@ -136,9 +140,12 @@ export class ShortcutManager {
     bindGlobalListener(handlers) {
         if (this._boundHandler) window.removeEventListener('keydown', this._boundHandler, true);
         this._boundHandler = e => {
-            if (this.isCapturing) return;
+            const shell=currentShell();const studio=this.app.studio;
+            if(shell==='tty-terminal'&&e.code==='Escape'){e.preventDefault();e.stopImmediatePropagation();document.querySelector('dialog[open]')?.close();studio?.applyShell41(studio.lastGraphic41||'hub');return;}
+            if (this.isCapturing||e.isComposing||e.repeat||e.getModifierState?.('AltGraph')) return;
+            if(document.querySelector('dialog[open]')||document.querySelector('#columnMapperOverlay:not(.hidden)'))return;
 
-            const isTextField = Boolean(e.target.closest?.('input, textarea, select, [contenteditable="true"]'));
+            const isTextField = Boolean(e.target.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
             if (e.key === 'Escape') {
                 const palette = document.getElementById('commandPaletteModal');
                 if (palette && !palette.classList.contains('hidden')) {
@@ -152,14 +159,16 @@ export class ShortcutManager {
                 }
             }
 
-            for (const item of DEFAULT_SHORTCUTS) {
+            if(isTextField)return;
+            if(shell==='tty-terminal'){if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&/^Digit[1-5]$/.test(e.code)){e.preventDefault();e.stopImmediatePropagation();studio?.ttySelect41(Number(e.code.slice(-1))-1);}return;}
+            for (const item of this.activeDefinitions()) {
                 const combo = this.getCombo(item.id);
                 if (!this._matchesEvent(e, combo)) continue;
                 if (isTextField && (item.id === 'undo' || item.id === 'redo') &&
                     !e.target.closest?.('#tabulatorGridContainer')) return;
                 e.preventDefault();
-                e.stopPropagation();
-                handlers[item.id]?.();
+                e.stopImmediatePropagation();
+                if(item.windowId)this.app.openApp(item.windowId);else if(item.zone)this.app.windowEngine?.snapActive(item.zone);else handlers[item.id]?.();
                 return;
             }
 

@@ -62,7 +62,7 @@ export class WindowEngine {
     bounds(){return {width:this.desktop.clientWidth,height:this.desktop.clientHeight};}
     physicalBounds(){return this.desktop.getBoundingClientRect();}
     pairBounds(){const b=this.bounds();return {...b,width:Math.max(0,b.width-(b.width>=1400&&!document.body.matches('.kernel-desktop-shell-off,.zen-focus-mode')?340:0))};}
-    isCompact(){return screenTier(window.innerWidth)==='mobile';}
+    isCompact(){return screenTier(window.innerWidth)==='mobile'||['hub','app','tty-terminal'].includes(document.body.dataset.uiShell);}
     blocked(win){return this.isCompact()||(win.id==='winEditor'&&this.app.kernel.getState().zen_focus);}
     read(win){return {left:win.offsetLeft,top:win.offsetTop,width:win.offsetWidth,height:win.offsetHeight};}
     write(win,r){for(const k of ['left','top','width','height'])win.style[k]=`${Math.max(0,r[k])}px`;}
@@ -72,16 +72,17 @@ export class WindowEngine {
         this.write(win,snap==='pair-left'||snap==='pair-right'?pairedRects(this.pairBounds())[snap==='pair-left'?0:1]:snap==='left'||snap==='right'?snapRect(snap,this.bounds()):fitWindow(this.read(win),this.bounds()));
     }
     placeOnOpen(win){if(!win||this.blocked(win)||!this.bounds().width||!this.bounds().height)return;const tier=screenTier(window.innerWidth);if(['winScanner','winEditor','winReconcile'].includes(win.id)&&tier==='laptop'){win.classList.remove('maximized');delete win.dataset.pgSnap;this.write(win,workWindowRect(this.bounds()));}else if(tier==='mission'&&!win.dataset.pgSnap&&!win.classList.contains('maximized')&&['winScanner','winEditor','winReconcile'].includes(win.id))this.write(win,workWindowRect(this.pairBounds()));else this.clamp(win);}
-    reflow(){if(this.gesture)this.cancel();const tier=screenTier(window.innerWidth),changed=this.lastTier!==tier;this.lastTier=tier;
+    reflow(){if(this.gesture)this.cancel();if(this.isCompact())return;const tier=screenTier(window.innerWidth),changed=this.lastTier!==tier;this.lastTier=tier;
         const wins=[...this.desktop.querySelectorAll('.os-window:not(.minimized)')];
         if(changed)for(const w of wins){w.style.removeProperty('transform');w.classList.remove('maximized');delete w.dataset.pgSnap;if(tier!=='mobile')this.write(w,workWindowRect(tier==='mission'?this.pairBounds():this.bounds()));}
         if(tier==='laptop')for(const w of wins){if(['winScanner','winEditor','winReconcile'].includes(w.id)&&!w.classList.contains('maximized')&&!w.dataset.pgSnap)this.write(w,workWindowRect(this.bounds()));else this.clamp(w);}
         else if(tier==='mission'&&wins.filter(w=>w.dataset.pgSnap==='pair-left'||w.dataset.pgSnap==='pair-right').length===2){const r=pairedRects(this.pairBounds());for(const w of wins){const i=w.dataset.pgSnap==='pair-left'?0:w.dataset.pgSnap==='pair-right'?1:-1;if(i>=0)this.write(w,r[i]);else this.clamp(w);}}
         else for(const w of wins)this.clamp(w);
     }
+    snapActive(zone){const w=this.desktop.querySelector('.os-window.active-window:not(.minimized)');if(!w||this.blocked(w)||!['left','right','max'].includes(zone))return false;this.cancel();this.restoreRects.set(w,this.read(w));w.classList.toggle('maximized',zone==='max');if(zone==='max')delete w.dataset.pgSnap;else w.dataset.pgSnap=zone;this.write(w,snapRect(zone,this.bounds()));this.app._redrawWindowContents(w.id);return true;}
     splitActive(){if(screenTier(window.innerWidth)!=='mission'||this.app.kernel.getState().zen_focus)return;const wins=[...this.desktop.querySelectorAll('.os-window:not(.minimized)')].sort((a,b)=>(Number(b.style.zIndex)||0)-(Number(a.style.zIndex)||0));const pair=wins.slice(0,2).reverse();if(pair.length!==2)return;for(const w of wins)if(!pair.includes(w)&&w.dataset.pgSnap?.startsWith('pair-'))delete w.dataset.pgSnap;const rects=pairedRects(this.pairBounds());pair.forEach((w,i)=>{this.restoreRects.set(w,this.read(w));w.classList.remove('maximized');w.dataset.pgSnap=i?'pair-right':'pair-left';this.write(w,rects[i]);this.app._redrawWindowContents(w.id);});}
     animateMinimize(win){
-        if(!win||win.classList.contains('minimized')||!this.app.kernel.getState().visual_fx||document.body.matches('.zen-focus-mode,.no-animations,.lite-mode')||matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+        if(!win||win.classList.contains('minimized')||!this.app.kernel.getState().visual_fx||document.body.matches('.zen-focus-mode,.no-animations,.lite-mode,.pg41-no-effects')||matchMedia('(prefers-reduced-motion:reduce)').matches)return;
         const ghost=document.createElement('div');ghost.className='pg-window-minimize-ghost';ghost.setAttribute('aria-hidden','true');this.write(ghost,this.read(win));this.desktop.append(ghost);ghost.addEventListener('animationend',()=>ghost.remove(),{once:true});setTimeout(()=>ghost.remove(),200);
     }
     maximize(win){if(!win||this.blocked(win))return;const was=win.classList.contains('maximized');

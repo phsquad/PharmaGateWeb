@@ -1,4 +1,4 @@
-import {SmartHabitsEngine,readComplexity} from './services/smart_habits_engine.js';
+import {SmartHabitsEngine,readComplexity,readShell} from './services/smart_habits_engine.js';
 import { DemoTourService } from './services/demo_tour_service.js';
 import { WindowEngine } from './engine/window_engine.js';
 import { DesktopUX, SmartTooltip2 } from './ui/desktop_ux.js';
@@ -25,6 +25,7 @@ import { bindPrintForms, renderFinance } from './services/print_forms_service.js
  * © 2026 Alexander Talents Agency. All Rights Reserved.
  */
 
+import { numericExpression } from './domain/scanner_engine.js';
 import { ScannerController } from './ui/scanner_controller.js';
 import { WebOSModule5 } from './services/webos_module5.js';
 import { APP_CONFIG } from './engine/app_config.js';
@@ -131,7 +132,7 @@ export class PharmaGateWebOS {
      */
     async init() {
         if(this._initStarted)return;this._initStarted=true;
-        this.habits=new SmartHabitsEngine();document.body.dataset.pgComplexity=readComplexity();
+        this.habits=new SmartHabitsEngine();document.body.dataset.pgComplexity=readComplexity();document.body.dataset.uiShell=readShell()==='tty-terminal'?'hub':readShell();document.body.dataset.pg41Pulse='off';
         this.demoTour = new DemoTourService(this, { legacySnapshots: () => SessionCacheManager.listSnapshots(1) });
         console.log(`%c[PharmaGate WebOS 2026] Запуск ${APP_CONFIG.DISPLAY_NAME} v${APP_CONFIG.VERSION}`, "color: #38bdf8; font-weight: bold; font-size: 14px;");
 
@@ -219,7 +220,7 @@ export class PharmaGateWebOS {
         if (await this.resilience.init()) { this._stopSessionAutoSaver(); if(!this.resilience.vault.recovery)this._checkCrashRecoveryBanner(); } else { this._checkCrashRecoveryBanner(); }
         // Independent, opt-in and read-only; never delays startup on storage failures.
         void this.demoTour.init().catch(err => console.warn("[Demo Tour]", err));
-        this.scanner.launchAgentDirect();
+        this.scanner.launchAgentDirect();this.studio.updateStatus41();
     }
 
     _applyLiquidGlassLayout() {
@@ -444,7 +445,7 @@ export class PharmaGateWebOS {
     focusWindow(winId) {
         const win = document.getElementById(winId);
         if (win && !win.classList.contains('minimized')) {
-            if(win.classList.contains('active-window')){this.desktopUX?.updateMobileFocus(winId);return;}
+            if(win.classList.contains('active-window')){this.desktopUX?.updateMobileFocus(winId);this.studio?.onWindow41(winId);return;}
             document.querySelectorAll('.os-window').forEach(w => w.classList.remove('active-window'));
             if (winId !== 'winScanner') this.scanner?.stopCamera();
             if(winId!=='winScanner'&&document.body.classList.contains('pg34-direct'))document.body.classList.remove('pg34-direct');
@@ -458,6 +459,7 @@ export class PharmaGateWebOS {
             win.classList.add('active-window');
             this._updateTaskbar();
             this.desktopUX?.updateMobileFocus(winId);
+            this.studio?.onWindow41(winId);
             this.resilience?.vault.mark();
         }
     }
@@ -520,7 +522,7 @@ export class PharmaGateWebOS {
             if (winId === 'winEditor') this.studio?.flushEditor().catch(e=>this.studio.storageError(e));
             const front = [...document.querySelectorAll('.os-window:not(.minimized)')].sort((a,b)=>(Number(b.style.zIndex)||0)-(Number(a.style.zIndex)||0))[0];
             if (front) this.focusWindow(front.id);else this.desktopUX?.updateMobileFocus('');
-            this._updateTaskbar();
+            this._updateTaskbar();this.studio?.onWindow41(winId,!minimized);
         }
     }
 
@@ -2708,7 +2710,7 @@ export class PharmaGateWebOS {
             const get = id => document.getElementById(id)?.value || '';
             const calc = this._updateWizardPrice();
             const parsed = parseWizardScan(get('wizardScannerInput'));
-            const name = get('wzName').trim(), ean = get('wzEan13').trim(), code = get('wzCodepst').trim(), qnt = Number(get('wzQnt'));
+            const name = get('wzName').trim(), ean = get('wzEan13').trim(), code = get('wzCodepst').trim(), qnt = (()=>{try{return numericExpression(get('wzQnt'));}catch{return NaN;}})();
             const gdate = get('wzGdate'), ser = get('wzSer').trim();
             if (!calc || !name || !code || !/^\d{13}$/.test(ean) || (!GS1BarcodeValidator.validateEan13(ean) || GS1BarcodeValidator.isPlaceholderBarcode(ean)) || !Number.isFinite(qnt) || qnt <= 0 || !gdate || !ser) return this._showToast('⚠️ Заполните наименование, артикул, валидный EAN-13, серию, срок, количество и цены.');
             if (get('wizardScannerInput') && parsed.kind === 'invalid') return this._showToast('⚠️ Исправьте или очистите код сканера');
@@ -2761,7 +2763,7 @@ export class PharmaGateWebOS {
         container.querySelectorAll('.btn-rebind-shortcut').forEach(btn => {
             btn.addEventListener('click', () => {
                 const actionId = btn.dataset.rebindId;
-                this.shortcuts.isCapturing = true;
+                this._cancelShortcutCapture41?.();this.shortcuts.isCapturing = true;
                 btn.innerText = 'Нажмите...';
                 btn.className = 'btn-rebind-shortcut px-2.5 py-1.5 rounded-lg bg-amber-500/20 border border-amber-500 text-amber-300 font-mono text-[11px] font-bold min-w-[92px] text-center';
 
@@ -2769,8 +2771,7 @@ export class PharmaGateWebOS {
                     e.preventDefault();
                     e.stopPropagation();
                     if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
-                    window.removeEventListener('keydown', onCapture, true);
-                    this.shortcuts.isCapturing = false;
+                    this._cancelShortcutCapture41?.();
                     if (e.key === 'Escape') {
                         this._renderShortcutsSettings();
                         return;
@@ -2797,7 +2798,7 @@ export class PharmaGateWebOS {
                     }
                     this._renderShortcutsSettings();
                 };
-                window.addEventListener('keydown', onCapture, true);
+                const cancel=()=>{window.removeEventListener('keydown',onCapture,true);window.removeEventListener('blur',onBlur);clearTimeout(timer);this.shortcuts.isCapturing=false;this._cancelShortcutCapture41=null;};const onBlur=()=>{cancel();this._renderShortcutsSettings();};const timer=setTimeout(onBlur,15000);this._cancelShortcutCapture41=cancel;window.addEventListener('blur',onBlur,{once:true});window.addEventListener('keydown', onCapture, true);
             });
         });
 
@@ -3381,7 +3382,7 @@ export class PharmaGateWebOS {
 
 // Запуск WebOS при полной загрузке DOM-дерева
 document.addEventListener('DOMContentLoaded', () => {
-    const app = new PharmaGateWebOS();
+    let first=false;try{first=localStorage.length===0;}catch{}const app = new PharmaGateWebOS();app.firstVisit41=first;
     app.init().catch(err => console.error("[WebOS] Фатальный сбой инициализации:", err));
     window.PharmaGate = app;
 });
