@@ -1,0 +1,18 @@
+✅ ПРОВЕДЕНО
+✅ ПРОВЕДЕНО: 2541 · строка 2: Дата: — · Препарат: — · Кол-во: — · Бонус: — · Агент: — · ФИО: — · Комментарии: —
+⛶ На весь экран Готов к сканированию.
+⛔ НЕ ПРОВЕДЕНО
+⛔ НЕ ПРОВЕДЕНО по снимку: 2542 · добавлено в ведомость
+⛶ На весь экран Готов к сканированию.
+Agent result and draft OK
+DPI OK
+tabCloud40 OK
+tabPersonalization OK
+tabDesktop OK
+tabTime OK
+tabOptimization OK
+tabSystem OK
+tabFlk OK
+tabStorage OK
+tabSounds OK
+tabShortcuts OK

@@ -40,7 +40,7 @@ export class SmartHabitsEngine{
 export const UI_SHELLS=Object.freeze(['hub','app','modern-os','retro-os','tty-terminal']);
 export const UI_MODULES=Object.freeze(['winScanner','winEditor','winReconcile','winFiles','winSettings']);
 export const DEFAULT_COMMENTS=Object.freeze(['отгружено по ЦЦ','без бонуса','повторный визит']);
-const PREFS={dpi:['auto','85','100','115','130'],font:['system','business','terminal','large'],cursor:['standard','large','retro','crosshair'],autoTheme:['off','on'],resource:['auto','eco','turbo']};
+const PREFS={dpi:['auto',...Array.from({length:21},(_,i)=>String(75+i*5))],font:['system','business','terminal','large'],cursor:['standard','large','retro','crosshair'],autoTheme:['off','on'],resource:['auto','eco','turbo']};
 export function safeGet(key,storage){try{return (storage??globalThis.localStorage).getItem(key);}catch{return null;}}
 export function safeSet(key,value,storage){try{(storage??globalThis.localStorage).setItem(key,value);return true;}catch{return false;}}
 export function readShell(storage){const v=safeGet('pg_ui_shell',storage);return UI_SHELLS.includes(v)?v:'hub';}

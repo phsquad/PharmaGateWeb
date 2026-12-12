@@ -1,0 +1,37 @@
+cache 86
+320 1 {'overflow': 0, 'top': 55, 'visible': 'visit-head pg40-dbbar pg42ScannerSheets pg38Settings m5ScanStatus visit-foot'}
+320 2 {'overflow': 0, 'top': 55, 'visible': 'visit-head pg34Visit m5ScanStatus visit-foot'}
+320 3 {'overflow': 0, 'top': 55, 'visible': 'visit-head pg39Modes m5-scan-bar m5ScanStatus pg34Ledger visit-foot'}
+390 1 {'overflow': 0, 'top': 55, 'visible': 'visit-head pg40-dbbar pg42ScannerSheets pg38Settings m5ScanStatus visit-foot'}
+390 2 {'overflow': 0, 'top': 55, 'visible': 'visit-head pg34Visit m5ScanStatus visit-foot'}
+390 3 {'overflow': 0, 'top': 55, 'visible': 'visit-head pg39Modes m5-scan-bar m5ScanStatus pg34Ledger visit-foot'}
+768 1 {'overflow': 0, 'top': 58, 'visible': 'visit-head pg40-dbbar pg42ScannerSheets pg38Settings m5ScanStatus visit-foot'}
+768 2 {'overflow': 0, 'top': 58, 'visible': 'visit-head pg34Visit m5ScanStatus visit-foot'}
+768 3 {'overflow': 0, 'top': 58, 'visible': 'visit-head pg39Modes m5-scan-bar m5ScanStatus pg34Ledger visit-foot'}
+1024 1 {'overflow': 0, 'top': 58, 'visible': 'visit-head pg40-dbbar pg42ScannerSheets pg38Settings m5ScanStatus visit-foot'}
+1024 2 {'overflow': 0, 'top': 58, 'visible': 'visit-head pg34Visit m5ScanStatus visit-foot'}
+1024 3 {'overflow': 0, 'top': 58, 'visible': 'visit-head pg39Modes m5-scan-bar m5ScanStatus pg34Ledger visit-foot'}
+1440 1 {'overflow': 0, 'top': 58, 'visible': 'visit-head pg40-dbbar pg42ScannerSheets pg38Settings m5ScanStatus visit-foot'}
+1440 2 {'overflow': 0, 'top': 58, 'visible': 'visit-head pg34Visit m5ScanStatus visit-foot'}
+1440 3 {'overflow': 0, 'top': 58, 'visible': 'visit-head pg39Modes m5-scan-bar m5ScanStatus pg34Ledger visit-foot'}
+offline, restore, back passed
+320 winEditor [0, 0, True]
+320 winSettings [0, 0, True]
+320 winReconcile [0, 0, True]
+320 winFiles [0, 0, True]
+390 winEditor [0, 0, True]
+390 winSettings [0, 0, True]
+390 winReconcile [0, 0, True]
+390 winFiles [0, 0, True]
+768 winEditor [0, 0, True]
+768 winSettings [0, 0, True]
+768 winReconcile [0, 0, True]
+768 winFiles [0, 0, True]
+1024 winEditor [0, 0, True]
+1024 winSettings [0, 0, True]
+1024 winReconcile [0, 0, True]
+1024 winFiles [0, 0, True]
+1440 winEditor [0, 0, True]
+1440 winSettings [0, 0, True]
+1440 winReconcile [0, 0, True]
+1440 winFiles [0, 0, True]

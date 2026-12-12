@@ -1,0 +1,20 @@
+Hub True
+11 sections True
+⚖️
+Открыть: Каскадная сверка Заказ ↔ Накладная (otkaz.dbf)
+Окна
+Ctrl+K True
+Order empty True
+Editor True
+Tools True
+Settings True
+Theme True
+Pro icons True
+Basic icons True
+Eco True
+Turbo True
+TTY locked True
+TTY active True
+Esc True
+Cache ['pharmagate-pwa-v2026.5.0']
+Network []

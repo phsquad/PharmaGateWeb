@@ -1,0 +1,3 @@
+[['visit-head', 362, 362, 169], ['pg40-dbbar', 362, 360, 89], ['pg42ScannerSheets', 362, 360, 205], ['pg38Settings', 362, 360, 766], ['m5ScanStatus', 362, 362, 17], ['visit-foot', 362, 362, 122]]
+[['visit-head', 362, 362, 137], ['pg34Visit', 362, 360, 702], ['m5ScanStatus', 362, 362, 17], ['visit-foot', 362, 362, 176]]
+[['visit-head', 362, 362, 137], ['pg39Modes', 362, 360, 121], ['m5-scan-bar', 362, 360, 438], ['m5ScanStatus', 362, 362, 17], ['pg34Ledger', 362, 360, 329], ['visit-foot', 362, 362, 122]]

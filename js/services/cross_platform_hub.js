@@ -424,7 +424,13 @@ export class CrossPlatformHub {
         // F11 и остальные глобальные горячие клавиши управляются PharmaGateWebOS
     }
 
-    applyZoom(level, showToast = false) {
+    applyZoom(level, showToast = false, fromWorkspace = false) {
+        const studio=this.app?.studio;
+        if(!fromWorkspace&&studio?.previewWindow&&Number.isFinite(Number(level))){
+            const pct=Math.min(175,Math.max(75,Math.round(Number(level)*20)*5));
+            studio.setPreference('dpi',String(pct));
+            return;
+        }
         this.zoomLevel = Math.max(0.75, Math.min(1.75, Math.round((Number.isFinite(Number(level)) ? Number(level) : 1) * 100) / 100));
         localStorage.setItem('pharmagate_zoom_level', String(this.zoomLevel));
 
@@ -631,7 +637,7 @@ export class CrossPlatformHub {
     setStartMenuSync(enabled) {
         this.startMenuScaleSync = Boolean(enabled);
         localStorage.setItem('pharmagate_start_menu_sync', String(this.startMenuScaleSync));
-        this.applyZoom(this.zoomLevel, false);
+        this.applyZoom(this.zoomLevel, false, true);
     }
 
     _syncDensityUi() {
@@ -1192,10 +1198,30 @@ export class CrossPlatformHub {
 
         const q = filterText.trim().toLowerCase();
         const actions = this._getCommandPaletteActions();
-        const filtered = actions.filter(a => !q || a.title.toLowerCase().includes(q) || a.category.toLowerCase().includes(q) || a.shortcut.toLowerCase().includes(q));
+        const keywords = {
+            pharmascan:'сканер приемка маркировка штрихкод камера qr агент стикер номер визит',
+            studio_files:'папка документы архив история файлы', open_file:'загрузка импорт открыть прайс эксель аксес',
+            open_editor:'накладная таблица редактор изменить строки приход товар',
+            open_reconcile:'заказ сверить сравнить поставка расхождения недостача отказы',
+            open_settings:'параметры настройки оболочка тема обои шрифт масштаб экран ресурсы',
+            save_dbf:'выгрузка экспорт сохранить дбф',auto_repair:'исправить ошибки починить ремонт флк',
+            open_guide:'подсказки обучение инструкция помощь',open_erp:'склад база остатки'
+        };
+        const normalize = value => value.toLowerCase().replaceAll('ё','е');
+        const words = normalize(q).split(/\s+/);
+        const filtered = actions.filter(a => {
+            if(document.body.dataset.pgComplexity==='clean'&&['open_schema','open_erp','open_inspector'].includes(a.id))return false;
+            if(document.body.dataset.uiShell!=='modern-os'&&['custom_wallpaper','arrange_grid','toggle_desktop_icons'].includes(a.id))return false;
+            const text = normalize([a.title,a.category,a.shortcut,keywords[a.id]].join(' '));
+            return words.every(w=>text.includes(w)||w.length>4&&text.includes(w.replace(/(ить|ать|ки|ку|ую|ой|[аеиуяы])$/,'')));
+        });
 
         if (!filtered.length) {
-            results.innerHTML = `<div class="p-6 text-center text-slate-500 text-xs italic">Ничего не найдено по запросу "${filterText}"</div>`;
+            const reset = document.createElement('button');
+            reset.type = 'button';
+            reset.textContent = 'Показать все команды';
+            reset.onclick = () => this.openCommandPalette();
+            results.replaceChildren('⌕  Команд не найдено. Попробуйте «сверка» или «сканер». ',reset);
             return;
         }
 
@@ -1854,6 +1880,7 @@ export class CrossPlatformHub {
         if (!validThemes.includes(themeId)) themeId = 'fluent-dark';
 
         this.activeTheme = themeId;
+        this.app?.studio?.syncWorkspace?.();
         localStorage.setItem('pharmagate_theme', themeId);
 
         validThemes.forEach(t => document.documentElement.classList.remove(`theme-${t}`));
@@ -2173,7 +2200,7 @@ export class CrossPlatformHub {
         if (this.autoDpiEnabled) {
             this._checkAutoDpiScale(false);
         } else {
-            this.applyZoom(this.zoomLevel, false);
+            this.applyZoom(this.zoomLevel, false, true);
         }
     }
 
@@ -2191,6 +2218,10 @@ export class CrossPlatformHub {
     }
 
     setAutoDpi(enabled, showToast = true) {
+        if(showToast&&this.app?.studio?.previewWindow){
+            this.app.studio.setPreference('dpi',enabled?'auto':String(Math.round(this.zoomLevel*100)));
+            return;
+        }
         this.autoDpiEnabled = Boolean(enabled);
         localStorage.setItem('pharmagate_auto_dpi', String(this.autoDpiEnabled));
 
@@ -2220,6 +2251,7 @@ export class CrossPlatformHub {
     }
 
     _checkAutoDpiScale(showToast = false) {
+        if(this.app?.studio?.prefs41)return this.app.studio.applyDpi41();
         const w = window.innerWidth;
         const dpr = window.devicePixelRatio || 1;
         let recommendedScale = 1.0;

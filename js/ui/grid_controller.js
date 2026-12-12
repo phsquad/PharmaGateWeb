@@ -596,7 +596,9 @@ export class GridController {
                 const issue = this.getIssueForCell(row, fieldKey);
                 if (issue) {
                     element.classList.add(issue.severity === 'CRITICAL' ? 'flk-critical' : issue.severity === 'WARNING' ? 'flk-warning' : 'flk-info');
-                    element.title = `[${issue.severity}] ${issue.userText}`;
+                    const severity = issue.severity === 'CRITICAL' ? 'Исправьте' : issue.severity === 'WARNING' ? 'Проверьте' : 'Подсказка';
+                    const name = fieldRules.get(fieldKey)?.userName || fieldKey;
+                    element.title = `${severity} · ${name}. ${issue.userText}`;
                 } else {
                     const field = fieldRules.get(fieldKey);
                     if (field) element.title = `${field.userName || field.name} (${fieldKey})`;

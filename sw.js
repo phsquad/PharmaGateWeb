@@ -5,11 +5,13 @@
  * © 2026 Alexander Talents Agency. All Rights Reserved.
  */
 
-const CACHE_NAME = 'pharmagate-pwa-v2026.4.3';
+const CACHE_NAME = 'pharmagate-pwa-v2026.5.0';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
     './manifest.json',
+    './icons/icon-192.png',
+    './icons/icon-512.png',
     './css/tabulator_custom.css',
     './css/webos_theme.css',
     './css/os_themes.css',

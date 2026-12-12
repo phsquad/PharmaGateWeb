@@ -159,7 +159,7 @@ export class ScannerController {
         const note=(text,error=false)=>{status.textContent=text;status.dataset.state=error?'error':'normal';};
         this.googleAgent=new GoogleAgentSheets({onChange:(message,connected)=>{note(message);logout.disabled=Boolean(this.agentBusy||this.agentLoginBusy);const epoch=this.googleAgent?.sessionVersion;if(epoch!==undefined&&this.sheetAuthEpoch42!==undefined&&epoch!==this.sheetAuthEpoch42)this.resetSavedAccess42();this.sheetAuthEpoch42=epoch;if(!connected)this.cloudVerifiedKey42=null;this.renderSavedSheets42?.();this.renderCloudViewer42?.();}});
         method.value=this.agentScriptProvisioned?'script':read('pg37_connection','google');if(!method.value)method.value='google';sheet.value=read('pg37_sheet','Лист1');logout.disabled=false;
-        const q=new URLSearchParams(location.search);if(q.get('mode')==='agent'){try{const invite=agentInviteTarget(q);if(invite){$('pg34URL').value=invite.url;sheet.value=invite.sheet;save('pg34_url',invite.url);save('pg37_sheet',invite.sheet);if(!this.agentScriptProvisioned)method.value='google';$('pg38InviteStatus').textContent='Таблица и вкладка настроены из приглашения.';}}catch(e){$('pg38InviteStatus').textContent=e.message;}}
+        const q=new URLSearchParams(location.search);if(['agent','simple'].includes(q.get('mode'))){try{const invite=agentInviteTarget(q);if(invite){$('pg34URL').value=invite.url;sheet.value=invite.sheet;save('pg34_url',invite.url);save('pg37_sheet',invite.sheet);if(!this.agentScriptProvisioned)method.value='google';$('pg38InviteStatus').textContent='Таблица и вкладка настроены из приглашения.';}}catch(e){$('pg38InviteStatus').textContent=e.message;}}
         const show=()=>{$('pg37GooglePanel').hidden=method.value!=='google';$('pg37ScriptPanel').hidden=method.value!=='script';};show();save('pg37_connection',method.value);
         method.addEventListener('change',()=>{if(method.value==='script')this.googleAgent.clear();save('pg37_connection',method.value);show();this.invalidateAgentRegistry('Способ подключения изменён. Обновите реестр.');});
         sheet.addEventListener('input',()=>this.invalidateAgentRegistry('Вкладка изменена. Обновите реестр.'));
@@ -177,7 +177,7 @@ export class ScannerController {
             const cache=await agentStore('registry');if(typeof cache?.key==='string'&&cache.key.startsWith('["google"'))await agentStore('registry',null);
         }).catch(e=>note(e.message,true)));
     }
-    agentStatus(message,error=false){$('pg34CloudStatus').textContent=message;if(error){if(/Войти через Google|всплывающее окно|401/.test(message))$('pg38Settings').open=true;this.status(message,true);}}
+    agentStatus(message,error=false){$('pg34CloudStatus').textContent=message;this.visitWizard?.refreshStatus();if(error){if(/Войти через Google|всплывающее окно|401/.test(message))$('pg38Settings').open=true;this.status(message,true);}}
     async agentExclusive(fn){const job=this.pending.then(async()=>{await this.agentRestore;if(this.agentStorageFailed)throw Error('Не удалось восстановить локальную ведомость. Перезагрузите приложение.');this.agentBusy=true;const ids=['pg34URL','pg34BridgeURL','pg34Token','pg35Remember','pg37Connection','pg37Sheet','pg37GoogleLogin','pg37GoogleLogout','pg34Refresh','pg34Push','pg34File','pg38Send','pg38Update'];const controls=ids.map($),old=controls.map(e=>e.disabled);controls.forEach(e=>e.disabled=true);this.renderSavedSheets42?.();try{return await fn();}finally{this.agentBusy=false;controls.forEach((e,i)=>e.disabled=old[i]);$('pg37GoogleLogout').disabled=Boolean(this.agentLoginBusy);$('pg34Refresh').disabled=Boolean(this.agentLoginBusy);$('pg34Push').disabled=$('pg38Send').disabled=Boolean(this.agentLoginBusy||this.agentPushInFlight||this.agentAction==='check');$('pg37GoogleLogin').disabled=Boolean(this.agentLoginBusy);$('pg37Connection').disabled=Boolean(this.agentLoginBusy);this.renderSavedSheets42?.();this.renderCloudViewer42?.();}});this.pending=job.catch(()=>{});return job;}
     async installAgentRegistry(rows,key,kind='облачный реестр'){
         if(key!==this.agentSourceKey())throw Error('Источник изменился. Обновите нужный реестр.');
@@ -312,12 +312,78 @@ export class ScannerController {
             const fragment=document.createDocumentFragment();for(const value of suggestions[field])fragment.append(option(value,value));$(id).replaceChildren(fragment);
         }
     }
+    setupVisitWizard(){
+        if(this.visitWizard)return;
+        const body=$('winScanner').querySelector('.m5-scanner-body');
+        const head=el('section'),title=el('h2'),note=el('p'),steps=el('nav'),foot=el('footer');
+        head.className='visit-head';foot.className='visit-foot';
+        title.tabIndex=-1;
+        steps.setAttribute('aria-label','Этапы визита');
+        head.append(steps,title,note);
+        const cloud=el('p');cloud.setAttribute('role','status');
+        head.append(cloud);
+        const refreshStatus=()=>{cloud.textContent=body.dataset.visitStep==='1'?$('pg34CloudStatus').textContent:'';};
+        const labels=['Таблица','Визит','Сканер'];
+        const add=(parent,label,fn)=>{
+            const b=el('button',label);b.type='button';b.onclick=fn;parent.append(b);return b;
+        };
+        let current=0;
+        const show=index=>{
+            if(index!==2&&this.camera?.phase!=='idle')this.stopCamera();
+            current=index;
+            body.dataset.visitStep=String(index+1);refreshStatus();
+            [...steps.children].forEach((b,i)=>{
+                b.setAttribute('aria-current',i===index?'step':'false');
+                b.disabled=i>index;
+            });
+            title.textContent=['Выберите Google Таблицу','Заполните данные визита','Проверьте номер'][index];
+            note.textContent=[
+                'Выберите сохранённую таблицу или подключите новую. Для проверки нужен загруженный реестр.',
+                'Укажите агента, врача и препарат. Эти данные попадут в ведомость.',
+                'Сканируйте QR или введите номер. После проверки отправьте ведомость в таблицу.'
+            ][index];
+            $('pg38Settings').open=index===0&&!this.agentReady;
+            next.hidden=index===2;
+            next.textContent=index===0?'К визиту →':'К сканеру →';
+            back.hidden=!index;
+            back.textContent=index===2?'← Изменить визит':'← Выбрать таблицу';
+            body.scrollTop=0;if(index>0)title.focus({preventScroll:true});
+        };
+        labels.forEach((name,i)=>add(steps,(i+1)+' · '+name,()=>show(i)));
+        const back=add(foot,'',()=>show(current-1));
+        const next=add(foot,'',()=>show(current+1));
+        next.className='visit-next';
+        const expand=add(foot,'Расширенный режим',()=>{
+            delete body.dataset.visitStep;
+            document.body.classList.remove('pg50-visit');
+            this.exitAgentDirect();
+            restore.hidden=false;
+        });
+        expand.className='visit-link';
+        const restore=add(body.querySelector('.pg34-modes'),'К шагам визита',()=>{
+            this.setAgentMode('agent');
+            if(this.agentMode!=='agent')return;
+            document.body.classList.add('pg34-direct','pg50-visit');
+            $('pg34Exit').hidden=false;
+            restore.hidden=true;
+            const url=new URL(location.href);
+            url.searchParams.set('mode','agent');
+            history.replaceState(null,'',url);
+            show(current);
+        });
+        restore.hidden=true;
+        body.prepend(head);body.append(foot);
+        this.visitWizard={show,refreshStatus};
+        document.body.classList.add('pg50-visit');
+        show(0);
+    }
     launchAgentDirect(){
         const q=new URLSearchParams(location.search),code=q.get('tsd')??q.get('terminal');
-        if(q.get('mode')==='agent'||code!==null){this.setAgentMode(q.get('mode')==='agent'?'agent':'pharmacy');this.app.openApp('winScanner');document.body.classList.add('pg34-direct');$('pg34Exit').hidden=false;}
+        if(['agent','simple'].includes(q.get('mode'))||code!==null){this.setAgentMode(['agent','simple'].includes(q.get('mode'))?'agent':'pharmacy');this.app.openApp('winScanner');document.body.classList.add('pg34-direct');$('pg34Exit').hidden=false;}
+        if(code===null&&['agent','simple'].includes(q.get('mode')))this.setupVisitWizard();
         if(code!==null){$('pg34Code').value=code;const key=window.__pg36TsdKey??new URLSearchParams(location.hash.slice(1)).get('tsdkey');delete window.__pg36TsdKey;if(key)$('pg36SessionKey').value=key;if(q.has('relay')){$('pg36Transport').value='https';$('pg36RelayURL').value=q.get('relay');}else{$('pg36Transport').value='wss';$('pg34Signal').value=q.get('signal')||'';}$('pg34Terminal').showModal();if(/^\d{6}$/.test(code))void this.startTerminal('phone').then(()=>{if(this.terminal.https){this.keepTerminal=true;$('pg34Terminal').close();}}).catch(e=>this.terminalStatus(e.message));}
     }
-    exitAgentDirect(){this.terminal?.close();document.body.classList.remove('pg34-direct');$('pg34Exit').hidden=true;const u=new URL(location.href);for(const key of ['mode','terminal','tsd','relay','signal','sheet','tab'])u.searchParams.delete(key);const f=new URLSearchParams(u.hash.slice(1));if(f.has('tsdkey')){f.delete('tsdkey');u.hash=f.toString();}history.replaceState(null,'',u);this.app.openApp('winScanner');}
+    exitAgentDirect(){document.body.classList.remove('pg50-visit');this.terminal?.close();document.body.classList.remove('pg34-direct');$('pg34Exit').hidden=true;const u=new URL(location.href);for(const key of ['mode','terminal','tsd','relay','signal','sheet','tab'])u.searchParams.delete(key);const f=new URLSearchParams(u.hash.slice(1));if(f.has('tsdkey')){f.delete('tsdkey');u.hash=f.toString();}history.replaceState(null,'',u);this.app.openApp('winScanner');}
     agentVisit(){return {agent:$('pg34Name').value,doctor:capitalizeDoctor($('pg34Doctor').value),drug:$('pg34Drug').value,bonus:$('pg34Bonus').value,comments:$('pg34Comments').value};}
     showAgentResult(state,title,detail,feedback=true){const r=$('pg34Result');r.hidden=false;r.dataset.state=state;const toggle=el('button','⛶ На весь экран');toggle.type='button';toggle.onclick=()=>{const expanded=r.classList.toggle('pg34-result-expanded');toggle.textContent=expanded?'Продолжить сканирование':'⛶ На весь экран';};r.classList.remove('pg34-result-expanded');r.replaceChildren(el('strong',title),el('small',detail),toggle);if(feedback){this.app.crossPlatform?.playSound(state==='found'?'error':'success');try{navigator.vibrate?.(state==='found'?[100,50,100]:70);}catch{}} }
     saveAgentVisit(){try{sessionStorage.setItem('pg38_visit_drug',$('pg34Drug').value);sessionStorage.setItem('pg38_visit_bonus',$('pg34Bonus').value);}catch{}}

@@ -313,3 +313,48 @@ html body.pg-ux32:not(.kernel-visual-fx-off):not(.no-animations):not(.zen-focus-
 html body.pg-ux32:is(.kernel-visual-fx-off,.no-animations,.zen-focus-mode,.lite-mode) #dockBar button { transition:none!important; transform:none!important; }
 html body.pg-ux32:is(.kernel-visual-fx-off,.no-animations,.zen-focus-mode,.lite-mode) #desktopArea .os-window { transition:none!important; animation:none!important; }
 @media(prefers-reduced-motion:reduce) { html body.pg-ux32 #dockBar button { transition:none!important; transform:none!important; } html body.pg-ux32 #desktopArea .os-window { transition:none!important; animation:none!important; } }
+
+/* 2026.5.0 • warm paper and graphite. Other theme palettes remain selectable. */
+html.theme-fluent-dark {
+ --pg-desktop:#191a19; --pg-surface:#222422; --pg-raised:#2b2e2b; --pg-hover:#363c36;
+ --pg-border:#414640; --pg-text:#f9f6ee; --pg-muted:#b8beb5; --pg-link:#98dbc1; --pg-accent:#16634e;
+}
+html.theme-pharma-light {
+ --pg-desktop:#f6f5f0; --pg-surface:#fffefa; --pg-raised:#f1f1ea; --pg-hover:#e3ede6;
+ --pg-border:#d8dbd2; --pg-text:#242c27; --pg-muted:#56635a; --pg-link:#17604b; --pg-accent:#175c4c;
+}
+html body.pg-ux32.pg-studio-shell:not([data-ui-shell=retro-os]) :is(#pg41Tabs,#osTopBar){
+ background:var(--pg-surface)!important;color:var(--pg-text)!important;border-color:var(--pg-border)!important;
+}
+html body.pg-ux32.pg-studio-shell #pg41Tabs button:not([aria-current=page]){
+ background:transparent!important;border-color:transparent!important;color:var(--pg-muted)!important;
+}
+html body.pg-ux32.pg-studio-shell #pg41Tabs button:is(:hover,[aria-current=page]){
+ background:var(--pg-hover)!important;color:var(--pg-link)!important;border-color:var(--pg-border)!important;
+}
+html body.pg-ux32.pg-studio-shell[data-ui-shell=modern-os] #desktopArea .os-window{
+ background:color-mix(in srgb,var(--pg-surface) calc(100% * clamp(.88,var(--pg41-modern-opacity,.94),.96)),transparent)!important;
+ border-radius:16px!important;outline:1px solid var(--pg-border);outline-offset:-1px;
+}
+html body.pg-ux32.pg-studio-shell[data-ui-shell=modern-os] #desktopArea .os-window.active-window{
+ outline:2px solid var(--pg-link);outline-offset:-2px;
+}
+html body.pg-ux32.pg-studio-shell[data-ui-shell=retro-os] :is(button,input,select,.pg50-nav,.pg50-steps,.pg50-empty){
+ border-radius:0!important;font-family:Tahoma,Arial,sans-serif;
+}
+html body.pg-ux32.pg-studio-shell[data-ui-shell=retro-os] .pg50-nav button{border:2px outset #fff!important;background:#c0c0c0!important;color:black!important}
+html body.pg-ux32.pg-studio-shell[data-ui-shell=tty-terminal] #pg41Terminal{padding:clamp(12px,4vw,48px);line-height:1.6;font-size:16px}
+/* Replace legacy fixed dark backgrounds on light and desktop themes. */
+html:is(.theme-pharma-light,.theme-retro-win95) body.pg-studio-shell #desktopArea .os-window :is([class*="bg-[#0"],[class*="bg-slate-9"],#kernelDriverPanel,.m5-controls,.pg-resilience-card,.pg-sync-bar,.m5-panel,.m5-scan-bar,.pg34-panel,.pg39-modes):not(.win-header,.desktop-icon,.tabulator-cell){
+ background:var(--pg-surface)!important;color:var(--pg-text)!important;border-color:var(--pg-border)!important
+}
+html:is(.theme-pharma-light,.theme-retro-win95) body.pg-studio-shell #desktopArea .os-window :is(.settings-panel,.pg-settings-search,.pg50-nav,.pg50-steps,#settingsNavTabs,.m5-panel) :is(label,small,h3,p,.text-white,[class*="text-slate-"]){color:var(--pg-text)!important}
+html:is(.theme-pharma-light,.theme-retro-win95) body.pg-studio-shell #desktopArea #winSettings :is(#settingsNavTabs,#kernelDriverPanel) button:not([aria-pressed=true],[aria-current=page],.active){background:var(--pg-raised)!important;color:var(--pg-text)!important}
+html.theme-retro-win95 body.pg-studio-shell[data-ui-shell=retro-os] #osTopBar :is(span,#systemClock,#pg41Status){color:white!important}
+html.theme-retro-win95 body.pg-studio-shell[data-ui-shell=retro-os] #osTopBar :is(button,select){background:#ccc!important;color:black!important}
+html.theme-retro-win95 body.pg-studio-shell[data-ui-shell=retro-os] #osTopBar button span{color:black!important}
+html body.pg-studio-shell #winSettings .pg-settings-live[hidden]{display:none!important}
+#pg41StylePreview button:not([data-cursor]){min-height:36px!important;justify-self:start}
+#pgVfsEmpty:not([hidden]){display:grid;place-items:center;gap:12px;padding:24px}
+#pgVfsEmpty span{font-size:30px}
+#pgVfsEmpty button{padding:9px 16px;border-radius:8px;background:var(--pg-accent);color:#fff}

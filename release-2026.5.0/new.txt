@@ -1,0 +1,17 @@
+✔ 5.0 • 692 original static IDs in source order (5.016015ms)
+✔ 5.0 • offline package and PNG dimensions (1.356894ms)
+✔ 5.0 • partial (1.333889ms)
+✔ 5.0 • empty (2.191742ms)
+✔ 5.0 • surplus and unrelated goods (0.220673ms)
+✔ 5.0 • split lots (0.180121ms)
+✔ 5.0 • fractional (0.242155ms)
+✔ 5.0 • repeated order key (0.197738ms)
+✔ 5.0 • mobile DPI and eco profile (0.194623ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 156.005784

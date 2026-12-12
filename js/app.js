@@ -2364,7 +2364,7 @@ export class PharmaGateWebOS {
                 const wsData = [
                     ["АКТ РАСХОЖДЕНИЙ И ДЕФЕКТУРНАЯ ВЕДОМОСТЬ"],
                     [`Дата формирования: ${new Date().toLocaleDateString('ru-RU')}`],
-                    [`Процент исполнения заказа: ${this.currentReconciliation.fulfillmentRatePercent}%`],
+                    [`Закрыто позиций: ${this.currentReconciliation.fulfillmentRatePercent}% · По количеству: ${this.currentReconciliation.unitRatePercent}%`],
                     [],
                     ["№", "Статус", "Артикул", "Наименование", "Заказано", "Привезено", "Разница", "Описание инцидента"]
                 ];
@@ -2395,6 +2395,8 @@ export class PharmaGateWebOS {
         const rateEl = document.getElementById('recFulfillmentRate');
         const refusedEl = document.getElementById('recTotalRefusedSum');
         if (rateEl) rateEl.innerText = `${rep.fulfillmentRatePercent}%`;
+        const units = document.querySelector('[data-unit-rate]');
+        if (units) units.textContent = rep.orderedUnits ? `${rep.unitRatePercent.toLocaleString('ru-RU')}% (${rep.fulfilledUnits} из ${rep.orderedUnits})` : '—';
         if (refusedEl) refusedEl.innerText = `${rep.totalRefusedSum.toFixed(2)} ₽`;
 
         const btnOtkaz = document.getElementById('btnSaveOtkazDbf');
@@ -2429,7 +2431,7 @@ export class PharmaGateWebOS {
             try { SQLiteWasmService.logDefectura(rep.otkazRecords, deliveryRows[0]?.NDOC || "1"); }
             catch (error) { console.warn('[Сверка] Журнал SQLite:', error); }
         }
-        if (log) this._showToast(`⚖️ Сверка завершена: ${rep.fulfillmentRatePercent}% исполнение, ${rep.discrepancies.length} расхождений`);
+        if (log) this._showToast(`⚖️ Сверка завершена: ${rep.fulfillmentRatePercent}% позиций · ${rep.unitRatePercent}% по количеству, ${rep.discrepancies.length} расхождений`);
         return rep;
     }
 
