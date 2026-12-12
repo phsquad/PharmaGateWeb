@@ -1,10 +1,4 @@
 # 🏥 PharmaGate AccessForge Studio 2026
-
-[![Live Demo](https://shields.io)](https://phsquad.github.io/PharmaGateWeb/)
-[![Agent QR Mode](https://shields.io)](https://github.io)
-[![Offline First PWA](https://shields.io)](https://phsquad.github.io/PharmaGateWeb/)
-[![Version](https://shields.io)](https://phsquad.github.io/PharmaGateWeb/)
-
 **PharmaGate AccessForge Studio** — это кроссплатформенная браузерная рабочая станция (WebOS PWA) для **аптечной приёмки, валидации ФЛК, сверки поставок и полевого QR-учёта медпредставителей** с прямой синхронизацией с Google Таблицами.
 
 Приложение работает **100% локально в браузере** (без обязательных серверов и установки программ) на **Windows, macOS, Astra Linux, Android и iOS**, сохраняя полную работоспособность без интернета.
