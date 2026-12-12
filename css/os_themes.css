@@ -485,3 +485,31 @@ html[data-skin=linux] body.pg-studio-shell #desktopArea #winFiles #pgVfsTree{bor
 
 html:is([data-palette=obsidian-dark],[data-palette=matrix],[data-palette=nebula]) body.pg-studio-shell #desktopContextMenu .ctx-menu-item:not(.ctx-danger),
 html:is([data-palette=obsidian-dark],[data-palette=matrix],[data-palette=nebula]) body.pg-studio-shell #desktopContextMenu .ctx-menu-item:not(.ctx-danger) span{color:#e2e8f0!important;opacity:1}
+
+/* Explicit inclusive contrast across all six palettes, including the retro skin. */
+html body.pg-studio-shell[data-pg-ui-inclusive=true] {
+    --pg81-ink:#f8fafc; --pg81-panel:#141c28; --pg81-input:#1c2938;
+    --pg81-edge:#a5b7ca; --pg81-focus:#ffde78;
+    color:var(--pg81-ink);
+}
+html[data-tone=light] body.pg-studio-shell[data-pg-ui-inclusive=true] {
+    --pg81-ink:#091522; --pg81-panel:#ffffff; --pg81-input:#f1f5f9;
+    --pg81-edge:#415a70; --pg81-focus:#003fb1;
+}
+html body.pg-ux32.pg-studio-shell[data-pg-ui-inclusive=true] :is(#desktopArea .os-window,dialog,#pg41Terminal,#startMenu,.m5-flyout) {
+    background:var(--pg81-panel)!important; color:var(--pg81-ink)!important;
+}
+html body.pg-ux32.pg-studio-shell[data-pg-ui-inclusive=true]
+:is(#desktopArea .os-window,dialog,#pg41Terminal,#startMenu,#pgControlCenter)
+:is(p,label,small,.m5-note,.pg-muted,[role=status],.tabulator-cell,.tabulator-col-title,.m4-badge) {
+    color:var(--pg81-ink)!important;
+}
+html body.pg-ux32.pg-studio-shell[data-pg-ui-inclusive=true]
+:is(#desktopArea .os-window,dialog,#pg41Terminal,#startMenu,#pgControlCenter)
+:is(input:not([type=hidden],[type=checkbox],[type=radio],[type=range],[type=file]),select,textarea) {
+    background:var(--pg81-input)!important; color:var(--pg81-ink)!important; border:2px solid var(--pg81-edge)!important;
+}
+html body.pg-ux32.pg-studio-shell[data-pg-ui-inclusive=true] .tabulator-cell[data-flk-status] {
+    border-inline-start:3px solid var(--pg81-edge)!important;
+}
+html body.pg-studio-shell[data-pg-ui-inclusive=true] dialog::backdrop { background:#0009; }

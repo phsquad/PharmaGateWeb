@@ -1118,20 +1118,20 @@ body.pg34-direct #winScanner .m5-scanner-body{overscroll-behavior:contain;paddin
 #pg40ToolBody input:not([type=checkbox]){flex:1 1 180px;min-width:0;}
 #pg40QuickTools{flex:1 0 100%;}
 .pg40-toolbar-empty{display:none!important;}
-body[data-pg-complexity=clean] #winEditor .pg-sync-bar{display:none;}
-body[data-pg-complexity=clean] #winEditor #advisorSidebar{display:none;}
-body[data-pg-complexity=clean] #winEditor #gridQuickFilters{flex-wrap:wrap;overflow-x:hidden;}
-body[data-pg-complexity=clean] #winEditor #gridQuickFilters button{white-space:normal;}
+body[data-pg-role=basic] #winEditor .pg-sync-bar{display:none;}
+body:is([data-pg-role=basic],[data-pg-role=staff]) #winEditor #advisorSidebar{display:none;}
+body:is([data-pg-role=basic],[data-pg-role=staff]) #winEditor #gridQuickFilters{flex-wrap:wrap;overflow-x:hidden;}
+body:is([data-pg-role=basic],[data-pg-role=staff]) #winEditor #gridQuickFilters button{white-space:normal;}
 /* The original launchers and controls are kept in the DOM and restored in Expert. */
-html body.pg-ux32[data-pg-complexity=clean] :is(#m5WorkspaceBar,#desktopGadgetPulse,#btnSystemTrayToggle,#topBarDynamicIsland,#btnToggleQuickControlCenter,#osTopBar [data-pg34-terminal],#strategySelect,#taskbarAppsContainer,#dockBar .pg-dock-actions,#dockBar .pg-dock-divider,#dockBar [data-app=winDb]){display:none!important;}
-html body.pg-ux32.pg-studio-shell[data-pg-complexity=clean] #desktopIconsLayer .desktop-icon:not([data-app=winScanner],[data-app=winEditor],[data-app=winReconcile],[data-app=winFiles],[data-app=winSettings]){display:none!important;}
-body[data-pg-complexity=clean] .pg-launch-group h3,body[data-pg-complexity=clean] .pg-launch-eyebrow{display:none;}
-body[data-pg-complexity=clean] #startMenu> :not(#pg40CleanNav){display:none!important;}
-html body.pg-ux32[data-pg-complexity=clean] #startMenu{height:auto!important;max-height:min(70dvh,460px)!important;width:min(380px,calc(100vw - 16px))!important;max-width:calc(100vw - 16px)!important;overflow-y:auto!important;}
-body[data-pg-complexity=clean] #pg40CleanNav{display:grid;gap:8px;padding:12px;}
+html body.pg-ux32:is([data-pg-role=basic],[data-pg-role=staff]) :is(#m5WorkspaceBar,#desktopGadgetPulse,#btnSystemTrayToggle,#topBarDynamicIsland,#btnToggleQuickControlCenter,#osTopBar [data-pg34-terminal],#strategySelect,#taskbarAppsContainer,#dockBar .pg-dock-actions,#dockBar .pg-dock-divider,#dockBar [data-app=winDb]){display:none!important;}
+html body.pg-ux32.pg-studio-shell:is([data-pg-role=basic],[data-pg-role=staff]) #desktopIconsLayer .desktop-icon:not([data-app=winScanner],[data-app=winEditor],[data-app=winReconcile],[data-app=winFiles],[data-app=winDb],[data-app=winSettings]){display:none!important;}
+body:is([data-pg-role=basic],[data-pg-role=staff]) .pg-launch-group h3,body:is([data-pg-role=basic],[data-pg-role=staff]) .pg-launch-eyebrow{display:none;}
+body:is([data-pg-role=basic],[data-pg-role=staff]) #startMenu> :not(#pg40CleanNav){display:none!important;}
+html body.pg-ux32:is([data-pg-role=basic],[data-pg-role=staff]) #startMenu{height:auto!important;max-height:min(70dvh,460px)!important;width:min(380px,calc(100vw - 16px))!important;max-width:calc(100vw - 16px)!important;overflow-y:auto!important;}
+body:is([data-pg-role=basic],[data-pg-role=staff]) #pg40CleanNav{display:grid;gap:8px;padding:12px;}
 #pg40CleanNav button{text-align:left;min-height:44px;font-size:15px;}
-body[data-pg-complexity=clean] #pgPipeline .pg-stage:nth-child(3),body[data-pg-complexity=clean] #pgPipeline .pg-stage:nth-child(5){display:none;}
-body[data-pg-complexity=clean] #pgPipeline{grid-template-columns:repeat(3,minmax(0,1fr));}
+body[data-pg-role=basic] #pgPipeline .pg-stage:nth-child(3),body[data-pg-role=basic] #pgPipeline .pg-stage:nth-child(5){display:none;}
+body[data-pg-role=basic] #pgPipeline{grid-template-columns:repeat(3,minmax(0,1fr));}
 /* Scanner: status and disclosures occupy normal flow, not a floating stacking context. */
 .pg40-dbbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;padding:8px 10px;border:1px solid var(--pg-border,#64748b);border-radius:10px;background:var(--pg-surface,#172033);}
 #pg40DbStatus{flex:1 1 180px;font-size:13px;overflow-wrap:anywhere;}
@@ -1150,7 +1150,6 @@ body[data-pg-complexity=clean] #pgPipeline{grid-template-columns:repeat(3,minmax
 #winScanner .pg34-modes button{flex:1 1 120px;min-width:0;min-height:40px;white-space:normal;}
 #winScanner .pg34-modes button[aria-pressed=true]{background:#075985!important;color:white!important;border-color:#38bdf8!important;}
 #winScanner #pg39Modes{padding:8px;}
-body[data-pg-complexity=clean] #winScanner #pg39Modes .pg39-action-row{display:none;}
 #winScanner #pg40VisitHabits{margin:0;}
 #winScanner #pg34Ledger>h3:first-child,#winScanner #pg34Ledger>#pg38Cache{display:none;}
 #winScanner #pg34Ledger #pg34CloudStatus{overflow-wrap:anywhere;}
@@ -1217,8 +1216,8 @@ body.pg-ux32 :is(#startMenu,#desktopQuickWidget,#systemTrayFlyout,#timeFlyoutMod
  html body.pg-ux32.pg40-mobile #winSettings>div:has(>aside)>div{padding:10px!important;overflow:auto;min-width:0;min-height:0;}
  html body.pg-ux32.pg40-mobile #winSettings .settings-panel{overflow-wrap:anywhere;}
  html body.pg-ux32.pg40-mobile #winSettings .settings-panel :is(.grid,.flex){flex-wrap:wrap;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));}
- html body.pg-ux32.pg40-mobile[data-pg-complexity=clean] #winEditor #advisorSidebar{display:none!important;}
- html body.pg-ux32.pg40-mobile[data-pg-complexity=expert] #winEditor #advisorSidebar:not(.hidden){width:100%!important;max-height:28dvh;overflow:auto;flex:none!important;}
+ html body.pg-ux32.pg40-mobile:is([data-pg-role=basic],[data-pg-role=staff]) #winEditor #advisorSidebar{display:none!important;}
+ html body.pg-ux32.pg40-mobile[data-pg-role=pro] #winEditor #advisorSidebar:not(.hidden){width:100%!important;max-height:28dvh;overflow:auto;flex:none!important;}
  html body.pg-ux32.pg40-mobile #winEditor .pg40-primary-tools{padding:5px;gap:5px;max-height:44%;overflow:auto;}
  #winEditor .pg40-primary-tools>button{flex:1 1 44%;font-size:12px;}
  #winEditor #pg40ToolBody{max-height:26dvh;}
@@ -1258,7 +1257,7 @@ body.pg-ux32 :is(#startMenu,#desktopQuickWidget,#systemTrayFlyout,#timeFlyoutMod
 .pg40-stand main{max-width:920px;margin:auto;padding:16px;}.pg40-stand section{margin:12px 0;padding:12px;border:1px solid #475569;border-radius:10px;}.pg40-stand button{padding:9px;border:1px solid #64748b;border-radius:7px;background:#172033;color:#f1f5f9;}.pg40-stand input{max-width:100%;}.pg40-stand [data-result=pass]{color:#86efac;}.pg40-stand [data-result=fail]{color:#fca5a5;}.pg40-stand .pg40-checklist label{display:flex;gap:9px;margin:8px 0;align-items:flex-start;}.pg40-stand iframe{width:100%;height:520px;border:1px solid #475569;}
 
 @media(max-width:767px){html body.pg-ux32.pg40-mobile #pg40Home{display:inline-flex!important;min-height:44px;}html body.pg-ux32.pg40-mobile #osTopBar{gap:4px;overflow-x:hidden;}html body.pg-ux32.pg40-mobile #pg40ComplexityTop{max-width:138px;}}
-body[data-pg-complexity=clean].zen-focus-mode #dockBar .pg-dock-actions:has(#pgDockExitZen){display:flex!important;}
+body:is([data-pg-role=basic],[data-pg-role=staff]).zen-focus-mode #dockBar .pg-dock-actions:has(#pgDockExitZen){display:flex!important;}
 
 #pg40Home{display:none;}
 @media(max-width:767px){.pg40-settings-group>summary,.pg40-disclosure>summary{min-height:44px;}html body.pg-ux32.pg40-mobile #pg40Home{display:inline-flex!important;}}
@@ -1465,13 +1464,13 @@ html body.pg-studio-shell :is(#winEditor,#winReconcile) .tabulator-cell{border-c
  html body.pg-ux32.pg-studio-shell[data-ui-shell=modern-os] #desktopIconsLayer .desktop-icon>:not(.pg41-rail-glyph){display:none!important}
  html body.pg-ux32.pg-studio-shell[data-ui-shell=modern-os] #desktopIconsLayer .desktop-icon>.pg41-rail-glyph{display:grid!important;place-items:center!important;background:#fffaf0!important;width:54px!important;height:54px!important;font-size:27px!important;border-radius:16px!important;flex:0 0 54px!important;color:#215746!important}
  html body.pg-ux32.pg-studio-shell[data-ui-shell=modern-os] #desktopIconsLayer .desktop-icon:after{content:attr(aria-label);font-size:13px;line-height:1.2;color:white;text-shadow:0 1px 3px #000;text-align:center;max-width:110px;overflow:hidden}
- html body.pg-ux32.pg-studio-shell[data-ui-shell=modern-os][data-pg-complexity=clean] #desktopIconsLayer .desktop-icon:not([data-app=winEditor],[data-app=winReconcile],[data-app=winScanner],[data-app=winFiles]){display:none!important}
- html body.pg-ux32.pg-studio-shell[data-ui-shell=modern-os][data-pg-complexity=clean]:not(.pg41-focus,.zen-focus-mode,.kernel-desktop-shell-off,.pg50-widgets-off) #desktopGadgetsLayer{
+ html body.pg-ux32.pg-studio-shell[data-ui-shell=modern-os]:is([data-pg-role=basic],[data-pg-role=staff]) #desktopIconsLayer .desktop-icon:not([data-app=winEditor],[data-app=winReconcile],[data-app=winScanner],[data-app=winFiles],[data-app=winDb]){display:none!important}
+ html body.pg-ux32.pg-studio-shell[data-ui-shell=modern-os]:is([data-pg-role=basic],[data-pg-role=staff]):not(.pg41-focus,.zen-focus-mode,.kernel-desktop-shell-off,.pg50-widgets-off) #desktopGadgetsLayer{
   display:flex!important;inset:24px 24px auto auto!important;flex-direction:column!important;gap:14px;width:min(330px,40vw)!important;max-height:calc(100% - 48px);overflow:auto;z-index:9!important;background:none!important
  }
- html body.pg-ux32.pg-studio-shell[data-ui-shell=modern-os][data-pg-complexity=clean] #desktopGadgetsLayer :is(#desktopGadgetClock,#desktopGadgetPulse){display:none!important}
- html body.pg-ux32.pg-studio-shell[data-ui-shell=modern-os][data-pg-complexity=clean] #desktopGadgetsLayer :is(#desktopGadgetPharma,#desktopGadgetNotes){position:relative!important;inset:auto!important;width:100%!important;flex:none;border-radius:18px!important;background:var(--pg-surface)!important}
- html body.pg-ux32.pg-studio-shell.pg50-widgets-off[data-pg-complexity=clean] #desktopGadgetsLayer{display:none!important}
+ html body.pg-ux32.pg-studio-shell[data-ui-shell=modern-os]:is([data-pg-role=basic],[data-pg-role=staff]) #desktopGadgetsLayer :is(#desktopGadgetClock,#desktopGadgetPulse){display:none!important}
+ html body.pg-ux32.pg-studio-shell[data-ui-shell=modern-os]:is([data-pg-role=basic],[data-pg-role=staff]) #desktopGadgetsLayer :is(#desktopGadgetPharma,#desktopGadgetNotes){position:relative!important;inset:auto!important;width:100%!important;flex:none;border-radius:18px!important;background:var(--pg-surface)!important}
+ html body.pg-ux32.pg-studio-shell.pg50-widgets-off:is([data-pg-role=basic],[data-pg-role=staff]) #desktopGadgetsLayer{display:none!important}
 }
 #dockBar .dock-app-btn{position:relative}
 #dockBar .dock-app-btn:not([data-state=closed]):after{content:'';position:absolute;bottom:1px;left:40%;width:20%;height:4px;border-radius:5px;background:var(--pg-muted)}
@@ -1715,3 +1714,195 @@ html body[data-ui-shell=hub] :is(#pg41Tabs,#startMenu,#pgMissionHub .pg-metrics)
 @media(max-width:360px){#systemTrayFlyout>div:has(>#profileSelect){grid-template-columns:minmax(0,1fr);gap:4px}}
 html body[data-ui-shell=hub] #pgMissionVat[data-demo=true]{display:none!important}
 #osTopBar [data-history]{flex:none;white-space:nowrap}
+
+/* Access Lite */
+.pg70-access-legacy { display:flex; flex:1 1 auto; flex-direction:column; min-height:0; }
+.pg70-access-legacy[hidden],.pg70-access-pane[hidden],.pg70-access-pane [hidden],.pg70-history [hidden] { display:none!important; }
+.pg70-access-pane {
+    flex:1 1 auto; min-height:0; overflow:auto; overscroll-behavior:contain;
+    padding:12px; color:var(--pg-text); background:var(--pg-surface);
+}
+.pg70-access-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-block-end:8px; }
+.pg70-access-switch { padding:6px 12px; margin:0; border-bottom:1px solid var(--pg-border); flex:none; }
+.pg70-access-pane :is(button,input,select,textarea),.pg70-access-switch button,.pg70-history input {
+    min-height:34px; min-width:0; max-width:100%; padding:6px 10px;
+    color:var(--pg-text); background:var(--pg-raised); border:1px solid var(--pg-border); border-radius:8px;
+    font:inherit;
+}
+.pg70-access-pane button,.pg70-access-switch button { cursor:pointer; }
+.pg70-access-pane button:disabled { opacity:.55; cursor:default; }
+.pg70-access-pane button:is(:hover,[aria-pressed=true]),.pg70-access-switch button:is(:hover,[aria-pressed=true]) {
+    background:var(--pg-hover); border-color:var(--pg-accent);
+}
+.pg70-access-pane :is(button,input,select,textarea):focus-visible,.pg70-access-switch button:focus-visible,
+.pg70-history :is(input,summary):focus-visible { outline:2px solid var(--pg-accent); outline-offset:2px; }
+.pg70-access-pane label,.pg70-history label { display:grid; gap:4px; min-width:0; overflow-wrap:anywhere; }
+.pg70-access-pane label :is(input,select,textarea) { width:100%; }
+.pg70-access-source { margin:0; color:var(--pg-muted); }
+.pg70-access-status { overflow-wrap:anywhere; margin-block:8px; min-height:1.2em; }
+.pg70-access-grid { min-height:210px; }
+.pg70-access-grid .tabulator-row.pg70-access-selected { outline:2px solid var(--pg-accent); outline-offset:-2px; }
+.pg70-form-fields,.pg70-access-design { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-block-end:12px; }
+.pg70-record-form,.pg70-access-design section {
+    border:1px solid var(--pg-border); border-radius:12px; padding:12px; min-width:0;
+}
+.pg70-access-design section { display:grid; align-content:start; gap:8px; }
+.pg70-access-design section h3 { font-weight:650; }
+.pg70-access-design section p { color:var(--pg-muted); }
+
+.pg70-history label { margin-block:12px; }
+.pg70-history input { width:100%; }
+.pg70-history .pg70-release-current {
+    display:block; padding:12px; border:1px solid var(--pg-border); border-radius:12px; background:var(--pg-raised);
+}
+.pg70-history .pg70-history-filters { padding-block:4px; }
+.pg70-history details { margin-block:10px; }
+.pg70-history details summary { cursor:pointer; color:var(--pg-link); }
+.pg70-history .pg70-notes-source { margin-block:6px; color:var(--pg-muted); }
+.pg70-release-notes {
+    white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; line-height:1.55; padding:12px;
+    border:1px solid var(--pg-border); border-radius:8px; background:var(--pg-raised);
+}
+@media (max-width:640px) {
+    .pg70-access-pane { padding:8px; }
+    .pg70-access-pane :is(button,input,select,textarea),.pg70-access-switch button { min-height:44px; }
+    .pg70-form-fields,.pg70-access-design { grid-template-columns:minmax(0,1fr); gap:8px; }
+    .pg70-access-bar label { flex:1 1 min(180px,100%); }
+}
+.pg70-release-notes h4 { margin:10px 0 6px; font-size:15px; font-weight:650; }
+.pg70-release-notes ul { list-style:disc; padding-inline-start:20px; }
+.pg70-release-notes :is(p,li) { margin:0 0 6px; }
+.pg70-release-notes pre { white-space:pre-wrap; overflow-wrap:anywhere; margin-block:8px; }
+
+/* Interface roles. Alias controls preserve their DOM and existing handlers. */
+html body.pg-studio-shell [data-ui-alias],
+html body.pg-ux32.pg-studio-shell #osTopBar :is(#pg40Home,#pgShowDesktop)[data-ui-alias],
+html body.pg-ux32.pg-studio-shell #winScanner #pg38MobileActions,
+html body[data-pg-role=basic] [data-ui-min],
+html body[data-pg-role=staff] [data-ui-min=pro] { display:none!important; }
+html body.pg-studio-shell.pg34-direct #winScanner:not(.pg39-manual) #m5CameraStart,
+html body.pg-studio-shell #winScanner.pg34-agent:not(.pg39-manual) #m5CameraStart { display:none!important; }
+html body.pg-studio-shell #winScanner.pg34-agent.pg39-manual #m5CameraStart { display:none!important; }
+html body.pg-studio-shell :is(.print51,[data-inclusive-toggle],.pg81-cloud-actions)[hidden] { display:none!important; }
+html body.pg-studio-shell #m7PrintDialog .print51 button[hidden] { display:none!important; }
+
+html body.pg-studio-shell #desktopArea .os-window>.win-header {
+    min-height:42px; flex:none; gap:8px; padding:6px 12px;
+    color:var(--pg-text); border-block-end:1px solid var(--pg-border);
+}
+html body.pg-studio-shell .pg50-nav {
+    flex:none; min-width:0; justify-content:space-between; gap:8px;
+    padding:6px 12px; align-items:center;
+}
+html body.pg-studio-shell .pg50-nav details { margin-inline-start:auto; }
+html body.pg-studio-shell .pg50-nav :is(input,summary) { min-width:0; }
+html body.pg-studio-shell .pg50-nav .filter51 { max-width:min(100%,24rem); }
+html body.pg-studio-shell .pg50-steps { border-bottom-color:var(--pg-border); }
+html body.pg-studio-shell:not([data-pg-role=basic]) .pg50-steps { display:none; }
+html body.pg-studio-shell [data-inclusive-toggle][aria-pressed=true] {
+    border-color:var(--pg-link)!important; box-shadow:inset 0 0 0 1px var(--pg-link);
+}
+html body.pg-studio-shell .pg81-cloud-actions>summary { cursor:pointer; padding:4px 8px; }
+html body.pg-studio-shell .pg81-cloud-actions[open]>* { margin-inline-end:6px; }
+html body.pg-studio-shell .pg81-cloud-actions label { display:inline-flex; align-items:center; gap:5px; }
+html body.pg-studio-shell #pg41ShellCards .pg41-shell-mini { display:none!important; }
+html body.pg-studio-shell #pg41Terminal .pg81-tty-role { display:inline-flex; gap:8px; align-items:center; flex-wrap:wrap; }
+html body.pg-studio-shell .pg81-toast { overflow-wrap:anywhere; max-width:calc(100vw - 32px); }
+html body.pg-studio-shell #pg40Tools[open] { min-width:min(100%,220px); }
+html body.pg-studio-shell #winEditor .pg40-primary-tools { row-gap:6px; }
+html body.pg-studio-shell :is(.os-window,dialog,#startMenu) :is(button,input,select,textarea,summary):focus-visible {
+    outline:2px solid var(--pg-link); outline-offset:2px;
+}
+
+@media(max-width:767px) {
+    html body.pg-ux32.pg40-mobile #osTopBar { display:flex!important; justify-content:flex-start!important; gap:4px!important; }
+    html body.pg-ux32.pg40-mobile #osTopBar :is([data-history],#pg41Focus,#pg41Search,#systemClock,#m5NotificationsButton,#btnToggleQuickControlCenter,#btnSystemTrayToggle,#m5WorkspaceBar,#pg40Widgets,#pg40Split,[data-pg34-terminal]) { display:none!important; }
+    html body.pg-ux32.pg40-mobile #osTopBar :is(#pg41ShellHome,.pg81-inclusive-quick) {
+        display:inline-flex!important; align-items:center; justify-content:center; flex:none; min-width:44px;
+    }
+    html body.pg-ux32.pg40-mobile #osTopBar .pg81-inclusive-quick span { display:none; }
+    html body.pg-ux32.pg40-mobile #osTopBar :is(#pg41ShellSelect,#pg40ComplexityTop) {
+        display:block!important; min-width:0; width:auto; flex:1 1 85px; max-width:142px;
+    }
+    html body.pg-ux32.pg40-mobile #osTopBar #pg41Status { text-align:start; }
+    html body.pg-studio-shell .pg50-nav { flex-wrap:wrap; }
+    html body.pg-studio-shell .pg50-nav details { margin-inline-start:0; }
+}
+
+/* Keep state readable even if colour or motion is unavailable. */
+html body[data-pg-ui-inclusive=true].pg-ux32 { --topbar-h:62px; --pg41-tabs-h:58px; }
+html body[data-pg-ui-inclusive=true].pg-ux32 #osTopBar { height:var(--topbar-h)!important; }
+html body[data-pg-ui-inclusive=true].pg-ux32 #pg41Tabs { min-height:var(--pg41-tabs-h); }
+@media(max-width:767px) {
+    html body[data-pg-ui-inclusive=true].pg-ux32.pg40-mobile:not(.zen-focus-mode) {
+        --topbar-h:88px; --pg-bottom-offset:calc(64px + env(safe-area-inset-bottom));
+    }
+    html body[data-pg-ui-inclusive=true].pg-ux32.pg40-mobile #osTopBar #pg41Status { font-size:12px!important; }
+    html body[data-pg-ui-inclusive=true].pg-ux32.pg40-mobile #osTopBar :is(#pg41ShellSelect,#pg40ComplexityTop) {
+        font-size:15px!important;
+    }
+}
+html body[data-pg-ui-inclusive=true] :is(.os-window,dialog,.m5-flyout,#pgMissionHub,#startMenu,#pg41Terminal,#pgControlCenter) {
+    font-size:18px!important; line-height:1.55!important;
+}
+html body[data-pg-ui-inclusive=true] :is(#desktopArea .os-window,dialog,#pgMissionHub,#startMenu,#pg41Terminal,.m5-flyout,#pgControlCenter)
+:is(p,label,summary,.m5-note,.pg-muted,[role=status],.win-title,.tabulator-cell,.tabulator-col-title) {
+    font-size:17px!important; line-height:1.5!important;
+}
+html body[data-pg-ui-inclusive=true] :is(.os-window,dialog,.m5-flyout,#pgMissionHub,#startMenu,#pg41Terminal,#pgControlCenter,#osTopBar,#pg40MobileNav,#pg41Tabs)
+:is(button,input:not([type=hidden],[type=checkbox],[type=radio],[type=range],[type=file]),select,textarea,summary) {
+    min-height:52px!important; height:auto; font-size:17px!important; line-height:1.45!important;
+}
+html body[data-pg-ui-inclusive=true] :is(.os-window,dialog,#pg41Terminal,#startMenu) :is(input[type=checkbox],input[type=radio]) {
+    inline-size:22px; block-size:22px; vertical-align:middle; accent-color:var(--pg-link);
+}
+html body[data-pg-ui-inclusive=true] :is(.os-window,dialog,#pg41Terminal,#startMenu) label:has(>input:is([type=checkbox],[type=radio])) {
+    min-height:52px; cursor:pointer;
+}
+html body[data-pg-ui-inclusive=true] :focus-visible {
+    outline:3px solid var(--pg81-focus)!important; outline-offset:2px!important; scroll-margin-block:14px;
+}
+html body[data-pg-ui-inclusive=true] :is(.os-window,dialog,#pg41Terminal,#startMenu)
+:is(.tabulator-cell,.m4-badge,.pg81-toast) { min-height:42px; }
+html body[data-pg-ui-inclusive=true] .tabulator-cell[data-flk-status]:not(.tabulator-editing)::before {
+    content:attr(data-flk-status); display:block; font-size:14px; font-weight:700; line-height:1.2;
+}
+html body[data-pg-ui-inclusive=true] *,html body[data-pg-ui-inclusive=true] *::before,html body[data-pg-ui-inclusive=true] *::after {
+    animation:none!important; transition:none!important; scroll-behavior:auto!important;
+}
+@media(prefers-reduced-motion:reduce) {
+    html body.pg-studio-shell *,html body.pg-studio-shell *::before,html body.pg-studio-shell *::after {
+        animation:none!important; transition:none!important; scroll-behavior:auto!important;
+    }
+}
+html body.pg-studio-shell:has(#winSettings.active-window:not(.minimized)) #osTopBar #pg41ShellSelect { display:none!important; }
+html body.pg-studio-shell .pg50-nav .filter51 { display:block; min-width:105px; }
+.pg81-window-title { display:none; margin:0; color:var(--pg-text); font-size:15px; font-weight:650; }
+html body.pg-ux32.pg-studio-shell:is([data-ui-shell=hub],[data-ui-shell=app])
+.os-window:not(#winGuide) .pg81-window-title,
+html body.pg-ux32.pg-studio-shell.pg40-mobile .os-window .pg81-window-title { display:block; }
+html body.pg50-visit #winScanner .pg81-window-title { display:none!important; }
+html body[data-pg-ui-inclusive=true] .pg81-window-title { font-size:18px; }
+html body.pg-studio-shell :is(.os-window,dialog,#osTopBar,#startMenu,#pg40MobileNav,#pg41Tabs,#pg41Terminal)
+:is(button,input,select,textarea,summary) { font-family:inherit; }
+html body.pg-studio-shell dialog { border-color:var(--pg-border); color:var(--pg-text); }
+html body.pg-studio-shell dialog :is(header,footer) { gap:8px; align-items:center; }
+html body.pg-studio-shell :is([data-pg-role=basic],[data-pg-role=staff]) #winEditor .pg-sync-bar { display:none; }
+html body.pg-studio-shell[data-pg-ui-inclusive=true] #dockBar button { min-height:52px!important; min-width:52px!important; }
+@media(max-width:767px) {
+    html body.pg-ux32.pg-studio-shell #winEditor .pg40-primary-tools>button { flex:1 1 30%; padding:6px; white-space:normal; }
+    html body.pg-ux32.pg-studio-shell #winEditor #gridQuickFilters { overflow-x:auto; flex-wrap:nowrap; }
+    html body.pg-ux32.pg-studio-shell #winEditor #gridQuickFilters button { flex:none; white-space:nowrap; }
+    html body.pg-ux32.pg-studio-shell #winEditor .pg60-bar { flex-wrap:wrap; }
+    html body.pg-ux32.pg-studio-shell #winEditor .pg60-bar :is(button,summary) { white-space:normal; }
+    html body.pg-ux32.pg-studio-shell[data-pg-ui-inclusive=true] #pg40MobileNav button {
+        font-size:15px!important; padding-inline:4px; white-space:nowrap;
+    }
+}
+@media(max-width:767px) {
+    html body.pg-ux32.pg-studio-shell[data-pg-ui-inclusive=true] #winEditor
+    :is(#btnOpenFile,#btnOpenCreateWizard,#btnAutoRepair,#btnSaveDbf)>span { display:none; }
+    html body.pg-ux32.pg-studio-shell[data-pg-ui-inclusive=true] #pg40MobileNav button {
+        white-space:normal; word-break:normal; overflow-wrap:normal;
+    }
+}

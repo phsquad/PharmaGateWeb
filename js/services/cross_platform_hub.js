@@ -1225,7 +1225,7 @@ export class CrossPlatformHub {
         const normalize = value => value.toLowerCase().replaceAll('ё','е');
         const words = normalize(q).split(/\s+/);
         const filtered = actions.filter(a => {
-            if(document.body.dataset.pgComplexity==='clean'&&['open_schema','open_erp','open_inspector'].includes(a.id))return false;
+            if(document.body.dataset.pgRole!=='pro'&&['open_schema','open_inspector'].includes(a.id))return false;
             if(document.body.dataset.uiShell!=='modern-os'&&['custom_wallpaper','arrange_grid','toggle_desktop_icons'].includes(a.id))return false;
             const text = normalize([a.title,a.category,a.shortcut,keywords[a.id]].join(' '));
             return words.every(w=>text.includes(w)||w.length>4&&text.includes(w.replace(/(ить|ать|ки|ку|ую|ой|[аеиуяы])$/,'')));

@@ -1,7 +1,7 @@
 import { DbfDoctorEngine } from '../engine/dbf_doctor_engine.js';
 import { APP_CONFIG } from '../engine/app_config.js';
 import {terminalFrames} from '../services/phone_terminal_bridge.js';
-import {readComplexity,writeComplexity,HABIT_TOOLS,MAIN_STEPS,UI_SHELLS,UI_MODULES,safeGet,safeSet,readShell,readUIPrefs,effectiveDpi,resourcePolicy,readComments,cleanComments,exportPreferences,importPreferences,portablePreferences} from '../services/smart_habits_engine.js';
+import {readRole,writeRole,legacyRole,readInclusive,writeInclusive,HABIT_TOOLS,MAIN_STEPS,UI_SHELLS,UI_MODULES,safeGet,safeSet,readShell,readUIPrefs,effectiveDpi,resourcePolicy,readComments,cleanComments,exportPreferences,importPreferences,portablePreferences} from '../services/smart_habits_engine.js';
 import { EdgeCaseGuard } from '../engine/edge_case_guard.js';
 /** Cloud Desktop OS Edition — integration controller over the existing operational modules. */
 import { workflow } from '../engine/studio_bus.js';
@@ -28,6 +28,7 @@ const size=n=>n==null?'—':n<1024?`${n} Б`:n<1048576?`${(n/1024).toFixed(1)} �
 const preferenceFields={dpi:'pg41Dpi',font:'pg41Font',cursor:'pg41Cursor',autoTheme:'pg41AutoTheme',resource:'pg41Resource'};
 const groupDefs=[['Операции',['winScanner','winEditor','winWizard','winReconcile']],['Данные и файлы',['winFiles','winDb','winSchema','winPrice']],['Контроль и ОС',['winInspector','winSettings','winKb','winGuide']]];
 const stageNames=['Сканкод / ввод','Накладная EDI','Аудит ФЛК','Сверка с заказом','ERP и печать'];
+const proWindows=new Set(['winSchema','winInspector','winDbfDoctor','winDoctor','m5AppStack']);
 const stageWindows=['winScanner','winEditor','winInspector','winReconcile','winDb'];
 const colors={'':'Без метки',blue:'Синяя',green:'Зелёная',amber:'Янтарная',rose:'Розовая',violet:'Фиолетовая'};
 const typeNames={nakl:'Накладная',price:'Прайс',otkaz:'Отказ',scanner:'Сканкод',order:'Заказ',registry:'Реестр',database:'База данных',print:'Печатная форма',file:'Оригинал'};
@@ -44,7 +45,7 @@ function validateSnapshot(p){
 export class ResourceGovernor {
     constructor(app,profile,shell){this.app=app;this.profile=profile;this.shell=shell;}
     init(){if(this.ready)return;this.ready=true;this.refresh=()=>this.sync();document.addEventListener('visibilitychange',this.refresh);window.addEventListener('resize',this.refresh);this.sync();}
-    sync(){const body=document.body,widgets=$('desktopGadgetsLayer');const visible=!!widgets&&widgets.getClientRects().length>0&&getComputedStyle(widgets).display!=='none'&&body.dataset.pgComplexity==='expert'&&!body.classList.contains('pg41-focus');const profile=this.profile(),conserve=profile==='auto'&&(navigator.connection?.saveData||navigator.deviceMemory&&navigator.deviceMemory<=4);const p=resourcePolicy(this.shell(),conserve?'eco':profile,!document.hidden,visible);body.classList.toggle('pg41-no-effects',!p.effects);body.dataset.pg41Pulse=p.pulse?'on':'off';this.app.crossPlatform?._syncHardwarePulse?.();if(document.hidden||this.shell()==='tty-terminal'||!$('winScanner')?.classList.contains('active-window')){if(this.app.scanner?.camera?.phase!=='idle')this.app.scanner?.stopCamera();}return p;}
+    sync(){const body=document.body,widgets=$('desktopGadgetsLayer');const inclusive=body.dataset.pgUiInclusive==='true';const visible=!inclusive&&!!widgets&&widgets.getClientRects().length>0&&getComputedStyle(widgets).display!=='none'&&body.dataset.pgComplexity==='expert'&&!body.classList.contains('pg41-focus');const profile=this.profile(),conserve=profile==='auto'&&(navigator.connection?.saveData||navigator.deviceMemory&&navigator.deviceMemory<=4);const p=resourcePolicy(this.shell(),conserve||inclusive?'eco':profile,!document.hidden,visible);body.classList.toggle('pg41-no-effects',!p.effects);body.dataset.pg41Pulse=p.pulse?'on':'off';this.app.crossPlatform?._syncHardwarePulse?.();if(document.hidden||this.shell()==='tty-terminal'||!$('winScanner')?.classList.contains('active-window')){if(this.app.scanner?.camera?.phase!=='idle')this.app.scanner?.stopCamera();}return p;}
 }
 export class StudioShell {
     constructor(app,{vfs=new VFSManager()}={}){
@@ -74,15 +75,28 @@ export class StudioShell {
     setupAdaptiveShell(){
         if(this.adaptiveInitialized)return;this.adaptiveInitialized=true;
         this.habits=this.app.habits;this.habits.onChange=()=>{this.renderHabits();this.renderPins41?.();};
-        const main=['winScanner','winEditor','winReconcile','winFiles','winSettings'];
-        const names=['📷 Сканкод','📄 Накладная','⚖ Сверка','📁 Файлы','⚙ Настройки'];
+        const main=['winScanner','winEditor','winReconcile','winFiles','winDb','winSettings'];
+        const names=['📷 Сканкод','📄 Накладная','⚖ Сверка','📁 Файлы','🗄 Базы и Формы','⚙ Настройки'];
         for(const [i,id] of main.entries()){
             const b=button(names[i],()=>{this.app.openApp(id);if($('startMenu').style.display==='flex')this.app.toggleStartMenu();},'pg40-control');b.dataset.pg40Open=id;$('pg40CleanNav').append(b);
         }
         $('pg40MobileNav').addEventListener('click',e=>{const b=e.target.closest('[data-pg40-open]');if(b)this.app.openApp(b.dataset.pg40Open);});
         $('pg40MobileMenu').onclick=e=>{e.stopPropagation();this.app.toggleStartMenu();};$('pg40Home').onclick=()=>{if(this.app.kernel.getState().zen_focus)this.app.kernel.setDriver('zen_focus',false);$('pgShowDesktop').click();};
-        for(const id of ['pg40ComplexityTop','pg40ComplexitySettings'])$(id).addEventListener('change',e=>this.setComplexity(e.target.value));
-        $('pg40Widgets').onclick=()=>{const v=document.body.dataset.pgComplexity==='clean'?!document.body.classList.toggle('pg50-widgets-off'):document.body.classList.toggle('pg40-widgets-open');$('pg40Widgets').setAttribute('aria-expanded',String(v));this.governor41?.sync();};
+        for(const control of document.querySelectorAll('[data-role-select]'))control.addEventListener('change',e=>this.setRole(e.target.value));
+        for(const toggle of document.querySelectorAll('[data-inclusive-toggle]'))toggle.addEventListener('click',()=>this.setInclusive(!this.inclusive));
+        $('pgControlTheme').closest('label').dataset.uiAlias='';
+        for(const id of ['settingEncoding','m6Proxy','m6NationalTemplate','m6PublicFallback','pg37Connection','pg34Token']){
+            const field=$(id);if(field?.closest('label'))field.closest('label').dataset.uiMin='pro';
+        }
+        $('m5FieldSettings')?.closest('details')?.setAttribute('data-ui-min','pro');
+        for(const node of document.querySelectorAll('.m6-online,[data-pg34-terminal],[data-m5-terminal]'))node.dataset.uiMin='pro';
+        for(const id of ['tabDesktop','tabFlk','tabShortcuts'])document.querySelector(`#settingsNavTabs [data-tab="${id}"]`)?.setAttribute('data-ui-min','pro');
+        for(const item of document.querySelectorAll('#winSchema,#winInspector,#m5StackDialog,[data-app="winSchema"],[data-app="winInspector"],[data-app="m5AppStack"]'))item.dataset.uiMin='pro';
+        for(const dialog of document.querySelectorAll('dialog'))if(!dialog.hasAttribute('aria-label')&&!dialog.hasAttribute('aria-labelledby')){
+            const title=dialog.querySelector('h2,h3,header strong');
+            if(title)dialog.setAttribute('aria-label',title.textContent.trim());
+        }
+        $('pg40Widgets').onclick=()=>{const v=this.role!=='pro'?!document.body.classList.toggle('pg50-widgets-off'):document.body.classList.toggle('pg40-widgets-open');$('pg40Widgets').setAttribute('aria-expanded',String(v));this.governor41?.sync();};
         $('pg40Split').onclick=()=>{const wins=[...document.querySelectorAll('.os-window:not(.minimized)')];if(wins.length<2){this.app.openApp(wins[0]?.id==='winEditor'?'winScanner':'winEditor');}this.app.windowEngine?.splitActive();};
         $('pg40HabitsEnabled').checked=this.habits.state.enabled;$('pg40HabitsEnabled').onchange=e=>this.habits.setEnabled(e.target.checked);
         $('pg40HabitsReset').onclick=async()=>{if(await this.dialogs.confirm('Очистить локальные шаблоны визитов и частоту действий? Документы и реестр не изменятся.'))this.habits.reset();};
@@ -90,7 +104,7 @@ export class StudioShell {
         $('pg40SettingsAgent').onclick=()=>this.openScannerSettings('agent');$('pg40SettingsPharmacy').onclick=()=>this.openScannerSettings('pharmacy');
         this.groupSettings();this.prepareEditorTools();this.prepareScannerSettings();
         document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(Object.hasOwn(HABIT_TOOLS,b.id))this.habits.recordTool(b.id);if(Object.hasOwn(MAIN_STEPS,b.id))this.habits.recordStep(b.id);},true);
-        this.setComplexity(readComplexity());this.renderHabits();
+        this.setRole(readRole());this.setInclusive(readInclusive());
     }
     groupSettings(){
         const root=$('settingsNavTabs');
@@ -107,9 +121,9 @@ export class StudioShell {
         const cp=this.app.crossPlatform, themes=Object.entries(cp.themeNames);
         const first=$('tabPersonalization'), desktop=$('tabDesktop');
         $('winSettings').querySelector('[data-release]').textContent='Версия: '+APP_CONFIG.version;
-        first.querySelector('.pg40-settings-card').remove();
-        first.querySelector('[data-m5-customization]').remove();
-        first.querySelector('.pg-settings-live')?.remove();
+        first.querySelector('.pg40-settings-card')?.setAttribute('data-ui-alias','');
+        first.querySelector('[data-m5-customization]')?.setAttribute('data-ui-alias','');
+        first.querySelector('.pg-settings-live')?.setAttribute('data-ui-alias','');
         $('pg41AutoTheme').closest('label').querySelector('small').textContent='Дневная тема действует с 07:00 до 19:00.';
         const themeBox=$('themePickerContainer').parentElement;
         themeBox.classList.add('appearance51');
@@ -201,19 +215,15 @@ export class StudioShell {
             const total=el('output',null,'totals51');
             win.querySelector('.win-resizer')?.before(total);
             summaries.push(total);
-            const filter=el('input',null,'filter51');
-            if(id==='winEditor')$('gridSearchInput').addEventListener('input',e=>filter.value=e.target.value);
-            filter.type='search';filter.placeholder=id==='winEditor'?'Поиск в накладной':'Поиск расхождений';
+            const filter=id==='winEditor'?$('gridSearchInput'):el('input');
+            filter.classList.add('filter51');
+            filter.type='search';
+            filter.placeholder=id==='winEditor'?'Поиск в накладной':'Поиск расхождений';
             filter.setAttribute('aria-label',filter.placeholder);
-            filter.oninput=()=>{
-                if(id==='winEditor'){
-                    $('gridSearchInput').value=filter.value;
-                    $('gridSearchInput').dispatchEvent(new Event('input',{bubbles:true}));
-                }else{
-                    const q=filter.value.toLowerCase();
-                    if(!q)this.app.reconcilerGrid?.clearFilter();
-                    else this.app.reconcilerGrid?.setFilter(row=>Object.values(row).some(v=>String(v).toLowerCase().includes(q)));
-                }
+            if(id==='winReconcile')filter.oninput=()=>{
+                const q=filter.value.trim().toLocaleLowerCase('ru');
+                if(!q)this.app.reconcilerGrid?.clearFilter();
+                else this.app.reconcilerGrid?.setFilter(row=>Object.values(row).some(v=>String(v).toLocaleLowerCase('ru').includes(q)));
             };
             nav.querySelector('details').before(filter);
             const inspect=el('aside',null,'inspect51');
@@ -236,10 +246,13 @@ export class StudioShell {
             ['winInspector','Инспектор правок','Сравните исходные и предложенные значения.']
         ];
         for(const [index,[id,title,hint]] of samples.entries()){
+            if(index===1)continue; // Both schema examples used the same DBF Doctor dataset.
             const win=$(id);
             let host=win.querySelector('.samples51');
-            if(!host){host=el('section',null,'samples51');win.querySelector('.pg50-nav').after(host);}
-            const card=el('div'),load=button('Загрузить пример',()=>this.run(()=>this.openSample51(index,title)));
+            if(!host){host=el('section',null,'samples51');host.dataset.uiMin='pro';
+                if(id==='winDb')win.querySelector('[data-access-legacy]').prepend(host);
+                else win.querySelector('.pg50-nav').after(host);}
+            const card=el('div'),load=button('Открыть пример',()=>this.run(()=>this.openSample51(index,title)));
             card.append(el('strong',title),el('span',hint),load);
             host.append(card);
         }
@@ -300,43 +313,38 @@ export class StudioShell {
             winFiles:'Перетащите файл в папку. Например, откройте CSV и проверьте сопоставление колонок.',
             winSettings:'Выберите оболочку и посмотрите на макет. Попробуйте увеличить шрифт, затем вернуть системный.',
             winSchema:'Сопоставьте поля файла с колонками накладной. Например, NAME соответствует названию товара.',
-            winDb:'Найдите сохранённую накладную по дате и проверьте её сумму.',
+            winDb:'Откройте таблицу, измените записи в карточках или объедините две таблицы по общему полю.',
             winKb:'Поищите «НДС», чтобы найти справку о ставках налога.',
             winWizard:'Создайте строку документа. Для примера укажите количество 2 и цену 100 ₽.',
             winInspector:'Проверьте предложения перед применением. Например, сравните старую и новую цену.',
             winGuide:'Откройте учебный пример и проверьте расчёт НДС без изменения рабочей накладной.'
         };
         for(const win of document.querySelectorAll('.os-window')){
-            const nav=el('div',null,'pg50-nav'),help=el('details'),summary=el('summary','💡 Что здесь можно сделать?');
+            const nav=el('div',null,'pg50-nav'),help=el('details'),summary=el('summary','Помощь');
             help.append(summary,el('p',hints[win.id]));
-            nav.append(button('← На главную',()=>{
-                if(document.body.classList.contains('pg34-direct'))this.app.scanner.exitAgentDirect();
-                help.open=false;
-                this.goHome41();
-            }),help);
+            nav.append(el('h2',win.getAttribute('aria-label'),'pg81-window-title'),help);
+            const header=win.querySelector('.win-header');
+            for(const [selector,label] of [['.win-btn-min','Свернуть'],['.win-btn-max','Развернуть или восстановить'],['.win-btn-close','Закрыть']])
+                header?.querySelector(selector)?.setAttribute('aria-label',label);
             win.querySelector('.win-header')?.after(nav);
             if(['winEditor','winReconcile'].includes(win.id)){
                 const steps=el('ol',null,'pg50-steps');
-                for(const name of ['Открыть','Исправить ошибки','Сохранить / Выгрузить'])steps.append(el('li',name));
+                for(const name of win.id==='winEditor'?['Открыть документ','Проверить и исправить','Сохранить документ']:['Загрузить заказ','Сравнить позиции','Проверить результат'])steps.append(el('li',name));
                 nav.after(steps);
             }
         }
-        const more=el('details',null,'pg50-more');
-        $('btnSaveOtkazDbf').before(more);
-        more.append(el('summary','Ещё действия ▾'),$('btnSaveOtkazDbf'),$('m7ReconcileTorg2'));
-        const empty=(grid,label,action,target)=>{
+        const empty=(grid,label)=>{
             const panel=el('section',null,'pg50-empty');
-            const icon=el('span','▤');icon.ariaHidden='true';
-            panel.append(icon,el('strong',label),button(action,()=>$(target).click()));
+            panel.append(el('strong',label));
             $(grid).before(panel);
             return panel;
         };
-        this.orderEmpty=empty('reconcilerGridContainer','Сравните поставку с заказом','Загрузить заказ','btnLoadOrderFile');
-        this.editorEmpty=empty('tabulatorGridContainer','Здесь появятся строки накладной','Открыть документ','btnOpenFile');
+        this.orderEmpty=empty('reconcilerGridContainer','Загрузите заказ, чтобы сравнить его с накладной.');
+        this.editorEmpty=empty('tabulatorGridContainer','Откройте документ, чтобы увидеть его строки.');
         const preview=$('pg41StylePreview');
         $('pg41Welcome').before($('pgTourInvite'));
         this.previewLabel=el('strong');
-        $('pgVfsEmpty').replaceChildren(el('span','▱'),el('strong','Здесь пока нет файлов'),button('Загрузить файл',()=>$('pgVfsUpload').click()));
+        $('pgVfsEmpty').replaceChildren(el('span','▱'),el('strong','Здесь пока нет файлов'));
         const oldPreview=$('pgSettingsPreview').closest('.pg-settings-live');
         oldPreview.hidden=true;
         this.previewWindow=button('Накладная   ·   2 шт.   ·   400 ₽',()=>this.app.openApp('winEditor'));
@@ -349,15 +357,9 @@ export class StudioShell {
             feedback.textContent=cell?.title||'';
         };
         for(const event of ['focusin','click'])$('winEditor').addEventListener(event,explain);
-        const toggleTheme=button('Сменить тему',()=>{
-            this.setPreference('autoTheme','off');
-            const cp=this.app.crossPlatform;
-            cp.setTheme(document.documentElement.dataset.tone==='light'?this.night51.value:this.day51.value);
-        });
-        this.previewTheme=toggleTheme;
-        preview.replaceChildren(this.previewLabel,this.previewWindow,$('pgSettingsPreview'),toggleTheme,el('small','Нажмите на накладную, чтобы открыть редактор.'));
+        preview.replaceChildren(this.previewLabel,this.previewWindow,$('pgSettingsPreview'));
         const notes={
-            pg40ComplexitySettings:'Профи открывает базы, схемы и дополнительные инструменты.',
+            pg40ComplexitySettings:'Обычный ведёт по шагам. Сотрудник получает рабочие инструменты. Профи открывает инженерные настройки.',
             pg41Resource:'Эко отключает эффекты и мониторинг. Турбо разрешает их в Modern OS.',
             settingEncoding:'Кодировка определяет отображение русских букв в DBF.',
             chkAutoMath:'Пересчитывает суммы при правке строки.',chkZeroVat:'Управляет обработкой строк с нулевой ставкой НДС.',
@@ -412,8 +414,6 @@ export class StudioShell {
         const theme=this.app.crossPlatform.activeTheme;
         const scale=effectiveDpi(dpi,window.innerWidth);
         this.app.webos5?.syncControls();this.syncControls();
-        this.previewTheme.hidden=this.shell41==='tty-terminal';
-        this.previewTheme.textContent=document.documentElement.dataset.tone==='light'?'Включить тёмную тему':'Включить светлую тему';
         this.previewLabel.textContent=[value('pg41ShellSelect'),value('pg41Font'),value('pg41Cursor'),Math.round(scale*100)+'%',value('pg40ComplexitySettings'),value('pg41Resource')].join(' · ');
         this.previewWindow.style.setProperty('--mini-scale',scale);
         this.previewWindow.dataset.cursor=cursor;
@@ -424,7 +424,7 @@ export class StudioShell {
         $('pg41Search').textContent=window.innerWidth<900?'Поиск':'Поиск · Ctrl K';
         $('pg41Search').dataset.profile=resource;
         const modern=this.shell41==='modern-os';
-        const clean=document.body.dataset.pgComplexity==='clean';
+        const clean=this.role!=='pro';
         $('pg40Widgets').setAttribute('aria-expanded',String(modern&&(clean?!document.body.classList.contains('pg50-widgets-off'):document.body.classList.contains('pg40-widgets-open'))));
         $('pg41AutoTheme').disabled=this.shell41==='tty-terminal';
         $('wallpaperPickerContainer').hidden=!modern;
@@ -450,24 +450,30 @@ export class StudioShell {
     }
     prepareEditorTools(){
         const bar=$('pg40PrimaryTools'),container=bar.parentElement;container.before(bar);this.originalToolbar=container;container.classList.add('pg40-legacy-toolbar');
-        const nodes=[...container.children].flatMap(n=>[...n.children]).filter(n=>n.id&&n.tagName!=='INPUT' || n.id==='gridSearchInput');
+        const nodes=[...container.children].flatMap(n=>[...n.children]).filter(n=>n.id&&n.tagName!=='INPUT');
+        nodes.push($('pgNewInvoice'));
         this.toolOrigins=[];for(const n of nodes){const marker=document.createComment('pg40 origin '+n.id);n.before(marker);this.toolOrigins.push({n,marker});}
         $('pg40Reconcile').onclick=()=>this.app.openApp('winReconcile');
     }
-    applyEditorTools(clean){
+    applyEditorTools(role){
         if(!this.toolOrigins)return;
-        const root=$('pg40PrimaryTools'),body=$('pg40ToolBody');
-        for(const {n,marker} of this.toolOrigins){if(clean){if(['btnOpenFile','btnAutoRepair'].includes(n.id))root.insertBefore(n,$('pg40Reconcile'));else if(n.id==='btnSaveDbf')$('pg40Reconcile').after(n);else body.append(n);}else marker.after(n);}
-        // keep the new reconcile control available in expert mode as well.
-        $('pg40Tools').hidden=!clean;this.originalToolbar.classList.toggle('pg40-toolbar-empty',clean);
+        const compact=role!=='pro',root=$('pg40PrimaryTools'),extra=$('pg40ToolBody');
+        const primary=new Set(['btnOpenFile','btnAutoRepair','btnOpenCreateWizard','btnSaveDbf']);
+        for(const {n,marker} of this.toolOrigins){
+            if(!compact)marker.after(n);
+            else if(primary.has(n.id))root.insertBefore(n,$('pg40Reconcile'));
+            else extra.append(n);
+        }
+        $('pg40Tools').hidden=!compact;
+        this.originalToolbar.classList.toggle('pg40-toolbar-empty',compact);
     }
     prepareScannerSettings(){
         const scanner=this.app.scanner,body=$('winScanner').querySelector('.m5-scanner-body'),settings=$('pg38Settings'),ledger=$('pg34Ledger');
         const settingsBody=settings.querySelector('.pg38-settings-body');settingsBody.append($('pg34Refresh'));
         const guide=[...ledger.children].find(n=>n.tagName==='DETAILS'&&n!==settings);if(guide)settingsBody.append(guide);
         settings.querySelector('summary').textContent='Подключение и база Google';settings.classList.add('pg40-disclosure');
-        body.insertBefore(settings,$('pg39Modes'));$('pg34Visit').querySelector('.pg34-fields').before($('pg40VisitHabits'));settingsBody.append(button('📱 Настройки ТСД',()=>{$('osTopBar').querySelector('[data-pg34-terminal]').click();},'pg40-control'));
-        const pharm=$('pg40PharmacyBody'),catalog=body.querySelector('.m5-catalog-panel');pharm.append(catalog);body.insertBefore($('pg40PharmacySettings'),$('pg39Modes'));pharm.append(button('📱 Настройки ТСД',()=>{$('osTopBar').querySelector('[data-pg34-terminal]').click();},'pg40-control'));
+        body.insertBefore(settings,$('pg39Modes'));$('pg34Visit').querySelector('.pg34-fields').before($('pg40VisitHabits'));
+        const pharm=$('pg40PharmacyBody'),catalog=body.querySelector('.m5-catalog-panel');pharm.append(catalog);body.insertBefore($('pg40PharmacySettings'),$('pg39Modes'));
         const online=body.querySelector('.m6-online');if(online&&!catalog.contains(online))pharm.append(online);
         const fields=$('m5FieldSettings');if(fields){const panel=fields.closest('details');if(panel&&!catalog.contains(panel))pharm.append(panel);}
         $('pg40Connection').onclick=()=>this.toggleScannerSettings();
@@ -489,21 +495,56 @@ export class StudioShell {
     }
     toggleScannerSettings(force=false){const d=this.app.scanner.agentMode==='agent'?$('pg38Settings'):$('pg40PharmacySettings');d.open=force||!d.open;$('pg40Connection').setAttribute('aria-expanded',String(d.open));if(d.open){this.app.scanner.stopCamera();d.scrollIntoView({block:'nearest'});}}
     openScannerSettings(mode){const sc=this.app.scanner;if(sc.agentBusy||sc.agentScanInFlight||sc.agentPushInFlight){this.app._showToast('Дождитесь завершения операции Сканкода.');return;}sc.setAgentMode(mode);this.app.openApp('winScanner');this.toggleScannerSettings(true);}
-    setComplexity(value){
-        const mode=value==='expert'?'expert':'clean';const clean=mode==='clean';document.body.dataset.pgComplexity=mode;writeComplexity(mode);for(const id of ['pg40ComplexityTop','pg40ComplexitySettings'])$(id).value=mode;
-        this.applyEditorTools(clean);if(clean){document.body.classList.remove('pg40-widgets-open');$('pg40Widgets').setAttribute('aria-expanded','false');const advanced=new Set(['winDb','winSchema','winInspector','winDbfDoctor','winDoctor']);for(const w of document.querySelectorAll('.os-window:not(.minimized)'))if(advanced.has(w.id))this.app.minimizeApp(w.id);}
-        this.app.desktopUX?.schedule();this.renderHabits();this.governor41?.sync();this.renderShellTabs41?.();this.syncWorkspace();this.app._renderShortcutsSettings?.();
+    canOpen(window){return this.role==='pro'||!proWindows.has(window);}
+    canUse(node){const min=node?.closest('[data-ui-min]')?.dataset.uiMin;return !min||this.role==='pro'||min==='staff'&&this.role==='staff';}
+    canOpenSettings(tab){return this.canUse(document.querySelector(`#settingsNavTabs [data-tab="${tab}"]`));}
+    setComplexity(value){this.setRole(value==='expert'?'pro':value==='clean'?'basic':value);}
+    setRole(value){
+        this.role=writeRole(value);
+        const body=document.body,active=document.activeElement;
+        body.dataset.pgRole=this.role;
+        body.dataset.pgComplexity=legacyRole(this.role);
+        for(const select of document.querySelectorAll('[data-role-select]'))select.value=this.role;
+        this.applyEditorTools(this.role);
+        const cloudTab=document.querySelector('#settingsNavTabs [data-tab="tabCloud40"]');
+        if(cloudTab)cloudTab.textContent=this.role==='pro'?'Облако и ТСД':'Google Таблицы';
+        if(this.role==='basic'&&this.app.guideService?.activeTab==='sandbox')this.app.guideService.switchTab('tutorial');
+        if(this.role!=='pro'){
+            body.classList.remove('pg40-widgets-open');
+            for(const w of document.querySelectorAll('.os-window:not(.minimized)'))if(!this.canOpen(w.id))this.app.minimizeApp(w.id);
+            if($('m5StackDialog')?.open)$('m5StackDialog').close();
+            const current=document.querySelector('#settingsNavTabs [aria-current="page"]');
+            if(current&&!this.canUse(current))document.querySelector('#settingsNavTabs [data-tab="tabPersonalization"]')?.click();
+        }
+        this.app.accessLite?.applyRole();
+        if(active?.closest('[data-ui-min]')&&!this.canUse(active)){
+            const control=[...document.querySelectorAll('[data-role-select]')].find(node=>node.getClientRects().length);
+            control?.focus();
+        }
+        this.app.desktopUX?.schedule();
+        this.renderHabits();this.governor41?.sync();this.renderShellTabs41();this.syncWorkspace();this.app._renderShortcutsSettings?.();
+    }
+    setInclusive(value){
+        this.inclusive=Boolean(value);
+        document.body.dataset.pgUiInclusive=String(this.inclusive);
+        writeInclusive(this.inclusive);
+        for(const toggle of document.querySelectorAll('[data-inclusive-toggle]'))toggle.setAttribute('aria-pressed',String(this.inclusive));
+        if(this.shell41Ready)this.applyDpi41();
+        this.governor41?.sync();
+        const desktop=this.app.desktopUX;
+        if(desktop){desktop.last='';desktop.schedule();}
+        this.syncWorkspace();
     }
     renderHabits(){
         if(!this.habits||!$('pg40VisitHabits'))return;const visits=this.habits.visits(),tools=this.habits.tools(),next=this.habits.nextStep(),sc=this.app.scanner;
         const signature=JSON.stringify([visits,tools,next,sc.agentMode,sc.agentAction,this.app.driver?.id,tools.map(t=>{const b=$(t.id);return [t.id,b?.disabled,b?.classList.contains('hidden')];})]);if(signature===this.habitSignature)return;this.habitSignature=signature;
         const fill=v=>{if(sc.agentBusy||sc.agentScanInFlight||sc.agentPushInFlight)return;if(sc.agentMode!=='agent')sc.setAgentMode('agent');sc.setAgentAction('write');if(sc.agentAction!=='write'||sc.agentMode!=='agent')return;for(const [id,key] of [['pg34Drug','drug'],['pg34Bonus','bonus'],['pg34Doctor','doctor']])$(id).value=v[key];sc.saveAgentVisit();};
         const makeVisit=v=>button(`${v.pinned?'📌 ':''}${v.drug} · ${v.bonus} ₽ · ${v.doctor}`,()=>fill(v),'pg40-chip');
-        const vr=$('pg40VisitHabits');vr.replaceChildren();if(visits.length&&sc.agentMode==='agent'&&sc.agentAction!=='check')vr.append(el('strong','⚡ Частые визиты'),...visits.map(makeVisit));vr.hidden=!vr.children.length;
-        const quick=$('pg40QuickTools');quick.replaceChildren();const canUse=id=>{const b=$(id);return b&&!b.disabled&&!b.classList.contains('hidden')&&(!b.classList.contains('nakl-only')||this.app.driver?.id==='nakl')&&(!b.classList.contains('price-only')||this.app.driver?.id==='price');};
+        const vr=$('pg40VisitHabits');vr.replaceChildren();if(this.role!=='basic'&&visits.length&&sc.agentMode==='agent'&&sc.agentAction!=='check')vr.append(el('strong','⚡ Частые визиты'),...visits.map(makeVisit));vr.hidden=!vr.children.length;
+        const quick=$('pg40QuickTools');quick.replaceChildren();const canUse=id=>{const b=$(id);return b&&!b.disabled&&!b.classList.contains('hidden')&&!b.hasAttribute('data-ui-alias')&&this.canUse(b)&&(!b.classList.contains('nakl-only')||this.app.driver?.id==='nakl')&&(!b.classList.contains('price-only')||this.app.driver?.id==='price');};
         const runTool=id=>{if(!canUse(id))return;this.app.openApp('winEditor');$(id).click();};
         const visibleTools=tools.filter(t=>canUse(t.id));if(visibleTools.length)quick.append(el('strong','⚡ Частые инструменты'),...visibleTools.map(t=>button(t.label,()=>runTool(t.id),'pg40-chip')));quick.hidden=!quick.children.length;
-        const home=$('pg40HomeHabits');home.replaceChildren();if(visits.length)home.append(el('strong','⚡ Частые визиты'),...visits.map(v=>button(`${v.drug} · ${v.bonus} ₽ · ${v.doctor}`,()=>{this.app.openApp('winScanner');fill(v);},'pg40-chip')));if(visibleTools.length)home.append(el('strong','⚡ Частые инструменты'),...visibleTools.map(t=>button(t.label,()=>runTool(t.id),'pg40-chip')));if(next&&canUse(next.id))home.append(button('Привычный следующий шаг: '+next.label,()=>runTool(next.id),'pg40-chip'));home.hidden=!home.children.length;
+        const home=$('pg40HomeHabits');home.replaceChildren();if(this.role!=='basic'&&visits.length)home.append(el('strong','⚡ Частые визиты'),...visits.map(v=>button(`${v.drug} · ${v.bonus} ₽ · ${v.doctor}`,()=>{this.app.openApp('winScanner');fill(v);},'pg40-chip')));if(visibleTools.length)home.append(el('strong','⚡ Частые инструменты'),...visibleTools.map(t=>button(t.label,()=>runTool(t.id),'pg40-chip')));if(next&&canUse(next.id))home.append(button('Привычный следующий шаг: '+next.label,()=>runTool(next.id),'pg40-chip'));home.hidden=!home.children.length;
     }
     setupShell41(){
         if(this.shell41Ready)return;this.shell41Ready=true;this.prefs41=readUIPrefs();this.shell41='hub';this.lastGraphic41='hub';this.focus41=false;this.tabIds41=new Set();this.ttySection41=0;
@@ -521,7 +562,7 @@ export class StudioShell {
         $('pg41TTYForm').onsubmit=e=>{e.preventDefault();const value=$('pg41TTYInput').value.trim();$('pg41TTYInput').value='';if(this.ttyBusy41)return;this.ttyBusy41=true;Promise.resolve(this.ttyCommand41(value)).catch(err=>{$('pg41TTYOutput').textContent='Ошибка: '+err.message;}).finally(()=>{this.ttyBusy41=false;});};
         $('pg41Resume').onclick=()=>this.run(()=>this.resume41());$('pg41CommentSave').onclick=()=>{safeSet('pg_quick_comments_v1',JSON.stringify(cleanComments($('pg41CommentEditor').value.split(/\r?\n/))));this.renderComments41();this.app._showToast('Быстрые комментарии сохранены');};
         $('pg41Share').onclick=()=>this.run(()=>this.sharePreferences41());$('pg41ImportSettings').onclick=()=>{this.app.scanner.stopCamera();if(!$('pg34Terminal').open)$('pg34Terminal').showModal();};
-        const roleActions=[['Провизор / Аптека',()=>{this.applyShell41('hub');this.setComplexity('clean');this.app.scanner.setAgentMode('pharmacy');this.app.openApp('winScanner');}],['Медпредставитель / Агент',()=>{this.applyShell41('hub');this.setComplexity('clean');this.app.scanner.setAgentMode('agent');this.app.openApp('winScanner');}],['Оператор WebOS / 4K',()=>{this.applyShell41('modern-os');this.setComplexity('expert');this.goHome41();}]];
+        const roleActions=[['Провизор / Аптека',()=>{this.applyShell41('hub');this.setRole('staff');this.app.scanner.setAgentMode('pharmacy');this.app.openApp('winScanner');}],['Медпредставитель / Агент',()=>{this.applyShell41('hub');this.setRole('staff');this.app.scanner.setAgentMode('agent');this.app.openApp('winScanner');}],['Оператор WebOS / 4K',()=>{this.applyShell41('modern-os');this.setRole('pro');this.goHome41();}]];
         const done=fn=>{safeSet('pg41_onboarded','1');$('pg41Welcome').hidden=true;fn();};for(const [name,fn] of roleActions)$('pg41Roles').append(button(name,()=>done(fn),'pg41-task'));$('pg41Demo').onclick=()=>done(()=>{this.goHome41();this.app.demoTour?.start();});
         this.governor41=new ResourceGovernor(this.app,()=>this.prefs41.resource,()=>this.shell41);this.governor41.init();
         const hadShell=safeGet('pg_ui_shell');let saved=readShell();if(saved==='tty-terminal')saved='hub';this.applyShell41(saved);this.applyPrefs41();this.renderComments41();this.renderPins41();
@@ -545,7 +586,7 @@ export class StudioShell {
     }
     applyDpi41(){
         const cp=this.app.crossPlatform,choice=this.prefs41.dpi;
-        const n=effectiveDpi(choice,window.innerWidth);
+        const n=this.inclusive?1:effectiveDpi(choice,window.innerWidth);
         if(cp.autoDpiEnabled!==(choice==='auto'))cp.setAutoDpi(choice==='auto',false);
         if(Math.abs(cp.zoomFactor-n)>.001)cp.applyZoom(n,false,true);
         this.app.desktopUX.schedule();
@@ -563,18 +604,18 @@ export class StudioShell {
     applyStyleContext41(){if(!this.shell41Ready||!$('pg41StyleHint'))return;const modern=this.shell41==='modern-os';$('pg41StyleHint').textContent=modern?'Обои и прозрачность доступны в Modern OS (88–100%).':'Обои и прозрачность не используются. Выберите Modern OS, чтобы их настроить.';for(const n of document.querySelectorAll('#wallpaperPickerContainer button,#wallpaperPickerContainer [data-wallpaper], [data-m5-glass],#pgControlOpacity,[data-m5-motion]')){n.disabled=!modern||(n.matches('[data-m5-motion]')&&!this.app.kernel.getState().visual_fx);if(n.matches('[data-m5-glass],#pgControlOpacity'))n.max='100';n.setAttribute('aria-disabled',String(n.disabled));}const wallpaper=$('wallpaperPickerContainer');if(wallpaper)wallpaper.inert=!modern;}
     goHome41(){if(this.shell41==='tty-terminal')return;if(this.app.kernel.getState().zen_focus)this.app.kernel.setDriver('zen_focus',false);if(this.focus41){this.focus41=false;document.body.classList.remove('pg41-focus');$('pg41Focus').setAttribute('aria-pressed','false');}this.homeTransition41=true;try{for(const w of document.querySelectorAll('.os-window:not(.minimized)'))this.app.minimizeApp(w.id);}finally{this.homeTransition41=false;}this.app.desktopUX.updateMobileFocus('');this.app.desktopUX.last='';this.app.desktopUX.schedule();this.renderShellTabs41();}
     onWindow41(id,closed=false){if(!this.shell41Ready)return;if(closed)this.tabIds41.delete(id);else if(id){this.tabIds41.add(id);if(!this.homeTransition41&&UI_MODULES.includes(id)&&$(id)?.classList.contains('active-window'))safeSet('pg41_last_module',id);}this.renderShellTabs41();this.governor41?.sync();this.updateStatus41();}
-    renderShellTabs41(){if(!this.shell41Ready)return;const nav=$('pg41Tabs'),single=this.shell41==='app';nav.hidden=!single;const active=document.querySelector('.os-window.active-window:not(.minimized)')?.id;const signature=JSON.stringify([this.shell41,active,[...this.tabIds41],readComplexity()]);if(this.tabsSignature41===signature)return;this.tabsSignature41=signature;nav.replaceChildren();if(!single)return;nav.append(button('⌂ Главная',()=>this.goHome41(),'pg40-control'));const ids=this.shell41==='app'?[...new Set([...UI_MODULES,...this.tabIds41])]:UI_MODULES;for(const id of ids){const win=$(id);if(!win)continue;const label=this.modules41.find(m=>m.id===id)?.label||({winSchema:'Конструктор',winDb:'База товаров',winInspector:'Правки',winWizard:'Мастер',winGuide:'Справка',winKb:'База знаний'})[id]||win.querySelector('.win-title')?.textContent?.trim()||id;const b=button(label,()=>this.app.openApp(id),'pg40-control');b.setAttribute('aria-current',active===id?'page':'false');nav.append(b);if(this.shell41==='app'&&this.tabIds41.has(id)){const close=button('×',()=>this.app.closeApp(id),'pg41-close-tab');close.title='Закрыть '+label;nav.append(close);}}}
+    renderShellTabs41(){if(!this.shell41Ready)return;const nav=$('pg41Tabs'),single=this.shell41==='app';nav.hidden=!single;const active=document.querySelector('.os-window.active-window:not(.minimized)')?.id;const signature=JSON.stringify([this.shell41,active,[...this.tabIds41],this.role]);if(this.tabsSignature41===signature)return;this.tabsSignature41=signature;nav.replaceChildren();if(!single)return;const ids=this.shell41==='app'?[...new Set([...UI_MODULES,'winDb',...this.tabIds41])]:UI_MODULES;for(const id of ids){const win=$(id);if(!win||!this.canOpen(id))continue;const label=this.modules41.find(m=>m.id===id)?.label||({winSchema:'Конструктор',winDb:'База товаров',winInspector:'Правки',winWizard:'Мастер',winGuide:'Справка',winKb:'База знаний'})[id]||win.querySelector('.win-title')?.textContent?.trim()||id;const b=button(label,()=>this.app.openApp(id),'pg40-control');b.setAttribute('aria-current',active===id?'page':'false');nav.append(b);if(this.shell41==='app'&&this.tabIds41.has(id)){const close=button('×',()=>this.app.closeApp(id),'pg41-close-tab');close.setAttribute('aria-label','Закрыть '+label);nav.append(close);}}}
     updateStatus41(){if(!this.shell41Ready)return;const sc=this.app.scanner,active=document.querySelector('.os-window.active-window:not(.minimized)')?.id;const s=`${navigator.onLine?'● Онлайн':'○ Офлайн'} · ${sc.agentMode==='agent'?(sc.agentReady?'Реестр готов':'Реестр не загружен'):'Аптека'} · ${sc.agentRows?.length||0} черновиков`;if($('pg41Status').textContent!==s)$('pg41Status').textContent=s;const last=safeGet('pg41_last_module');const recovery=this.app.resilience?.vault.recovery;$('pg41Resume').hidden=!recovery&&!UI_MODULES.includes(last)&&!(this.habits.state.enabled&&this.habits.state.lastVisit);$('pg41Resume').textContent=recovery?'▶ Продолжить последнюю смену (SessionVault)':last==='winScanner'&&this.habits.state.enabled&&this.habits.state.lastVisit?'▶ Продолжить последний визит':'▶ Продолжить: '+(this.modules41.find(m=>m.id===last)?.label||'смена');}
     async resume41(){if(this.app.resilience?.vault.recovery){await this.app.resilience.recover();this.updateStatus41();return;}const id=safeGet('pg41_last_module'),v=this.habits.state.enabled?this.habits.state.lastVisit?.value:null;if(v&&(id==='winScanner'||!UI_MODULES.includes(id))){const sc=this.app.scanner;if(sc.agentBusy||sc.agentScanInFlight||sc.agentPushInFlight)throw Error('Дождитесь окончания операции');if(!await this.dialogs.confirm('Заполнить форму последним визитом? Ведомость не изменится.'))return;sc.setAgentMode('agent');sc.setAgentAction('write');if(sc.agentMode!=='agent'||sc.agentAction!=='write')throw Error('Не удалось сменить роль');for(const [field,k] of [['pg34Drug','drug'],['pg34Bonus','bonus'],['pg34Doctor','doctor']])$(field).value=v[k];sc.saveAgentVisit();this.app.openApp('winScanner');return;}if(UI_MODULES.includes(id))this.app.openApp(id);}
     renderPins41(){const root=$('pg41HabitPins');if(!root)return;root.replaceChildren();const visits=this.habits.allVisits();root.append(el('h3','Закреплённые и частые визиты'));if(!visits.length)root.append(el('p','Пока нет шаблонов. Они появятся после добавления номеров в ведомость.'));for(const v of visits)root.append(button(`${v.pinned?'📌':'＋'} ${v.drug} · ${v.bonus} ₽ · ${v.doctor}`,()=>this.habits.pinVisit(v.key,!v.pinned),'pg40-chip'));}
     renderComments41(){const root=$('pg41Comments');if(!root)return;root.replaceChildren();const comments=readComments();$('pg41CommentEditor').value=comments.join('\n');for(const c of comments)root.append(button(c,()=>{$('pg34Comments').value=c;$('pg34Comments').dispatchEvent(new Event('input',{bubbles:true}));},'pg40-chip'));}
     async sharePreferences41(){if(!await this.dialogs.confirm('QR содержит локальные привычки, включая имена врачей и шаблоны комментариев. Ключи OAuth, Apps Script и адреса таблиц не передаются. Передать доверенному сотруднику?','Передача настроек'))return;const sc=this.app.scanner;if(sc.terminal?.role&&sc.terminal.role!=='idle')throw Error('Сначала завершите текущую сессию ТСД');sc.stopCamera();const frames=await terminalFrames({kind:'preferences',preferences:exportPreferences(this.habits)});if(!$('pg34Terminal').open)$('pg34Terminal').showModal();sc.showTerminalFrames(frames);}
     async offerPreferences41(value){if(!value)return false;const p=portablePreferences(value);if(!await this.dialogs.confirm('Объединить привычки и быстрые комментарии, применить оболочку и DPI? Отмена — только документы смены. Секреты не импортируются.','Настройки и привычки'))return false;this.applyImportedPreferences41(p);return true;}
-    applyImportedPreferences41(value){const p=importPreferences(value,this.habits);this.prefs41=p.prefs;this.setComplexity(p.complexity);this.applyShell41(p.shell);this.applyPrefs41();this.renderComments41();this.renderPins41();}
+    applyImportedPreferences41(value){const p=importPreferences(value,this.habits);this.prefs41=p.prefs;this.setRole(p.role??(p.complexity==='expert'?'pro':'basic'));if(typeof p.inclusive==='boolean')this.setInclusive(p.inclusive);this.applyShell41(p.shell);this.applyPrefs41();this.renderComments41();this.renderPins41();}
     ttySelect41(i){this.ttySection41=Math.max(0,Math.min(4,i));const a=this.app,sc=a.scanner,m=this.modules41[this.ttySection41];const info=[`Роль: ${sc.agentMode} / ${sc.agentAction}\nРеестр: ${sc.agentReady?'готов':'не загружен'}\nВедомость: ${sc.agentRows?.length||0} строк. Команды: scan КОД, check НОМЕР.`,`Документ: ${a.activeFileName}\nСтрок: ${a.records.length}\nСохранение и редактирование — в графической оболочке.`,`Заказ: ${a.orderRecords.length} строк\nКоманда reconcile — пересчитать сверку.`, `Файлы: ${this.nodes.filter(n=>n.kind==='file').length}\n${this.nodes.filter(n=>n.kind==='file').slice(0,20).map(n=>n.name).join('\n')}`,`Оболочка TTY · профиль ${this.prefs41.resource}\nДля настройки нажмите Esc.`];$('pg41TTYOutput').textContent=`[${i+1}] ${m.label}\n${info[this.ttySection41]}`;for(const [j,b] of [...$('pg41TTYNav').children].entries())b.setAttribute('aria-current',i===j?'page':'false');}
     async ttyCommand41(value){if(!value||this.shell41!=='tty-terminal')return;if(/^[1-5]$/.test(value)){this.ttySelect41(Number(value)-1);return;}if(value==='exit'){this.applyShell41(this.lastGraphic41);return;}if(value==='status'){this.ttySelect41(this.ttySection41);return;}if(value==='help'){$('pg41TTYOutput').textContent='1..5 · status · role pharmacy|agent|check · visit Агент|Врач|Препарат|Бонус|Комментарий · scan КОД · check НОМЕР · list · reconcile · exit';return;}if(value==='reconcile'){if(this.app.orderRecords.length)await this.app._runReconciliation(false);this.ttySelect41(2);return;}const sc=this.app.scanner;const role=value.match(/^role\s+(pharmacy|agent|check)$/i);if(role){const mode=role[1].toLowerCase();sc.setAgentMode(mode==='pharmacy'?'pharmacy':'agent');if(mode!=='pharmacy'&&sc.agentMode==='agent')sc.setAgentAction(mode==='check'?'check':'write');this.ttySelect41(0);return;}if(/^visit\s+/i.test(value)){if(sc.agentBusy||sc.agentScanInFlight||sc.agentPushInFlight)throw Error('Дождитесь окончания операции');const parts=value.replace(/^visit\s+/i,'').split('|').map(v=>v.trim());if(parts.length<4||parts.length>5||parts.slice(0,4).some(v=>!v)||parts.some(v=>v.length>200))throw Error('Формат: visit Агент|Врач|Препарат|Бонус|Комментарий');sc.setAgentMode('agent');sc.setAgentAction('write');if(sc.agentMode!=='agent'||sc.agentAction!=='write')throw Error('Не удалось сменить роль');for(const [i,id] of ['pg34Name','pg34Doctor','pg34Drug','pg34Bonus','pg34Comments'].entries())$(id).value=parts[i]||'';sc.saveAgentVisit();$('pg41TTYOutput').textContent='Форма визита заполнена. scan НОМЕР — добавить после проверки реестра.';return;}if(value==='list'){$('pg41TTYOutput').textContent=sc.agentMode==='agent'?sc.agentRows.slice(0,100).map(r=>r['Номер']+' · '+r['Препарат']+' · '+r['ФИО']).join('\n')||'Ведомость пуста':sc.lines.slice(0,100).map(r=>r.product.NAME+' · '+r.quantity).join('\n')||'Список пуст';return;}if(/^check\s+/i.test(value)){sc.setAgentMode('agent');sc.setAgentAction('check');if(sc.agentMode!=='agent'||sc.agentAction!=='check')throw Error('Не удалось переключить роль');}const code=value.replace(/^(scan|check)\s+/i,'');if(!code)return;if(code.startsWith('PGT1:'))throw Error('Импорт QR-пакета доступен в графическом режиме');await sc.enqueue(code,'',false,true,true);$('pg41TTYOutput').textContent=(sc.agentMode==='agent'?$('pg34Result').textContent:$('m5CameraStatus').textContent+'\n'+(sc.last?.product?.NAME||''))+'\n'+(sc.agentRows?.length||0)+' строк ведомости';}
     setupLauncher(){
-        const namesForDesktop={winScanner:'Сканер',winEditor:'Накладная',winReconcile:'Сверка',winFiles:'Файлы',winSettings:'Настройки'};
+        const namesForDesktop={winScanner:'Сканер',winEditor:'Накладная',winReconcile:'Сверка',winFiles:'Файлы',winDb:'Базы и Формы',winSettings:'Настройки'};
         const layer=$('desktopIconsLayer'),icons=new Map([...layer.querySelectorAll('.desktop-icon[data-app]')].map(n=>[n.dataset.app,n]));
         const eyebrow=el('div','PHARMAGATE  /  STUDIO','pg-launch-eyebrow');layer.prepend(eyebrow);
         for(const [title,ids] of groupDefs){const section=el('section',null,'pg-launch-group');section.append(el('h3',title));for(const id of ids){const icon=icons.get(id);if(!icon)continue;icon.tabIndex=0;icon.setAttribute('role','button');icon.setAttribute('aria-label',namesForDesktop[id]||icon.textContent.trim().replace(/^[^А-Яа-яA-Za-z]+/u,'')||id);icon.title=icon.dataset.tooltipTitle||icon.innerText.trim();if(icon.firstElementChild)icon.firstElementChild.classList.add('pg41-rail-glyph');section.append(icon);}layer.append(section);}
@@ -582,7 +623,17 @@ export class StudioShell {
         for(const [id,n] of icons)if(!groupDefs.some(([,ids])=>ids.includes(id)))n.classList.add('pg-launch-legacy');
         layer.addEventListener('keydown',e=>{const n=e.target.closest('.desktop-icon');if(n&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.stopImmediatePropagation();this.app.openApp(n.dataset.app);}} ,true);
         const pipeline=$('pgPipeline');stageNames.forEach((name,i)=>{const b=button('',()=>this.app.openApp(stageWindows[i]),'pg-stage');const label=el('span',name,'pg-stage-label');label.dataset.pgShort=['Ввод','EDI','ФЛК','Сверка','ERP'][i];b.setAttribute('aria-label',name);b.append(el('span',String(i+1),'pg-stage-number'),label,el('small','Ожидает'));pipeline.append(b);});
-        $('pgNextAction').addEventListener('click',()=>{const {next}=workflow(this.bus.getState());const clean=document.body.dataset.pgComplexity==='clean';if(clean&&next.window==='winInspector'){this.app.openApp('winEditor');this.app._revalidateDocument(true);return;}if(clean&&next.window==='winDb'){this.run(async()=>{if(await this.dialogs.confirm('Для ERP нужен экспертный режим. Переключить интерфейс?')){this.setComplexity('expert');this.app.openApp('winDb');}});return;}this.app.openApp(next.window);if(next.action==='audit')this.app._revalidateDocument(true);else if(next.action==='reconcile'&&this.app.orderRecords.length)this.run(()=>this.app._runReconciliation(false));});
+        $('pgNextAction').addEventListener('click',()=>{
+            const {next}=workflow(this.bus.getState());
+            if(!this.canOpen(next.window)){
+                this.app.openApp('winEditor');
+                this.app.release?.reviewIssues();
+                return;
+            }
+            this.app.openApp(next.window);
+            if(next.action==='audit')this.app._revalidateDocument(true);
+            else if(next.action==='reconcile'&&this.app.orderRecords.length)this.run(()=>this.app._runReconciliation(false));
+        });
         $('pgHubUpload').addEventListener('click',()=> $('pgVfsInput').click());$('pgHubFiles').addEventListener('click',()=>this.app.openApp('winFiles'));
         $('pgVfsInput').addEventListener('change',e=>{const files=[...e.target.files];e.target.value='';this.run(async()=>{for(const file of files)await this.routeFile(file);});});
         $('pgShowDesktop').addEventListener('click',()=>{for(const w of document.querySelectorAll('.os-window:not(.minimized)'))this.app.minimizeApp(w.id);});
@@ -608,7 +659,7 @@ export class StudioShell {
         document.addEventListener('change',()=>queueMicrotask(()=>this.syncControls()));this.syncControls();
     }
     syncControls(){const state=this.app.kernel.getState(),hub=this.app.crossPlatform;if(!hub)return;$('pgControlSound').checked=state.audio_synth;$('pgControlVisual').checked=state.visual_fx;$('pgControlFlk').value=state.flk_live;$('pgControlTheme').value=hub.activeTheme;$('pgControlProfile').value=this.app.activeProfileKey;const opacity=Math.round(normalizeGlassOpacity(this.app.webos5?.opacity)*100);$('pgControlOpacity').value=String(opacity);$('pgControlOpacityValue').textContent=opacity+'%';$('pgSettingsPreview').textContent=`${hub.themeNames[hub.activeTheme]}${this.shell41==='modern-os'?' · непрозрачность '+opacity+'%':''} · ФЛК ${state.flk_live==='manual'?'вручную':state.flk_live==='realtime'?'сразу':'с задержкой'}`;}
-    searchSettings(value){const q=String(value).trim().toLowerCase(),root=$('pgSettingsResults');root.replaceChildren();root.hidden=!q;if(!q)return;for(const p of document.querySelectorAll('#winSettings .settings-panel')){const nav=document.querySelector(`#settingsNavTabs [data-tab="${p.id}"]`);if(!nav)continue;const matches=[...p.querySelectorAll('label,h2,h3,h4,button')].map(x=>x.textContent.trim()).filter(x=>x.length>0&&x.length<180&&x.toLowerCase().includes(q));if(nav.title.toLowerCase().includes(q)||nav.textContent.toLowerCase().includes(q)||matches.length){const b=button(nav.textContent.trim()+(matches.length?' · '+matches[0]:''),()=>{this.app.openSettingsTab(p.id);$('pgSettingsSearch').value='';this.searchSettings('');});root.append(b);}}if(!root.children.length)root.append(el('p','Не найдено. Попробуйте другое слово.'));}
+    searchSettings(value){const q=String(value).trim().toLowerCase(),root=$('pgSettingsResults');root.replaceChildren();root.hidden=!q;if(!q)return;for(const p of document.querySelectorAll('#winSettings .settings-panel')){const nav=document.querySelector(`#settingsNavTabs [data-tab="${p.id}"]`);if(!nav||!this.canUse(nav))continue;const matches=[...p.querySelectorAll('label,h2,h3,h4,button')].filter(n=>this.canUse(n)&&!n.closest('[data-ui-alias]')).map(x=>x.textContent.trim()).filter(x=>x.length>0&&x.length<180&&x.toLowerCase().includes(q));if(nav.title.toLowerCase().includes(q)||nav.textContent.toLowerCase().includes(q)||matches.length){const b=button(nav.textContent.trim()+(matches.length?' · '+matches[0]:''),()=>{this.app.openSettingsTab(p.id);$('pgSettingsSearch').value='';this.searchSettings('');});root.append(b);}}if(!root.children.length)root.append(el('p','Не найдено. Попробуйте другое слово.'));}
     editorChanged({initial=false}={}){const a=this.app,signature=JSON.stringify([a.records,a.schema,a.metaHeader,a.driver.id,a.activeFileName,a.activeProfileKey,this.editorDemo]);if(signature===this.editorSignature)return;this.editorSignature=signature;if(!initial)this.editorTouched=true;this.bus.editorChanged({records:a.records,format:a.driver.id,name:a.activeFileName,profile:a.activeProfileKey,demo:this.editorDemo});}
     auditPending(){const s=this.bus.getState().editor;if(s.format==='nakl'&&s.audit!=='pending')this.bus.publish('editor.audit',{revision:s.revision,audit:'pending',issues:0});}
     auditChanged(issues,pending){if(pending)return;const s=this.bus.getState();if(s.editor.format==='nakl'&&(s.editor.audit!==(issues.length?'issues':'valid')||s.editor.issues!==issues.length))this.bus.audit(issues,s.editor.revision);}
@@ -647,14 +698,13 @@ export class StudioShell {
     async classify(file){if(/\.(mdb|accdb|sqlite3?|db|pdf|html?|png|jpe?g|webp)$/i.test(file.name))return classifyStudioFile(file.name);try{const report=await UniversalImporter.importFile(file,file.name,null,{order:true});return classifyStudioFile(file.name,report);}catch(e){const info=classifyStudioFile(file.name);info.reason+=' · '+e.message;return info;}}
     folderOptions(){const list=this.nodes.filter(n=>n.kind==='folder'&&!isUnder(this.nodes,n.id,'trash'));return list.map(n=>({value:n.id,label:this.path(n.id)}));}
     path(id){const names=[],seen=new Set();while(id&&!seen.has(id)){seen.add(id);const n=this.nodes.find(x=>x.id===id);if(!n)break;names.unshift(n.name);id=n.parent;}return names.join(' / ');}
-    async routeFile(file,{preferred=null,existing=null}={}){if(this.routing)throw Error('Другой импорт ещё выполняется');this.routing=true;try{EdgeCaseGuard.file(file);if(!this.nodes.length)await this.refreshFiles();const info=await this.classify(file);if(preferred&&info.routes.some(r=>r.value===preferred))info.route=preferred;if(this.parent!=='root'&&!isUnder(this.nodes,this.parent,'trash')&&this.nodes.some(n=>n.id===this.parent))info.folder=this.parent;
+    async routeFile(file,{preferred=null,existing=null}={}){if(this.routing)throw Error('Другой импорт ещё выполняется');this.routing=true;try{EdgeCaseGuard.file(file);if(!this.nodes.length)await this.refreshFiles();const info=await this.classify(file);if(this.role!=='pro')info.routes=info.routes.filter(option=>option.value!=='erp');if(preferred&&info.routes.some(r=>r.value===preferred))info.route=preferred;if(this.parent!=='root'&&!isUnder(this.nodes,this.parent,'trash')&&this.nodes.some(n=>n.id===this.parent))info.folder=this.parent;
         const choice=await this.classifier.choose(file,info,this.folderOptions());if(!choice)return;const saved=existing||await this.archiveOriginal(file,{parent:choice.parent,meta:{route:choice.route,type:info.route==='registry'?'registry':info.route==='order'?'order':choice.route==='price'?'price':choice.route==='otkaz'?'otkaz':info.folder==='databases'?'database':'file',rows:info.count}});if(existing){if(existing.parent!==choice.parent)await this.vfs.move(existing.id,choice.parent);await this.vfs.metadata(existing.id,{route:choice.route});}await this.openRoute(file,choice.route,saved.id);return saved;
     }finally{this.routing=false;}}
-    async openRoute(file,route,id){const a=this.app;if(route==='archive'){a.openApp('winFiles');return;}if(route==='sqlite'){await this.previewSqlite(file);return;}if(route==='scanner'||route==='registry'){a.openApp('winScanner');await a.scanner.importFile(file,route==='registry',{archivedId:id});return;}if(route==='order'){const rep=await UniversalImporter.importFile(file,file.name,null,{order:true});ReconcilerService.reconcile(rep.mappedRecords,a.scannerReconciliationRows||a.records);a.orderRecords=rep.mappedRecords;await this.vfs.metadata(id,{type:'order',route:'order',rows:rep.mappedRecords.length});a.openApp('winReconcile');a._runReconciliation(false);return;}if(route==='erp'){const rows=await readCatalogFile(file,{chooseTable:names=>a.scanner.chooseTable(names)});if(!await this.prepareTransfer(rows,'Mini-ERP','Импортируется отдельная таблица, без изменения номенклатуры и остатков.'))return;const cols=[...new Set(rows.flatMap(Object.keys))].map(name=>({name,type:'text'}));await a._ensureErpReady();const result=await SQLiteWasmService.importAccessTable(file.name,{name:file.name,columns:cols,rowCount:rows.length},rows);a._erpAccessId=result.id;a._erpSqlResult=null;a._erpAccessOffset=0;a.openApp('winDb');a._showToast(`ERP: импорт ${result.rowCount} строк${result.persisted?'':' (только в памяти)'}`);return;}
+    async openRoute(file,route,id){const a=this.app;if(route==='archive'){a.openApp('winFiles');return;}if(route==='sqlite'||route==='access-lite'){a.openApp('winDb');a.accessLite.show();await a.accessLite.run(()=>a.accessLite.importFiles([file]));return;}if(route==='scanner'||route==='registry'){a.openApp('winScanner');await a.scanner.importFile(file,route==='registry',{archivedId:id});return;}if(route==='order'){const rep=await UniversalImporter.importFile(file,file.name,null,{order:true});ReconcilerService.reconcile(rep.mappedRecords,a.scannerReconciliationRows||a.records);a.orderRecords=rep.mappedRecords;await this.vfs.metadata(id,{type:'order',route:'order',rows:rep.mappedRecords.length});a.openApp('winReconcile');a._runReconciliation(false);return;}if(route==='erp'){const rows=await readCatalogFile(file,{chooseTable:names=>a.scanner.chooseTable(names)});if(!await this.prepareTransfer(rows,'Mini-ERP','Импортируется отдельная таблица, без изменения номенклатуры и остатков.'))return;const cols=[...new Set(rows.flatMap(Object.keys))].map(name=>({name,type:'text'}));await a._ensureErpReady();const result=await SQLiteWasmService.importAccessTable(file.name,{name:file.name,columns:cols,rowCount:rows.length},rows);a._erpAccessId=result.id;a._erpSqlResult=null;a._erpAccessOffset=0;a.accessLite?.showLegacy();a.openApp('winDb');a._showToast(`ERP: импорт ${result.rowCount} строк${result.persisted?'':' (только в памяти)'}`);return;}
         // Re-use established import and Access worker, rather than a second incompatible parser.
         a.openApp('winEditor');await a.loadFile(file,{direct:true,archivedId:id,requestedFormat:route==='edi'?'nakl':['price','otkaz'].includes(route)?route:null});
     }
-    async previewSqlite(file){await this.app._ensureErpReady();if(!SQLiteWasmService.SQL)throw Error('SQLite WASM недоступен');const db=new SQLiteWasmService.SQL.Database(new Uint8Array(await file.arrayBuffer()));try{const names=(db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")[0]?.values||[]).map(r=>r[0]);const table=await this.app.scanner.chooseTable(names);if(!table)return;const q='"'+table.replaceAll('"','""')+'"';const res=db.exec(`SELECT * FROM ${q} LIMIT 50`)[0];await this.dialogs.ask({title:`SQLite · ${table}`,message:`Только чтение. Первые ${res?.values.length||0} строк, поля: ${(res?.columns||[]).join(', ')}\n${(res?.values||[]).slice(0,10).map(r=>r.map(v=>String(v??'')).join(' | ')).join('\n').slice(0,5000)}`,submit:'Закрыть'});}finally{db.close();}}
     setupFiles(){const root=$('winFiles');$('pgVfsUpload').addEventListener('click',()=>$('pgVfsInput').click());$('pgVfsRefresh').addEventListener('click',()=>this.refreshFiles());for(const id of ['pgVfsSearch','pgVfsSort','pgVfsDirection','pgVfsTagFilter','pgVfsStatusFilter'])$(id).addEventListener(id==='pgVfsSearch'?'input':'change',()=>this.renderFiles());
         const act=(id,fn)=>$(id).addEventListener('click',()=>this.run(fn));act('pgVfsNewFolder',async()=>{const answer=await this.dialogs.ask({title:'Новая папка',fields:[{name:'name',label:'Имя папки'}],submit:'Создать'});if(answer)await this.vfs.createFolder(this.parent,answer.name);});act('pgVfsRename',async()=>{const n=this.selection();const answer=await this.dialogs.ask({title:'Переименовать',fields:[{name:'name',label:'Имя',value:n.name}],submit:'Сохранить'});if(answer)await this.vfs.rename(n.id,answer.name);});act('pgVfsMove',async()=>{const n=this.selection(),answer=await this.dialogs.ask({title:'Перемещение',fields:[{name:'parent',label:'Папка',value:n.parent,options:this.folderOptions().filter(x=>!isUnder(this.nodes,x.value,n.id))}],submit:'Переместить'});if(answer)await this.vfs.move(n.id,answer.parent);});act('pgVfsDelete',async()=>{const n=this.selection();const trash=isUnder(this.nodes,n.id,'trash');if(!await this.dialogs.confirm(trash?'Удалить окончательно, включая содержимое папки?':'Переместить в корзину?'))return;if(trash)await this.vfs.purge(n.id);else await this.vfs.trash(n.id);this.selected=null;});act('pgVfsRestore',()=>this.vfs.restore(this.selection().id));act('pgVfsTag',async()=>{const n=this.selection(),answer=await this.dialogs.ask({title:'Цветная метка',fields:[{name:'tag',label:'Метка',value:n.tag||'',options:Object.entries(colors).map(([value,label])=>({value,label}))}]});if(answer)await this.vfs.tag(n.id,answer.tag);});act('pgVfsOpen',()=>this.openNode(this.selection().id));act('pgVfsDownload',()=>this.download(this.selection().id));act('pgVfsRoute',async()=>{const n=await this.vfs.get(this.selection().id);if(n.kind!=='file'||!n.body)throw Error('Выберите файл');await this.routeFile(new File([n.body],n.name,{type:n.body.type}),{existing:n});});
         root.addEventListener('dragstart',e=>{const n=e.target.closest('[data-pg-file]');if(!n||!e.dataTransfer)return;e.dataTransfer.setData('application/x-pharmagate-vfs',n.dataset.pgFile);e.dataTransfer.effectAllowed='move';});

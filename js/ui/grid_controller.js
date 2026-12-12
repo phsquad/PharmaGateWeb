@@ -599,7 +599,14 @@ export class GridController {
                     const severity = issue.severity === 'CRITICAL' ? 'Исправьте' : issue.severity === 'WARNING' ? 'Проверьте' : 'Подсказка';
                     const name = fieldRules.get(fieldKey)?.userName || fieldKey;
                     element.title = `${severity} · ${name}. ${issue.userText}`;
+                    if(!element.dataset) return;
+                    element.dataset.flkStatus=issue.severity==='CRITICAL'?'⛔ Ошибка':issue.severity==='WARNING'?'⚠ Внимание':'ℹ Подсказка';
+                    element.setAttribute('aria-label',`${name}: ${cell.getValue()??''}. ${element.dataset.flkStatus}. ${issue.userText}`);
                 } else {
+                    if(element.dataset?.flkStatus){
+                        delete element.dataset.flkStatus;
+                        element.removeAttribute('aria-label');
+                    }
                     const field = fieldRules.get(fieldKey);
                     if (field) element.title = `${field.userName || field.name} (${fieldKey})`;
                 }

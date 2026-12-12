@@ -100,22 +100,12 @@ export function bindPrintForms(app){
         card.onclick=()=>open(kind,kind==='torg2'?'reconcile':source51);
         choices.append(card);
     }
-    for(const [selector,origin] of [['#pg40PrimaryTools','editor'],['#btnLoadOrderFile','editor'],['#m7ScannerProtocol','scanner']]){
-        const host=document.querySelector(selector);if(!host)continue;
-        const b=document.createElement('button');b.type='button';b.textContent='Печать А4';b.className='print-launch51';
-        b.onclick=()=>{
-            source51=origin;current=null;revision++;frame.srcdoc='';
-            $('m7PrintTitle').textContent='Выберите документ';
-            $('m7PrintStatus').textContent=origin==='scanner'?'Источник — сканы':'Источник — накладная и сверка';
-            $('m7DoPrint').disabled=true;
-            dialog.classList.add('choose51');
-            for(const card of choices.children)card.setAttribute('aria-pressed','false');
-            dialog.showModal();
-        };
-        if(origin==='editor'&&host.id==='pg40PrimaryTools')host.append(b);else host.after(b);
-    }
     const open=(kind,origin)=>{try{if(origin==='editor'&&app.studio?.editorDemo)throw Error('Учебный документ не предназначен для рабочих печатных форм.');if(origin==='editor'&&app.driver?.id!=='nakl')throw Error('Откройте накладную NAKL. Прайс и отказ не являются приходной накладной.');let data;if(kind==='torg2'){if(!app.orderRecords?.length)throw Error('Загрузите заказ.');data=app._runReconciliation(false);if(!discrepancyRows(data).length)throw Error('Нет расхождений.');}else {data=origin==='editor'?editorRows():scannerRows();if(!data.length)throw Error('Нет строк.');if(data.some(isDemo))throw Error('Удалите учебные строки перед печатью.');if(kind==='protocol'&&!protocolRows(data).length)throw Error('Нет позиций ЖНВЛП с исходными данными.');data=data.map(r=>({...r}));}const source=origin==='scanner'?'scanner':origin==='reconcile'&&app.scannerReconciliationRows?'scanner':'editor';current={kind,data,source,sourceRevision:app.studioBus?.getState()[source].revision,reconcileRevision:app.studioBus?.getState().reconcile.revision,id:globalThis.crypto?.randomUUID?.()||String(Date.now())};$('m7ManualPrices').hidden=kind==='torg2';$('m7PriceRows').replaceChildren();if(Array.isArray(data))data.forEach((r,i)=>{const label=document.createElement('label'),input=document.createElement('input');label.textContent=r.NAME||`Строка ${i+1}`;input.type='number';input.min='0';input.step='0.01';input.dataset.priceIndex=String(i);input.placeholder='Не задана';input.value=nonnegative(r.RETAIL_PRICE)??'';label.append(input);$('m7PriceRows').append(label);});const m=app.metaHeader||{}, first=Array.isArray(data)?data[0]||{}:{};$('m7DocNumber').value=origin==='editor'?(m.NDOC||first.NDOC||''):'';$('m7DocDate').value=origin==='editor'?(m.DATEDOC||first.DATEDOC||''):dateText();$('m7Supplier').value=first.SUPPLIER||'';$('m7Buyer').value='';$('m7Basis').value=kind==='torg2'?'Заказ '+(app.orderRecords[0]?.NUMZ||''):'';$('m7Markup').value='';$('m7RetailVat').value='';$('m7PriceOptions').hidden=kind==='torg2';$('m7PrintTitle').textContent=kind==='protocol'?'Протокол ЖНВЛП':kind==='torg2'?'Акт ТОРГ-2':'Ценники';if(origin!=='reconcile')source51=origin;
-        for(const card of choices.children)card.setAttribute('aria-pressed',String(card.dataset.form===kind));
+        choices.hidden=origin==='reconcile';
+        for(const card of choices.children){
+            card.hidden=card.dataset.form==='torg2';
+            card.setAttribute('aria-pressed',String(card.dataset.form===kind));
+        }
         dialog.classList.remove('choose51');
         if(!dialog.open)dialog.showModal();
         generate();}catch(err){if(dialog.open){fail(err);current=null;revision++;dialog.classList.add('choose51');}else app._showToast?.('Печать: '+err.message);}};

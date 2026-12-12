@@ -5,7 +5,7 @@
  * © 2026 Alexander Talents Agency. All Rights Reserved.
  */
 
-const CACHE_NAME = 'pharmagate-pwa-v2026.6.0';
+const CACHE_NAME = 'pharmagate-pwa-v2026.8.1';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -19,6 +19,10 @@ const ASSETS_TO_CACHE = [
     './css/vendor/tabulator_midnight.min.css',
     './js/app.js',
     './js/ui/studio_release.js',
+    './js/data/release_history.js',
+    './js/domain/access_lite_table.js',
+    './js/services/access_lite_storage.js',
+    './js/ui/access_lite.js',
     './js/services/demo_tour_service.js',
     './js/engine/window_engine.js',
     './js/ui/desktop_ux.js',

@@ -37,6 +37,21 @@ export class SmartHabitsEngine{
  reset(){const enabled=this.state.enabled;this.state=empty();this.state.enabled=enabled;this.persist();}
 }
 
+export const UI_ROLE_KEY='pg_ui_role';
+export const INCLUSIVE_KEY='pg_ui_inclusive';
+export const UI_ROLES=Object.freeze(['basic','staff','pro']);
+const roleFrom=(role,legacy)=>UI_ROLES.includes(role)?role:legacy==='expert'?'pro':'basic';
+export function readRole(storage){return roleFrom(safeGet(UI_ROLE_KEY,storage),readComplexity(storage));}
+export function legacyRole(role){return role==='pro'?'expert':'clean';}
+export function writeRole(role,storage){
+    const value=roleFrom(role,role);
+    safeSet(UI_ROLE_KEY,value,storage);
+    writeComplexity(legacyRole(value),storage);
+    return value;
+}
+export function readInclusive(storage){return safeGet(INCLUSIVE_KEY,storage)==='1';}
+export function writeInclusive(on,storage){safeSet(INCLUSIVE_KEY,on?'1':'0',storage);}
+
 export const UI_SHELLS=Object.freeze(['hub','app','modern-os','retro-os','tty-terminal']);
 export const UI_MODULES=Object.freeze(['winScanner','winEditor','winReconcile','winFiles','winSettings']);
 export const DEFAULT_COMMENTS=Object.freeze(['отгружено по ЦЦ','без бонуса','повторный визит']);
@@ -47,9 +62,29 @@ export function readShell(storage){const v=safeGet('pg_ui_shell',storage);return
 export function readUIPrefs(storage){return Object.fromEntries(Object.entries(PREFS).map(([k,vs])=>{const v=safeGet('pg_ui_'+k,storage);return [k,vs.includes(v)?v:vs[0]];}));}
 export function cleanComments(value){return [...new Set((Array.isArray(value)?value:[]).filter(v=>typeof v==='string').map(v=>clean(v)).filter(Boolean))].slice(0,20);}
 export function readComments(storage){try{return cleanComments(JSON.parse(safeGet('pg_quick_comments_v1',storage)||'null')||DEFAULT_COMMENTS);}catch{return [...DEFAULT_COMMENTS];}}
-export function portablePreferences(input){if(!input||input.version!==1)throw Error('Неизвестный пакет настроек');const prefs=Object.fromEntries(Object.entries(PREFS).map(([k,vs])=>[k,vs.includes(input.prefs?.[k])?input.prefs[k]:vs[0]]));return {version:1,shell:UI_SHELLS.includes(input.shell)&&input.shell!=='tty-terminal'?input.shell:'hub',complexity:input.complexity==='expert'?'expert':'clean',prefs,comments:cleanComments(input.comments),habits:normalizeHabits(input.habits)};}
-export function exportPreferences(habits,storage){return portablePreferences({version:1,shell:readShell(storage),complexity:readComplexity(storage),prefs:readUIPrefs(storage),comments:readComments(storage),habits:habits?.state});}
-export function importPreferences(input,habits,storage){const p=portablePreferences(input);for(const [k,v] of Object.entries(p.prefs))safeSet('pg_ui_'+k,v,storage);safeSet('pg_ui_shell',p.shell,storage);writeComplexity(p.complexity,storage);safeSet('pg_quick_comments_v1',JSON.stringify(cleanComments([...readComments(storage),...p.comments])),storage);habits?.merge(p.habits);return p;}
+export function portablePreferences(input){
+    if(!input||input.version!==1)throw Error('Неизвестный пакет настроек');
+    const prefs=Object.fromEntries(Object.entries(PREFS).map(([k,vs])=>[k,vs.includes(input.prefs?.[k])?input.prefs[k]:vs[0]]));
+    const role=roleFrom(input.role,input.complexity);
+    return {version:1,shell:UI_SHELLS.includes(input.shell)&&input.shell!=='tty-terminal'?input.shell:'hub',
+        complexity:legacyRole(role),...(UI_ROLES.includes(input.role)?{role}:{}),
+        ...(typeof input.inclusive==='boolean'?{inclusive:input.inclusive}:{}),
+        prefs,comments:cleanComments(input.comments),habits:normalizeHabits(input.habits)};
+}
+export function exportPreferences(habits,storage){
+    return portablePreferences({version:1,shell:readShell(storage),role:readRole(storage),inclusive:readInclusive(storage),
+        prefs:readUIPrefs(storage),comments:readComments(storage),habits:habits?.state});
+}
+export function importPreferences(input,habits,storage){
+    const p=portablePreferences(input);
+    for(const [k,v] of Object.entries(p.prefs))safeSet('pg_ui_'+k,v,storage);
+    safeSet('pg_ui_shell',p.shell,storage);
+    writeRole(roleFrom(p.role,p.complexity),storage);
+    if(typeof p.inclusive==='boolean')writeInclusive(p.inclusive,storage);
+    safeSet('pg_quick_comments_v1',JSON.stringify(cleanComments([...readComments(storage),...p.comments])),storage);
+    habits?.merge(p.habits);
+    return p;
+}
 export function effectiveDpi(choice,width){if(width<768)return 1;if(choice==='auto')return width>=2560?1.3:width>=1920?1.15:1;return PREFS.dpi.includes(choice)?Number(choice)/100:1;}
 export function resourcePolicy(shell,profile,visible=true,widgets=true){const modern=shell==='modern-os';return {effects:modern&&profile!=='eco',pulse:modern&&profile!=='eco'&&visible&&widgets,backgroundCamera:false};}
 export function capitalizeDoctor(value){return String(value??'').trim().replace(/(^|[\s-])([а-яёa-z])/giu,(_,sep,c)=>sep+c.toLocaleUpperCase('ru'));}

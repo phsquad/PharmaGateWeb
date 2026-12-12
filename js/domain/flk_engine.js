@@ -381,8 +381,9 @@ export class FLKEngine {
             const ndsRaw = out.NDS;
 
             const parsedNds = parseInt(ndsRaw, 10);
-            let nds = Number.isInteger(parsedNds) && String(ndsRaw ?? '').trim() !== '' ? parsedNds : 10;
-            if (rules.chkZeroVat && ((p2 > 0 && Math.abs(p2 - p2n) < 0.01) || (sumsnds === 0 && p2 > 0))) {
+            const explicitNds = Number.isInteger(parsedNds) && String(ndsRaw ?? '').trim() !== '';
+            let nds = explicitNds ? parsedNds : 10;
+            if (!explicitNds && rules.chkZeroVat && ((p2 > 0 && Math.abs(p2 - p2n) < 0.01) || (sumsnds === 0 && p2 > 0))) {
                 nds = 0;
             }
 

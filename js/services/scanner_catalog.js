@@ -228,14 +228,15 @@ export class GoogleAgentSheets {
         const sheets=new Map(meta.sheets.map(s=>[s.properties.title,s.properties.sheetId]));
         const requests=[];
         for(const {title,header,rows} of tables){
-            if(!/^[А-Яа-яЁё_]+$/.test(title))throw Error('Неверное имя листа');
+            if(typeof title!=='string'||!title.trim()||title.length>100||/[\[\]:*?\/\\\x00-\x1f]/.test(title))
+                throw Error('Укажите допустимое имя листа Google (до 100 символов).');
             let sheetId=sheets.get(title), values=[];
             if(sheetId==null){
                 if(readOnly) throw Error('В этой книге пока нет копии настроек');
                 sheetId=crypto.getRandomValues(new Uint32Array(1))[0]>>>1;
-                requests.push({addSheet:{properties:{title,sheetId,gridProperties:{frozenRowCount:1}}}});
+                requests.push({addSheet:{properties:{title,sheetId,gridProperties:{frozenRowCount:1,columnCount:Math.max(26,header.length),rowCount:Math.max(1000,rows.length+1)}}}});
             }else{
-                const range="'"+title+"'!"+(readOnly?'A:B':'1:1');
+                const range="'"+title.replaceAll("'","''")+"'!"+(readOnly?'A:B':'1:1');
                 values=(await request('/values/'+encodeURIComponent(range)+'?valueRenderOption=UNFORMATTED_VALUE')).values||[];
                 if(values.length && JSON.stringify(values[0])!==JSON.stringify(header))
                     throw Error('Другие столбцы на листе «'+title+'». Проверьте заголовок.');

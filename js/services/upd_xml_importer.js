@@ -15,14 +15,14 @@ import { DataMatrixParser, EncodingGuard } from '../engine/text_engine.js';
 export class UpdXmlImporter {
     static _decodeXmlEntities(str) {
         if (!str) return '';
-        return String(str)
-            .replace(/&quot;/g, '"')
-            .replace(/&apos;/g, "'")
-            .replace(/&lt;/g, '<')
-            .replace(/&gt;/g, '>')
-            .replace(/&amp;/g, '&')
-            .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(parseInt(dec, 10)))
-            .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+        const entities = {quot:'"', apos:"'", lt:'<', gt:'>', amp:'&'};
+        return String(str).replace(/&(quot|apos|lt|gt|amp|#\d+|#x[0-9a-f]+);/gi, (original, entity) => {
+            if (Object.hasOwn(entities,entity)) return entities[entity];
+            const hex = entity[1]?.toLowerCase() === 'x';
+            const code = Number.parseInt(entity.slice(hex ? 2 : 1), hex ? 16 : 10);
+            return code > 0 && code <= 0x10FFFF && (code < 0xD800 || code > 0xDFFF)
+                ? String.fromCodePoint(code) : original;
+        });
     }
 
     static _parseAttributes(attrStr) {
@@ -132,6 +132,26 @@ export class UpdXmlImporter {
                 metaHeader.RCV_INN = a.ИННЮЛ || '';
                 metaHeader.RCV_KPP = a.КПП || '';
             }
+        }
+
+        for(const [prefix,block] of [['SENDER',sellerBlock],['RCV',buyerBlock]]){
+            const address=block?.[1].match(/<АдрРФ\s+([^>]+)>/i);
+            if(!address)continue;
+            const attrs=this._parseAttributes(address[1]);
+            if(attrs.АдрТекст)metaHeader[prefix+'_ADDRESS']=attrs.АдрТекст;
+            if(attrs.КодРегион)metaHeader[prefix+'_REGION']=attrs.КодРегион;
+        }
+        const signerBlock=xmlText.match(/<Подписант(?:\s[^>]*)?>([\s\S]*?)<\/Подписант>/i)?.[1];
+        const signerName=signerBlock?.match(/<ФИО\s+([^>]+)>/i);
+        if(signerName){
+            const attrs=this._parseAttributes(signerName[1]);
+            for(const [field,key] of [['Фамилия','LAST'],['Имя','FIRST'],['Отчество','MIDDLE']])
+                if(attrs[field])metaHeader['SIGNER_'+key]=attrs[field];
+        }
+        const signerOrg=signerBlock?.match(/<ЮЛ\s+([^>]+)>/i);
+        if(signerOrg){
+            const position=this._parseAttributes(signerOrg[1]).Должн;
+            if(position)metaHeader.SIGNER_POSITION=position;
         }
 
         // Основание / Договор

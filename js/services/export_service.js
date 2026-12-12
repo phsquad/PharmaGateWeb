@@ -13,6 +13,7 @@
  */
 
 import { PharmaMath } from '../engine/pharma_math.js';
+import { decimal, vatRate } from '../engine/edge_case_guard.js';
 import { DateEngine } from '../engine/date_engine.js';
 import { DataMatrixParser, EncodingGuard } from '../engine/text_engine.js';
 
@@ -280,6 +281,66 @@ export class Torg12ExcelGenerator {
 // 3. ГЕНЕРАТОР XML УПД 970@ (ПРИКАЗ ФНС № ЕД-7-26/970@, WINDOWS-1251)
 // =========================================================================
 
+const UPD_PARTY_FIELDS = [
+    { name: 'SENDER_NAME', label: 'Продавец · наименование' },
+    { name: 'SENDER_INN', label: 'Продавец · ИНН (10 цифр)' },
+    { name: 'SENDER_KPP', label: 'Продавец · КПП (9 цифр)' },
+    { name: 'RCV_NAME', label: 'Покупатель · наименование' },
+    { name: 'RCV_INN', label: 'Покупатель · ИНН (10 цифр)' },
+    { name: 'RCV_KPP', label: 'Покупатель · КПП (9 цифр)' }
+];
+
+const UPD_OPTIONAL_FIELDS = [
+    ['SENDER_ADDRESS','Адрес продавца'],['SENDER_REGION','Код региона продавца'],
+    ['RCV_ADDRESS','Адрес покупателя'],['RCV_REGION','Код региона покупателя'],
+    ['CONTRACT_NUM','Номер договора'],['CONTRACT_DATE','Дата договора'],
+    ['SIGNER_LAST','Подписант · фамилия'],['SIGNER_FIRST','Подписант · имя'],
+    ['SIGNER_MIDDLE','Подписант · отчество'],['SIGNER_POSITION','Подписант · должность']
+];
+
+export function updHeaderFields(header) {
+    return [
+        ...UPD_PARTY_FIELDS.map(field=>({...field,value:header?.[field.name]})),
+        ...UPD_OPTIONAL_FIELDS.map(([name,label])=>({name,label,value:header?.[name],required:false}))
+    ];
+}
+
+export function validateUpdParties(header) {
+    const parties=Object.fromEntries(UPD_PARTY_FIELDS.map(({name})=>[name,String(header?.[name]??'').trim()]));
+    const invalid=UPD_PARTY_FIELDS.filter(({name})=>{
+        if(name.endsWith('_INN'))return !/^\d{10}$/.test(parties[name]);
+        if(name.endsWith('_KPP'))return !/^\d{9}$/.test(parties[name]);
+        return !parties[name];
+    });
+    if(invalid.length)throw Error('Заполните реквизиты УПД: '+invalid.map(field=>field.label).join('; ')+'.');
+    return parties;
+}
+
+function updTaxAmounts(row, rowNum) {
+    const rate=vatRate(row.NDS);
+    if(rate===null || (rate!=='exempt' && !Number.isFinite(rate)))
+        throw Error(`УПД, строка ${rowNum}: укажите ставку НДС 0, 5, 7, 10, 18, 20, 22 или «без НДС».`);
+    const qnt=decimal(row.QNT);
+    const price=decimal(row.PRICE2);
+    const sum=decimal(row.SUMSTR);
+    const tax=decimal(row.SUMSNDS);
+    if(!Number.isFinite(qnt)||qnt<=0||qnt!==Number(qnt.toFixed(3))||
+       [price,sum,tax].some(value=>value!==null&&(!Number.isFinite(value)||value<0))||
+       (price===null&&sum===null))
+        throw Error(`УПД, строка ${rowNum}: проверьте количество, цену и суммы.`);
+    const gross=PharmaMath.roundMoney(sum??qnt*price);
+    // An imported gross unit price is rounded to cents. Its maximum unit-rounding drift scales with quantity.
+    if(sum!==null&&price!==null&&Math.abs(qnt*price-gross)>0.005*qnt+0.005+1e-8)
+        throw Error(`УПД, строка ${rowNum}: количество, цена с НДС и сумма строки не согласованы.`);
+    if(!Number.isSafeInteger(Math.round(gross*100)))
+        throw Error(`УПД, строка ${rowNum}: сумма выходит за диапазон точного расчёта.`);
+    const net=PharmaMath.roundMoney(gross/(1+(rate==='exempt'?0:rate)/100));
+    const expected=PharmaMath.roundMoney(gross-net);
+    if(tax!==null&&PharmaMath.roundMoney(tax)!==expected)
+        throw Error(`УПД, строка ${rowNum}: НДС ${tax.toFixed(2)} не соответствует ставке и сумме строки (ожидается ${expected.toFixed(2)}). Исправьте сумму НДС.`);
+    return {qnt, gross, net, tax:expected, netPrice:PharmaMath.roundMoney(net/qnt), label:rate==='exempt'?'без НДС':rate+'%'};
+}
+
 export class UpdFns970Generator {
     /**
      * Генерация канонического XML-файла УПД (функция СЧФДОП, КНД 1115131)
@@ -298,19 +359,23 @@ export class UpdFns970Generator {
         const [y, m, d] = docDateIso.split('-');
         const docDateFns = `${d}.${m}.${y}`;
 
-        const sellerInn = String(metaHeader.SENDER_INN || '7700123456').replace(/\D/g, '').padEnd(10, '0').slice(0, 10);
-        const sellerKpp = String(metaHeader.SENDER_KPP || '770101001').replace(/\D/g, '').padEnd(9, '0').slice(0, 9);
-        const sellerName = escapeXml(String(metaHeader.SENDER_NAME || 'ООО «Поставщик»').trim());
-
-        const buyerInn = String(metaHeader.RCV_INN || '7711987654').replace(/\D/g, '').padEnd(10, '0').slice(0, 10);
-        const buyerKpp = String(metaHeader.RCV_KPP || '771101001').replace(/\D/g, '').padEnd(9, '0').slice(0, 9);
-        const buyerName = escapeXml(String(metaHeader.RCV_NAME || 'ООО «Аптечная Сеть»').trim());
-        const buyerPodrcd = escapeXml(String(metaHeader.PODRCD || (records[0] ? records[0].PODRCD : '001') || '001').trim());
-
-        const contractNum = escapeXml(String(metaHeader.CONTRACT_NUM || 'ДОГ-2026/01').trim());
-        const contractDateFns = escapeXml(
-            metaHeader.CONTRACT_DATE ? DateEngine.formatForUI(metaHeader.CONTRACT_DATE) : docDateFns
-        );
+        const parties = validateUpdParties(metaHeader);
+        const sellerInn = parties.SENDER_INN;
+        const sellerKpp = parties.SENDER_KPP;
+        const sellerName = escapeXml(parties.SENDER_NAME);
+        const buyerInn = parties.RCV_INN;
+        const buyerKpp = parties.RCV_KPP;
+        const buyerName = escapeXml(parties.RCV_NAME);
+        const buyerPodrcd = escapeXml(String(metaHeader.PODRCD ?? records[0]?.PODRCD ?? '').trim());
+        const addressXml = prefix => {
+            const address = String(metaHeader[prefix+'_ADDRESS']??'').trim();
+            const region = String(metaHeader[prefix+'_REGION']??'').trim();
+            return address && /^\d{2}$/.test(region)
+                ? `<Адрес><АдрРФ КодРегион="${region}" АдрТекст="${escapeXml(address)}"/></Адрес>` : '';
+        };
+        const contractNum = String(metaHeader.CONTRACT_NUM??'').trim();
+        const contractDate = DateEngine.formatForUI(metaHeader.CONTRACT_DATE);
+        const signer = ['SIGNER_LAST','SIGNER_FIRST','SIGNER_MIDDLE','SIGNER_POSITION'].map(key=>escapeXml(String(metaHeader[key]??'').trim()));
 
         // Генерация GUID и ИдФайл ФНС: ON_NSCHFDOPPR_{ИдПолуч}_{ИдОтпр}_{Дата}_{GUID}
         const guid = (crypto.randomUUID ? crypto.randomUUID() : 'A1B2C3D4-E5F6-7890-ABCD-EF1234567890').toUpperCase();
@@ -325,23 +390,7 @@ export class UpdFns970Generator {
 
         records.forEach((r, idx) => {
             const rowNum = idx + 1;
-            const qnt = PharmaMath.cleanDecimal(r.QNT, 1.0);
-            const p2 = PharmaMath.cleanDecimal(r.PRICE2, 0.0);
-            const p2n = PharmaMath.cleanDecimal(r.PRICE2N, 0.0);
-            const ndsVal = r.NDS !== undefined ? parseInt(r.NDS, 10) : 10;
-            const ndsRateStr = ndsVal === 0 ? "0%" : (ndsVal === 20 ? "20%" : "10%");
-
-            let sumstr = PharmaMath.cleanDecimal(r.SUMSTR, 0.0);
-            let sumsnds = PharmaMath.cleanDecimal(r.SUMSNDS, 0.0);
-
-            if (sumstr <= 0 && qnt > 0 && p2 > 0) {
-                const fin = PharmaMath.calculateLine(qnt, p2, ndsVal);
-                sumstr = fin.sumstr;
-                sumsnds = fin.sumsnds;
-            }
-
-            const sumNoNds = PharmaMath.roundMoney(sumstr - sumsnds);
-
+            const {qnt,gross:sumstr,net:sumNoNds,tax:sumsnds,netPrice:p2n,label:ndsRateStr}=updTaxAmounts(r,rowNum);
             totalSumWithNds += sumstr;
             totalNds += sumsnds;
             totalSumNoNds += sumNoNds;
@@ -355,24 +404,16 @@ export class UpdFns970Generator {
             const regPrcVal = PharmaMath.cleanDecimal(r.REGPRC, 0.0);
             const p1Val = PharmaMath.cleanDecimal(r.PRICE1, 0.0);
 
-            // Разбор КИЗов маркировки DataMatrix
-            let kizXml = '';
-            const rawCisArray = r.RAW_CIS_ARRAY || [];
-            const gtinVal = String(r.GTIN || '').trim();
-
-            if (Array.isArray(rawCisArray) && rawCisArray.length > 0) {
-                kizXml = '<НомСредИдент>';
-                rawCisArray.forEach(c => {
-                    const parsed = DataMatrixParser.parse(c);
-                    if (parsed.isValid && parsed.fullKiz) {
-                        kizXml += `<КИЗ>${escapeXml(parsed.fullKiz)}</КИЗ>`;
-                    }
-                });
-                kizXml += '</НомСредИдент>';
-            } else if (gtinVal && gtinVal.length === 14) {
-                const serPadded = serVal.padEnd(13, '0').slice(0, 13);
-                kizXml = `<НомСредИдент><КИЗ>01${escapeXml(gtinVal)}21${escapeXml(serPadded)}</КИЗ></НомСредИдент>`;
-            }
+            const sourceCodes = r.RAW_CIS_ARRAY ?? [];
+            if(!Array.isArray(sourceCodes))
+                throw Error(`УПД, строка ${rowNum}: проверьте список кодов маркировки.`);
+            const codes = sourceCodes.map(code=>{
+                const parsed = DataMatrixParser.parse(code);
+                if(!parsed.isValid||!parsed.fullKiz)
+                    throw Error(`УПД, строка ${rowNum}: исправьте исходный код маркировки.`);
+                return `<КИЗ>${escapeXml(parsed.fullKiz)}</КИЗ>`;
+            });
+            const kizXml = codes.length ? `<НомСредИдент>${codes.join('')}</НомСредИдент>` : '';
 
             tableRowsXml += `
       <СведТов НомСтр="${rowNum}" НаимТов="${nameXml}" ОКЕИ_Тов="796" КолТов="${qnt.toFixed(3)}" ЦенаТов="${p2n.toFixed(2)}" СтТовБезНДС="${sumNoNds.toFixed(2)}" НалСт="${ndsRateStr}" СумНал="${sumsnds.toFixed(2)}" СтТовУчНал="${sumstr.toFixed(2)}">
@@ -403,30 +444,24 @@ export class UpdFns970Generator {
         <ИдСв>
           <СвЮЛУч НаимОрг="${sellerName}" ИННЮЛ="${sellerInn}" КПП="${sellerKpp}"/>
         </ИдСв>
-        <Адрес>
-          <АдрРФ КодРегион="77" АдрТекст="г. Москва, ул. Центральная, д. 1"/>
-        </Адрес>
+        ${addressXml('SENDER')}
       </СвПрод>
       <СвПокуп>
         <ИдСв>
           <СвЮЛУч НаимОрг="${buyerName}" ИННЮЛ="${buyerInn}" КПП="${buyerKpp}"/>
         </ИдСв>
-        <Адрес>
-          <АдрРФ КодРегион="77" АдрТекст="г. Москва, ул. Аптечная, д. 10"/>
-        </Адрес>
+        ${addressXml('RCV')}
       </СвПокуп>
     </СвСчФакт>
     <ТаблСчФакт>${tableRowsXml}
       <ВсегоОпл СтТовБезНДСВсего="${totalSumNoNdsFormatted}" СумНалВсего="${totalNdsFormatted}" СтТовУчНалВсего="${totalSumFormatted}"/>
     </ТаблСчФакт>
-    <ОснДоверОргСост>
-      <ОснСчФ НаимОсн="Договор поставки" НомОсн="${contractNum}" ДатаОсн="${contractDateFns}"/>
-    </ОснДоверОргСост>
-    <Подписант ОблПолномоч="3" Статус="1" ОснПолн="Должностные обязанности">
-      <ЮЛ ИННЮЛ="${sellerInn}" НаимОрг="${sellerName}" Должн="Генеральный директор">
-        <ФИО Фамилия="Иванов" Имя="Иван" Отчество="Иванович"/>
+    ${contractNum ? `<ОснДоверОргСост><ОснСчФ НаимОсн="Договор поставки" НомОсн="${escapeXml(contractNum)}"${contractDate ? ` ДатаОсн="${escapeXml(contractDate)}"` : ''}/></ОснДоверОргСост>` : ''}
+    ${signer[0]&&signer[1]&&signer[3] ? `<Подписант ОблПолномоч="3" Статус="1" ОснПолн="Должностные обязанности">
+      <ЮЛ ИННЮЛ="${sellerInn}" НаимОрг="${sellerName}" Должн="${signer[3]}">
+        <ФИО Фамилия="${signer[0]}" Имя="${signer[1]}"${signer[2] ? ` Отчество="${signer[2]}"` : ''}/>
       </ЮЛ>
-    </Подписант>
+    </Подписант>` : ''}
   </Документ>
 </Файл>`;
 
@@ -443,33 +478,14 @@ export class UpdFns970Generator {
      * @returns {ArrayBuffer}
      */
     static encodeToWindows1251(str) {
-        const buf = new ArrayBuffer(str.length);
-        const bytes = new Uint8Array(buf);
-
-        for (let i = 0; i < str.length; i++) {
-            const code = str.charCodeAt(i);
-            if (code < 128) {
-                bytes[i] = code;
-            } else if (code >= 0x0410 && code <= 0x044F) {
-                // А-Я, а-я в Windows-1251 смещены на (0x0410 - 192)
-                bytes[i] = code - 0x0410 + 192;
-            } else if (code === 0x0401) {
-                bytes[i] = 168; // Ё
-            } else if (code === 0x0451) {
-                bytes[i] = 184; // ё
-            } else if (code === 0x2116) {
-                bytes[i] = 78;  // № -> N
-            } else if (code === 0x00AB) {
-                bytes[i] = 0xAB;
-            } else if (code === 0x00BB) {
-                bytes[i] = 0xBB;
-            } else if (code === 0x2014 || code === 0x2013) {
-                bytes[i] = 45;  // — -> -
-            } else {
-                bytes[i] = 63;  // '?'
-            }
-        }
-        return buf;
+        const decoder = new TextDecoder('windows-1251');
+        const alphabet = Array.from({length:256},(_,byte)=>decoder.decode(Uint8Array.of(byte)));
+        const map = new Map(alphabet.map((char,byte)=>[char,byte]));
+        map.delete('�');
+        const encoded = str.replace(/[^\x00-\x7f]/gu,char=>map.has(char)?char:`&#${char.codePointAt(0)};`);
+        const bytes = new Uint8Array(encoded.length);
+        for(let i=0;i<encoded.length;i++)bytes[i]=map.get(encoded[i]);
+        return bytes.buffer;
     }
 
     /**

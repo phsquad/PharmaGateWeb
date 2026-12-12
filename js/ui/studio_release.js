@@ -1,3 +1,4 @@
+import { APP_CONFIG } from '../engine/app_config.js';
 import { googleSheetTarget, summarizeCloudRows42 } from '../services/scanner_catalog.js';
 import { exportPreferences } from '../services/smart_habits_engine.js';
 import { UniversalImporter } from '../services/universal_importer.js';
@@ -48,37 +49,109 @@ function draft(title,text){
     return d;
 }
 
-function historyPage(app){
-    const d=panel('История изменений и Дорожная карта');
-    const tags=['Интерфейс и оболочки','Google Таблицы','Аптека и ФЛК','Сканер и ТСД'];
-    const releases=[
-        ['2026.6.0',[1,2,3],'Одна книга для всей смены','Обрабатывайте накладные пакетом, сохраняйте сводки в Google и собирайте претензии по результатам сверки.','Редактор','winEditor'],
-        ['2026.5.1',[0],'Оформление под вашу ОС','Выбирайте одну из шести тем, меняйте плотность и проверяйте результат в живом предпросмотре.','Оформление','winSettings'],
-        ['2026.5.0',[0,2],'От задачи к документу','Открывайте задачи из Хаба и проверяйте, какая доля заказа доставлена в штуках.','Сверка','winReconcile'],
-        ['2026.4.3',[1,3],'Вставка списков без склейки','Вставляйте номера из нескольких строк и проверяйте предупреждения до записи.','Сканкод','winScanner'],
-        ['2026.3.4',[3],'Телефон как терминал','Сканируйте упаковки телефоном и передавайте коды на рабочий компьютер.','Сканкод','winScanner']
-    ];
-    const filters=el('nav'), feed=el('div',null,'pg60-feed');
-    function show(i){
-        [...filters.children].forEach((b,k)=>b.setAttribute('aria-pressed',String(k===i+1)));
-        feed.replaceChildren();
-        for(const [v,ids,title,desc,name,id] of releases){
-            if(i>=0&&!ids.includes(i))continue;
-            const item=el('article');
-            item.append(el('strong',v),el('small',ids.map(k=>tags[k]).join(' · ')),el('h3',title),el('p',desc),
-                button(name+' →',()=>{d.close();app.openApp(id);if(id==='winSettings')app.openSettingsTab('tabPersonalization');}));
-            feed.append(item);
+function formatReleaseNotes(text){
+    const container=el('div',null,'pg70-release-notes');
+    let block=null;
+    let code=null;
+    for(const line of text.split('\n')){
+        if(line.startsWith('```')){
+            if(code){container.append(el('pre',code.join('\n')));code=null;}
+            else code=[];
+            block=null;
+            continue;
+        }
+        if(code){code.push(line);continue;}
+        if(!line.trim()){block=null;continue;}
+        const heading=line.match(/^#{1,6}\s+(.*)$/);
+        if(heading){
+            container.append(el('h4',heading[1]));
+            block=null;
+        }else if(/^[-*]\s+/.test(line)){
+            if(block?.tagName!=='UL'){block=el('ul');container.append(block);}
+            block.append(el('li',line.slice(2)));
+        }else if(line.startsWith('|')){
+            if(block?.tagName!=='PRE'){block=el('pre');container.append(block);}
+            block.append(line+'\n');
+        }else{
+            if(block?.tagName!=='P'){block=el('p');container.append(block);}
+            block.append((block.textContent?' ':'')+line);
         }
     }
-    ['Все',...tags].forEach((t,k)=>filters.append(button(t,()=>show(k-1))));
-    show(-1);
-    const plans=el('section');
-    for(const [v,text] of [['2026.7.0','Access Lite · Базы, карточки-формы и связи на любой ОС'],['2026.8.0','Календарь сроков годности, контроль скачков закупочных цен и студия ценников А4']]){
-        const card=el('article');
-        card.append(el('strong',v+' · В планах'),el('p',text));
-        plans.append(card);
+    if(code)container.append(el('pre',code.join('\n')));
+    return container;
+}
+
+async function historyPage(app){
+    const d=panel('История изменений и Дорожная карта');
+    d.classList.add('pg70-history');
+    const status=el('p','Загружаем историю…');
+    status.role='status';
+    d.append(status);
+    let history;
+    try{history=await import('../data/release_history.js');}
+    catch{
+        status.textContent='Не удалось открыть историю. Закройте окно и попробуйте ещё раз.';
+        return;
     }
-    d.append(filters,feed,el('h3','Дорожная карта · Roadmap'),plans);
+    if(!d.open)return;
+    const {RELEASE_CATEGORIES:tags,RELEASE_HISTORY:releases}=history;
+    const current=el('section',null,'pg70-release-current');
+    current.append(el('h3',APP_CONFIG.version+' · Текущая версия'),
+        el('p','Три роли интерфейса, единые панели действий и инклюзивный режим.'),
+        button('Открыть Базы и Формы →',()=>{d.close();app.openApp('winDb');app.accessLite?.show();}));
+    const filters=el('nav',null,'pg70-history-filters');
+    filters.setAttribute('aria-label','Категории релизов');
+    const feed=el('div',null,'pg60-feed');
+    const label=el('label','Поиск по истории релизов');
+    const search=el('input');
+    search.type='search';
+    search.placeholder='НДС, УПД, ТСД, Google, ФЛК, DBF';
+    label.append(search);
+    let selected=-1;
+    const normalize=text=>text.toLocaleLowerCase('ru').replaceAll('ё','е');
+    const items=releases.map(release=>{
+        const {version,date,dateSource,category,title,summary,notes,destination,source}=release;
+        const item=el('article');
+        const dateLabels={version:'Дата версии',notes:'Дата в заметках',archive:'Дата файла в архиве'};
+        const time=el('time',date.split('-').reverse().join('.'));
+        time.dateTime=date;
+        time.title=dateLabels[dateSource];
+        const meta=el('small');
+        meta.append(time,' · '+tags[category],dateSource==='archive'?' · дата файла':'');
+        const details=el('details');
+        details.append(el('summary','Полный список изменений'));
+        details.addEventListener('toggle',()=>{
+            if(!details.open||details.childElementCount>1)return;
+            details.append(el('p',source,'pg70-notes-source'),formatReleaseNotes(notes));
+        });
+        item.append(el('strong',version),meta,el('h3',title),el('p',summary),details,
+            button(destination.label+' →',()=>{
+                d.close();
+                app.openApp(destination.window);
+                if(destination.tab)app.openSettingsTab(destination.tab);
+            }));
+        feed.append(item);
+        return {item,category,text:normalize([version,date,tags[category],title,summary,notes].join(' '))};
+    });
+    function update(){
+        const words=normalize(search.value.trim()).split(/\s+/).filter(Boolean);
+        [...filters.children].forEach((b,k)=>b.setAttribute('aria-pressed',String(k===selected+1)));
+        let visible=0;
+        for(const {item,category,text} of items){
+            item.hidden=(selected>=0&&category!==selected)||!words.every(word=>text.includes(word));
+            if(!item.hidden)visible++;
+        }
+        status.textContent=visible?`Показано ${visible} из ${items.length}`:'Совпадений нет. Измените запрос или категорию.';
+    }
+    ['Все',...tags].forEach((tag,k)=>filters.append(button(tag,()=>{selected=k-1;update();})));
+    search.addEventListener('input',update);
+    status.remove();
+    const plans=el('section');
+    plans.append(el('h3','Дорожная карта'),
+        el('p','Календарь сроков годности, контроль скачков закупочных цен и студия ценников А4'));
+    d.append(current,label,filters,status,feed,plans);
+    update();
+    search.focus();
 }
 
 const appearance={
@@ -198,7 +271,7 @@ function installSteps(app,bar){
     const detail=el('div',null,'pg60-bar');
     detail.hidden=true;detail.role='status';
     bar.after(detail);
-    const label='Разобрать ошибки по шагам';
+    const label='Разбор ошибок по шагам';
     const start=button(label,()=>walk(0));
     bar.append(start);
     function walk(index){
@@ -219,17 +292,18 @@ function installSteps(app,bar){
             if(await focus())app.mainGrid.tabulator.getSelectedRows()[0]?.getCell(issue.field)?.edit?.();
         }),button('Далее →',()=>walk(index+1)),button('Закрыть',()=>detail.hidden=true));
     }
-    return ()=>{
+    const refresh=()=>{
         detail.hidden=true;
         const n=app.issues.filter(x=>x.rowIndex>0).length;
-        start.textContent=label+(n?' (1 из '+n+')':'');
+        start.textContent=label+(n?' ('+n+')':'');
     };
+    return {refresh,reviewIssues:()=>walk(0)};
 }
 
 export function installRelease(app){
     document.querySelectorAll('[data-history]').forEach(b=>b.onclick=()=>historyPage(app));
-    const cloudBar=el('div',null,'pg60-bar');
-    cloudBar.append(el('span','Книга из Сканкода · Google Таблицы'),button('Войти через Google',()=>$('pg37GoogleLogin').click()),
+    const cloudBar=el('div',null,'pg60-bar');cloudBar.dataset.uiMin='staff';
+    cloudBar.append(el('span','Книга из Сканкода · Google Таблицы'),button('Подключение Google',()=>app.studio.openScannerSettings('agent')),
         button('☁ Сохранить привычки в Google',()=>cloud(app,'backup')),button('⬇ Восстановить из Google',()=>cloud(app,'restore')));
     const auth=el('p');auth.role='status';
     const updateAuth=()=>auth.textContent=$('pg37GoogleStatus').textContent;
@@ -241,9 +315,14 @@ export function installRelease(app){
     $('winReconcile').querySelector('.pg50-steps').after(rec);
     const include=el('input'),label=el('label');include.type='checkbox';
     label.append(include,' Со строками');
-    editor.append(button('☁ Сохранить в Google Таблицу',()=>cloud(app,'invoice',include.checked)),label,
-        button('Выбрать несколько файлов',()=>$('fileInput').click()));
-    const refresh=installSteps(app,editor);refresh();
+    const exports=el('details',null,'pg40-disclosure pg81-cloud-actions');
+    exports.dataset.uiMin='staff';
+    exports.append(el('summary','УПД и Google'),button('Реквизиты УПД',async()=>{
+        if(await app.editUpdHeader())app._showToast('Реквизиты УПД сохранены.');
+    }),button('☁ Сохранить накладную в Google',()=>cloud(app,'invoice',include.checked)),label);
+    editor.append(exports);
+    const {refresh,reviewIssues}=installSteps(app,editor);refresh();
+    rec.dataset.uiMin='staff';
     rec.append(button('☁ Выгрузить расхождения и отказы в Google',()=>cloud(app,'report')),button('Сформировать претензию поставщику',()=>{
         const r=report(app),doc=(app.scannerReconciliationRows||app.records)[0]||{};
         const text=['Поставщику '+(doc.SUPPLIER||app.metaHeader?.SENDER_NAME||'________'),
@@ -255,9 +334,10 @@ export function installRelease(app){
         d.append(button('Подготовить акт ТОРГ-2',()=>{d.close();$('m7ReconcileTorg2').click();}));
     }));
     const free=button('',()=>{});free.dataset.freeNumbers='';free.hidden=true;
+    free.dataset.uiMin='staff';
     app.scanner.freeNumbersButton=free;
     $('pg39Preview').after(free);
-    $('pg34Visit').append(button('📊 Итог моего дня',()=>{
+    const daily=button('📊 Итог дня',()=>{
         const sc=app.scanner,agent=sc.agentVisit().agent.trim();
         sc.assertDraftSource42();
         const day=dailyVisits(sc.agentReady?sc.agentRegistry:[],sc.agentRows,agent);
@@ -265,6 +345,8 @@ export function installRelease(app){
         if(sum.invalidBonus)throw Error('Проверьте бонусы за день');
         draft('Итог моего дня',[agent+' · '+day.date,'Врачи / клиники — '+day.doctors,'Упаковки — '+sum.unique,
             'Сумма бонусов — '+sum.bonus.toLocaleString('ru-RU')+' ₽',sc.agentReady?'По снимку и местной ведомости':'Только местная ведомость'].join('\n'));
-    }));
-    return {refresh,batch:files=>batch(files,app.activeProfileKey).catch(e=>alert(e.message))};
+    });
+    daily.dataset.uiMin='staff';
+    $('pg34Visit').append(daily);
+    return {refresh,reviewIssues,batch:files=>batch(files,app.activeProfileKey).catch(e=>alert(e.message))};
 }
