@@ -597,14 +597,7 @@ export class PharmaGateWebOS {
 
         const syncStartMenuState = () => {
             const currentTheme = localStorage.getItem('pharmagate_theme') || 'fluent-dark';
-            const themeNames = {
-                'fluent-dark': 'Fluent Dark',
-                'macos': 'macOS Glass',
-                'pharma-light': 'Pharma Light',
-                'cyber-matrix': 'Cyber Matrix',
-                'retro-win95': 'Win95 / 2000',
-                'midnight-nebula': 'Midnight Nebula'
-            };
+            const themeNames = this.crossPlatform?.themeNames || {};
             const themeBadge = document.getElementById('startMenuThemeCurrentBadge');
             if (themeBadge) themeBadge.textContent = themeNames[currentTheme] || currentTheme;
 
@@ -2270,6 +2263,9 @@ export class PharmaGateWebOS {
             { title: "Реестр ЖНВЛП", field: "regprc", width: 120, hozAlign: "right", formatter: (c) => parseFloat(c.getValue() || 0).toFixed(2) }
         ];
         this._erpProductColumns = cols;
+        document.getElementById('erpGridContainer').onclick=e=>{
+            if(e.target.closest('[data-example-erp]'))document.querySelector('#winDb .samples51 button')?.click();
+        };
         try {
             this._erpGridBuilt = false;
             this.erpGrid = new window.Tabulator("#erpGridContainer", {
@@ -2277,7 +2273,7 @@ export class PharmaGateWebOS {
                 columns: cols,
                 layout: "fitDataFill",
                 height: "100%",
-                placeholder: "<div class='text-slate-400 py-8 text-center text-xs'>Таблица пуста.</div>"
+                placeholder: "<div class='erp-empty51'><strong>Здесь появятся товары</strong><button type='button' data-example-erp>Загрузить пример</button></div>" 
             });
             this.erpGrid.on('tableBuilt', () => { this._erpGridBuilt = true; this._refreshErpTable(document.getElementById('erpSearchInput')?.value || ''); });
         } catch (e) {
@@ -2826,6 +2822,7 @@ export class PharmaGateWebOS {
         const switchTab = (tabId) => {
             tabBtns.forEach(btn => {
                 const isCurrent = btn.getAttribute('data-tab') === tabId;
+                btn.setAttribute('aria-current',isCurrent?'page':'false');
                 if (isCurrent) {
                     btn.className = 'settings-tab-btn w-full px-3 py-2 rounded-xl text-left font-semibold text-xs flex items-center gap-2.5 transition-all bg-blue-600 text-white shadow-md shadow-blue-600/30';
                 } else {
@@ -2834,7 +2831,9 @@ export class PharmaGateWebOS {
             });
 
             panels.forEach(p => {
-                p.classList.toggle('hidden', p.id !== tabId);
+                p.hidden = p.id !== tabId;
+                p.classList.toggle('hidden', p.hidden);
+                if (!p.hidden) p.parentElement.scrollTop = 0;
             });
             this.crossPlatform?.playSound?.('click');
         };

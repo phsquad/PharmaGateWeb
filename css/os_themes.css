@@ -333,7 +333,7 @@ html body.pg-ux32.pg-studio-shell #pg41Tabs button:is(:hover,[aria-current=page]
  background:var(--pg-hover)!important;color:var(--pg-link)!important;border-color:var(--pg-border)!important;
 }
 html body.pg-ux32.pg-studio-shell[data-ui-shell=modern-os] #desktopArea .os-window{
- background:color-mix(in srgb,var(--pg-surface) calc(100% * clamp(.88,var(--pg41-modern-opacity,.94),.96)),transparent)!important;
+ background:color-mix(in srgb,var(--pg-surface) calc(100% * clamp(.88,var(--pg41-modern-opacity,.94),1)),transparent)!important;
  border-radius:16px!important;outline:1px solid var(--pg-border);outline-offset:-1px;
 }
 html body.pg-ux32.pg-studio-shell[data-ui-shell=modern-os] #desktopArea .os-window.active-window{
@@ -358,3 +358,127 @@ html body.pg-studio-shell #winSettings .pg-settings-live[hidden]{display:none!im
 #pgVfsEmpty:not([hidden]){display:grid;place-items:center;gap:12px;padding:24px}
 #pgVfsEmpty span{font-size:30px}
 #pgVfsEmpty button{padding:9px 16px;border-radius:8px;background:var(--pg-accent);color:#fff}
+
+/* 2026.5.1 | Tone, palette and application skin have independent lifecycles. */
+html[data-tone=light]{color-scheme:light;--pg-good:#126143;--pg-bad:#a32831;--pg-scroll-thumb:#939eae}
+html[data-tone=dark]{color-scheme:dark;--pg-good:#85e7af;--pg-bad:#ffadb5;--pg-scroll-thumb:#647081}
+html[data-palette=pharma-light], [data-theme=pharma-light]{--base:#f4f6f9;--paper:#fff;--lift:#eef2f6;--ink:#17202e;--quiet:#526076;--line:#d6dde5}
+html[data-palette=anthropic-warm], [data-theme=anthropic-warm]{--base:#f2eee5;--paper:#fffaf0;--lift:#f3ecdf;--ink:#342b24;--quiet:#665946;--line:#dacfbd}
+html[data-palette=office-classic], [data-theme=office-classic]{--base:#e2ebf5;--paper:#f9fcff;--lift:#e5effb;--ink:#132f52;--quiet:#405c78;--line:#b7cbe1}
+html[data-palette=obsidian-dark], [data-theme=obsidian-dark]{--base:#141619;--paper:#202328;--lift:#2b3037;--ink:#f4f5f7;--quiet:#b4becb;--line:#40464f}
+html[data-palette=nebula], [data-theme=nebula]{--base:#121127;--paper:#201e39;--lift:#312e50;--ink:#f6f3ff;--quiet:#ccc6e7;--line:#504c71}
+html[data-palette=matrix], [data-theme=matrix]{--base:#051510;--paper:#0b211a;--lift:#143529;--ink:#e0ffeb;--quiet:#a3d8bd;--line:#2c5742}
+html[data-accent=blue]{--action:#245ec7;--accent-light:#a4c8ff}
+html[data-accent=emerald]{--action:#066d52;--accent-light:#72e6bb}
+html[data-accent=amber]{--action:#985600;--accent-light:#ffd07a}
+html[data-accent=violet]{--action:#7141c3;--accent-light:#d3afff}
+html[data-accent=coral]{--action:#b93d30;--accent-light:#ffafa2}
+html[data-palette][data-tone]{
+ --pg-surface:var(--paper);--pg-desktop:var(--base);--pg-raised:var(--lift);--pg-text:var(--ink);--pg-muted:var(--quiet);--pg-border:var(--line);
+ --pg-accent:var(--action);--pg-link:var(--action);--pg-hover:color-mix(in srgb,var(--action) 10%,var(--paper));
+ --os-panel-bg:var(--paper);--os-window-solid:var(--paper);--os-text:var(--ink);--os-text-muted:var(--quiet);
+ --os-border:var(--line);--os-glass-bg:var(--paper);--os-glass-elevated:var(--lift);
+ --radius:10px;--pad:14px;--row:36px;--type:15px;accent-color:var(--action);background:var(--base);color:var(--ink)
+}
+html[data-palette][data-tone=dark]{--pg-link:var(--accent-light);--pg-hover:color-mix(in srgb,var(--accent-light) 14%,var(--paper))}
+html[data-radius="4"]{--radius:4px}
+html[data-radius="16"]{--radius:16px}
+html[data-palette][data-radius="4"]{--radius:4px}
+html[data-palette][data-radius="16"]{--radius:16px}
+html[data-palette][data-density=compact]{--pad:8px;--row:30px;--type:14px}
+html[data-palette][data-density=large]{--pad:20px;--row:44px;--type:16px}
+html[data-palette] body.pg-studio-shell{--pg-pad:var(--pad);color:var(--ink)}
+html[data-palette] body.pg-studio-shell :is(#pgMissionHub,#desktopArea,#pgDesktopViewport,#startMenu,#commandPaletteModal,dialog,.os-window){color:var(--ink)!important}
+html[data-palette] body.pg-studio-shell :is(#startMenu,dialog,.os-window,#commandPaletteModal>div,.pg41-card,.pg40-settings-card,.pg-mission-card,.pg41-task,.pg41-shell-card,.pg-resilience-card,.pg-sync-bar,.m5-panel,.m5-scan-bar,.pg34-panel,.pg39-modes,.pg-files-main,.pg-files-inspector,.pg50-nav,.pg50-steps,.pg50-empty){
+ background-color:var(--paper)!important;border-color:var(--line)!important;color:var(--ink)!important
+}
+html[data-palette] body.pg-studio-shell :is(#pgMissionHub,#desktopArea,#winSettings,#winScanner,dialog,#startMenu,#commandPaletteModal) :is(input:not([type=checkbox],[type=radio],[type=range],[type=color]),textarea,select){
+ background:var(--lift)!important;border-color:var(--line)!important;color:var(--ink)!important;border-radius:var(--radius)!important
+}
+html[data-palette] body.pg-studio-shell :is(input,textarea)::placeholder{color:var(--quiet)!important;opacity:1}
+html[data-palette] body.pg-studio-shell :is(.os-window,dialog,#startMenu,#pgMissionHub,#commandPaletteModal) :is([class*="bg-[#0"],[class*="bg-slate-9"],[class*="bg-slate-8"],.pg41-card,.pg40-settings-card,.m5-controls,.pg-resilience-card,#kernelDriverPanel,.pg34-quick,.pg34-fields,.pg-files-toolbar,.pg-file-filter,.pg-file-status,.m7-finance):not(button,input,select,.flk-warning,.flk-critical,.flk-info,.tabulator-cell,.win-header){
+ background:var(--paper)!important;border-color:var(--line)!important;color:var(--ink)!important
+}
+html[data-palette] body.pg-studio-shell :is(.os-window,dialog,#startMenu,#pgMissionHub,#commandPaletteModal) :is(.text-white,[class*="text-slate-"],[class*="text-blue-"],.m5-note,.pg-muted,.pg50-note):not(button,.tabulator-cell,.win-header *,[data-state=error],#m5ScanStatus,#pg34Result *){color:var(--ink)!important}
+html[data-palette] body.pg-studio-shell :is(.os-window,dialog,#pgMissionHub,#startMenu) :is(button,summary):not(.win-btn-close,.win-btn-min,.win-btn-max,.wp-card,.theme-card,.btn-accent-color,.win-header button,.pg41-task,.pg41-shell-card,.pg-tree-item,.pg-file-open,.pg34-result button){
+ border-radius:var(--radius)!important;border-color:var(--line)!important;color:var(--ink)!important;background:var(--lift)!important
+}
+html[data-palette] body.pg-studio-shell :is(#desktopArea,#pgMissionHub,#winSettings,#winScanner,dialog,#startMenu) button:is([aria-pressed=true],[aria-current=page],.pg-primary,.visit-next,.print-launch51,#pgVfsOpen,#pg39Submit,#pg34Push,#pg34Refresh,#btnOpenFile,#btnLoadOrderFile,#pg34Host,#m7DoPrint,.pg50-empty button,.samples51 button,.preview51 button):not(:disabled){
+ color:#fff!important;background:var(--pg-accent)!important;border-color:var(--pg-accent)!important
+}
+html[data-palette] body.pg-studio-shell :is(.os-window,dialog,#pgMissionHub) button:not(:disabled):hover{box-shadow:inset 0 0 0 2px var(--pg-link)!important}
+html[data-palette] body.pg-studio-shell #desktopArea :is(.os-window,.pg41-card,.pg40-settings-card,.pg-mission-card,#pg41TaskCards .pg41-task,.pg41-shell-card,.m5-panel,.pg34-panel,.pg39-modes,.m5-scan-bar,.pg41-preview,.pg34-result):not(.maximized){border-radius:var(--radius)!important}
+html[data-palette] body.pg-studio-shell :is(.pg-mission-card,.pg41-card,.pg40-settings-card,.m5-panel,.pg34-panel,.pg39-modes,.m5-scan-bar,#pg41TaskCards .pg41-task){padding:var(--pad)!important;font-size:var(--type)!important}
+html[data-palette] body.pg-studio-shell :is(#winSettings,#winScanner,#winFiles,#winEditor,#winReconcile,.pg41-card,dialog) :is(button,select,input:not([type=checkbox],[type=radio],[type=range])):not(.win-header *,[hidden]){min-height:var(--row);font-size:var(--type)}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings :is(aside,.settings-panel,.settings-panel>div,.settings-panel>section,.m5-controls,.pg-settings-search,#settingsNavTabs,#kernelDriverPanel,.pg41-card,.pg41-shell-card,.pg-resilience-card,.pg40-settings-card):not(.appearance-layout){
+ background:var(--paper)!important;color:var(--ink)!important;border-color:var(--line)!important
+}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings :is(h1,h2,h3,h4,label,p,small,strong,span,aside div,.pg50-note,.settings-panel div[class*="text-"]):not(button *,[data-state=error],.win-header *,#pg41StylePreview *,#activeThemeBadge){color:var(--ink)!important}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings :is(aside>div,.settings-panel .pg41-shell-mini,#activeThemeBadge){background:var(--lift)!important;color:var(--ink)!important;border-color:var(--line)!important}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings #settingsNavTabs button[data-tab]{background:transparent!important;color:var(--ink)!important;border:0!important;font-weight:500;line-height:1.3}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings #settingsNavTabs button[data-tab][aria-current=page]{background:var(--pg-hover)!important;color:var(--pg-link)!important;font-weight:700;box-shadow:inset 3px 0 var(--pg-link)!important}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings .pg41-shell-card[aria-pressed=true]{background:var(--pg-hover)!important;border-color:var(--pg-link)!important;color:var(--pg-link)!important}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings .settings-panel:is(.hidden,[hidden]),html[data-palette] body.pg-studio-shell #winSettings [hidden]{display:none!important}
+html[data-palette] body.pg-studio-shell #desktopArea .os-window .tabulator :is(.tabulator-header,.tabulator-col,.tabulator-footer,.tabulator-tableholder,.tabulator-table,.tabulator-row:not(.tabulator-selected),.tabulator-placeholder){
+ color:var(--ink)!important;background:var(--paper)!important;border-color:var(--line)!important
+}
+html[data-palette] body.pg-studio-shell #desktopArea .os-window .tabulator :is(.tabulator-header,.tabulator-col,.tabulator-footer){background:var(--lift)!important}
+html[data-palette] body.pg-studio-shell #desktopArea .os-window .tabulator .tabulator-row:is(:hover,.tabulator-selected){background:var(--pg-hover)!important;color:var(--ink)!important}
+html[data-palette] body.pg-studio-shell #desktopArea .tabulator .tabulator-cell:not(.flk-info,.flk-warning,.flk-critical){color:inherit!important;border-color:var(--line)!important;font-size:var(--type)}
+html[data-palette] body.pg-studio-shell #desktopArea :is(.pg-files-main,.pg34-table,.m5-table-scroll,.os-window) table :is(th,td):not(.flk-critical,.flk-info,.flk-warning){color:var(--ink);border-color:var(--line)}
+html[data-palette] body.pg-studio-shell #desktopArea :is(.pg-files-main,.pg34-table,.m5-table-scroll) table th{background:var(--lift)!important;color:var(--ink)!important}
+html[data-palette] body.pg-ux32.pg-studio-shell[data-ui-shell=modern-os] #desktopArea .os-window{
+ --m5-glass-opacity:clamp(.88,var(--pg41-modern-opacity,.96),1);
+ background:color-mix(in srgb,var(--paper) calc(100% * var(--m5-glass-opacity)),transparent)!important
+}
+html[data-palette] body.pg-ux32.pg-studio-shell[data-ui-shell=modern-os]:not(.wp-deep-space) :is(#pgDesktopViewport,#desktopArea){background:transparent!important}
+html[data-palette] body.pg-studio-shell.pg34-direct #winScanner :is(.pg34-panel,.pg39-modes,.m5-scan-bar,#pg38Settings,#pg42ScannerSheets,.pg40-dbbar,#pg34Ledger,#pg34Visit,#pg39Modes){background:var(--paper)!important;color:var(--ink)!important;border-color:var(--line)!important}
+html[data-palette] body.pg-studio-shell #winScanner :is(#pg34Ledger,#pg34Visit,.m5-scan-bar,#pg38Settings,#pg42ScannerSheets) :is(label,p,h3,small):not([data-state=error],.m5-expiry-critical,#pg34Result *){color:var(--ink)!important}
+html[data-palette] body.pg-studio-shell #winScanner #pg34Result:is([data-state=found],[data-state=new]) button{color:inherit!important;background:transparent!important;border-color:currentColor!important}
+/* Keep the swatch's name on the active surface. */
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings #themePickerContainer button.theme-card[data-theme]{
+ background:var(--pg-surface)!important;color:var(--pg-text)!important;border-color:var(--pg-border)!important
+}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings #themePickerContainer button.theme-card[aria-pressed=true]{background:var(--pg-hover)!important;color:var(--pg-link)!important}
+html[data-palette] body.pg-studio-shell #desktopArea .os-window .win-header{background:var(--lift)!important;color:var(--ink)!important;border-color:var(--line)!important}
+html[data-palette] body.pg-studio-shell #desktopArea .os-window .win-header :is(span,strong,div,button){color:var(--ink)!important}
+html[data-palette] body.pg-studio-shell #desktopArea .os-window.active-window .win-header{box-shadow:inset 0 -2px var(--pg-link)}
+html[data-palette] body.pg-studio-shell #desktopArea .os-window button :is(kbd,span[class*="text-"]){color:inherit!important}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings #pg41StylePreview button:not(.preview51 button){color:var(--ink)!important;background:var(--lift)!important}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings #pg41StylePreview button:after{content:none}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings #pg41StylePreview .preview51 button:after{content:' ◤'}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings #pg41StylePreview .preview51 button[data-cursor=crosshair]:after{content:' ⊕'}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings #pg41StylePreview .preview51 button[data-cursor=retro]:after{content:' ◩'}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings #pg41StylePreview .preview51 button{border:0!important;min-height:44px!important}
+html[data-palette] body.pg-studio-shell #pg41StylePreview:not([data-shell=modern-os]) .preview51 button{opacity:1}
+html[data-palette] body.pg-studio-shell #desktopArea #winFiles .pg-file-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+html[data-palette] body.pg-studio-shell #desktopArea #winFiles .pg-file-actions button{white-space:normal;overflow-wrap:anywhere;min-width:0;padding:7px 4px;font-size:13px}
+html[data-palette] body.pg-studio-shell #desktopArea #winFiles #pgVfsOpen{grid-column:1/-1;font-size:15px}
+html[data-palette] body.pg-studio-shell #desktopArea #winFiles #pgVfsMeta .file51{display:grid;place-items:center;margin:10px auto;width:70px;aspect-ratio:4/5;border-radius:var(--radius);background:var(--pg-hover);border:1px solid var(--line);font-size:18px;color:var(--pg-link)}
+html[data-palette] body.pg-studio-shell #winDb .erp-empty51{display:grid;justify-items:center;gap:14px;color:var(--ink);font-size:18px;pointer-events:auto}
+html[data-palette] body.pg-studio-shell #winDb .erp-empty51 button{padding:10px 18px;background:var(--action)!important;color:white!important}
+html[data-palette] body.pg-studio-shell #m7PrintDialog.choose51{height:fit-content!important;min-height:0!important;align-content:start}
+html[data-palette] body.pg-studio-shell #winScanner .visit-head button[aria-current=step]{background:var(--pg-hover)!important;color:var(--pg-link)!important;box-shadow:inset 0 -3px var(--pg-link)}
+html[data-palette] body.pg-studio-shell #pg41StylePreview .preview51{background-image:var(--wallpaper-preview,none)}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings #pg41StylePreview .preview51 button{border-radius:var(--radius)!important}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings #pg41StylePreview .preview51 button[data-cursor=large]:after{font-size:26px}
+html[data-palette] body.pg-studio-shell #desktopArea .os-window :is(.tabulator-header,.tabulator-row,.tabulator-cell){font-variant-numeric:tabular-nums}
+html[data-palette] body.pg-studio-shell #desktopArea .os-window .tabulator-col-content{padding-block:calc(var(--pad) * .55)}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings .pg41-shell-card[aria-pressed=true] span{color:inherit!important}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings .pg41-card .pg41-shell-card{border:1px solid var(--line)!important}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings .pg41-card .pg41-shell-card[aria-pressed=true]{border:2px solid var(--pg-link)!important}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings .settings-panel .pg50-note{color:var(--quiet)!important}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings .settings-panel .m5-controls :is(h3,p,label){color:var(--ink)!important}
+html[data-palette] body.pg-studio-shell #desktopArea #winSettings .settings-panel :is([class*="bg-blue-9"],[class*="bg-slate-7"],[class*="bg-emerald-9"],[class*="bg-amber-9"]):not(button,select){background:var(--lift)!important;color:var(--ink)!important}
+html[data-skin=macos] body.pg-studio-shell #desktopArea .win-header>div:has(>.win-btn-close){order:-1;flex-direction:row-reverse;gap:7px;margin-inline:8px}
+html[data-skin=macos] body.pg-studio-shell #desktopArea .win-header :is(.win-btn-close,.win-btn-max,.win-btn-min){border-radius:50%!important;width:14px!important;height:14px!important;min-height:14px!important;font-size:0!important;border:1px solid #0002!important}
+html[data-skin=macos] body.pg-studio-shell #desktopArea .win-header .win-btn-close{background:#ff675f!important}
+html[data-skin=macos] body.pg-studio-shell #desktopArea .win-header .win-btn-max{background:#30c76f!important}
+html[data-skin=macos] body.pg-studio-shell #desktopArea .win-header .win-btn-min{background:#ffbd44!important}
+html[data-skin=windows] body.pg-studio-shell #desktopArea .win-header{padding:5px 9px!important;border-bottom:1px solid var(--line)!important}
+html[data-skin=windows] body.pg-studio-shell #desktopArea .win-header :is(.win-btn-close,.win-btn-max,.win-btn-min){width:36px;border-radius:2px!important}
+html[data-skin=linux] body.pg-studio-shell #desktopArea .win-header{border-bottom:1px solid var(--line)!important;font-weight:650}
+html[data-skin=linux] body.pg-studio-shell #desktopArea .win-header .win-btn-close{background:var(--paper)!important;border:1px solid var(--line);border-radius:50%}
+html[data-skin=macos] body.pg-studio-shell #desktopArea #winFiles #pgVfsTree{background:color-mix(in srgb,var(--lift) 85%,transparent)!important;padding:16px}
+html[data-skin=windows] body.pg-studio-shell #desktopArea #winFiles .pg-files-toolbar{border-bottom:2px solid var(--action)!important}
+html[data-skin=linux] body.pg-studio-shell #desktopArea #winFiles #pgVfsTree{border-right:2px solid var(--line)}

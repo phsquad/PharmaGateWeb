@@ -36,12 +36,16 @@ export class CrossPlatformHub {
         this.audioEnabled = this._kernelState.audio_synth;
         this.soundVolume = parseFloat(localStorage.getItem('pharmagate_sound_volume') || '0.8');
         this.zoomLevel = parseFloat(localStorage.getItem('pharmagate_zoom_level') || '1.0');
-        this.activeTheme = localStorage.getItem('pharmagate_theme') || 'fluent-dark';
+        this.themeNames = Object.freeze({
+            'pharma-light':'Чистый день', 'anthropic-warm':'Тёплая бумага', 'office-classic':'Деловой офис',
+            'obsidian-dark':'Глубокий графит', nebula:'Ночная туманность', matrix:'Матрица'
+        });
+        this.activeTheme = localStorage.getItem('pharmagate_theme') || 'obsidian-dark';
         this.accentColor = localStorage.getItem('pharmagate_accent') || 'blue';
         this.autoDpiEnabled = localStorage.getItem('pharmagate_auto_dpi') === 'true';
         this.liteModeEnabled = !this._kernelState.visual_fx;
         this.autoLiteMode = localStorage.getItem('pharmagate_auto_lite_mode') !== 'false';
-        this.uiDensity = localStorage.getItem('pharmagate_ui_density') || 'standard';
+        this.uiDensity = ({normal:'standard',compact:'compact',large:'spacious'})[localStorage.getItem('pg_ui_density')] || localStorage.getItem('pharmagate_ui_density') || 'standard';
         this.startMenuCompact = localStorage.getItem('pharmagate_start_menu_compact') === 'true';
         this.startMenuScaleSync = localStorage.getItem('pharmagate_start_menu_sync') !== 'false';
         this.customWallpaper = localStorage.getItem('pharmagate_custom_wallpaper') || '';
@@ -107,6 +111,7 @@ export class CrossPlatformHub {
         if (this._initialized) return;
         this._initialized = true;
         this._applyOsPersona();
+        this.app.studio?.syncWorkspace?.();
         this._initSpotlightPalette();
         this._initClipboardPasteListener();
         this._initZoomAndDisplayControls();
@@ -153,6 +158,7 @@ export class CrossPlatformHub {
         this.configuredOs = persona;
         localStorage.setItem('pharmagate_os_persona', persona);
         this._applyOsPersona();
+        this.app.studio?.syncWorkspace?.();
         this._updateUiShortcutsBadges();
         this._renderSystemIndicators();
         this.playSound('click');
@@ -595,6 +601,13 @@ export class CrossPlatformHub {
     setUiDensity(density, showToast = true) {
         this.uiDensity = ['compact', 'standard', 'spacious'].includes(density) ? density : 'standard';
         localStorage.setItem('pharmagate_ui_density', this.uiDensity);
+        const choice={standard:'normal',compact:'compact',spacious:'large'}[this.uiDensity];
+        localStorage.setItem('pg_ui_density',choice);
+        document.documentElement.dataset.density=choice;
+        if(this.app.studio?.density51){
+            this.app.studio.density51.value=choice;
+            this.app.studio.syncWorkspace();
+        }
 
         document.documentElement.classList.remove('density-compact', 'density-spacious');
         if (this.uiDensity === 'compact') {
@@ -1500,6 +1513,7 @@ export class CrossPlatformHub {
     }
 
     setCustomWallpaper(urlOrData, showToast = true) {
+        queueMicrotask(()=>this.app.studio?.syncWorkspace?.());
         if (!urlOrData) return;
         this.customWallpaper = urlOrData;
         localStorage.setItem('pharmagate_custom_wallpaper', urlOrData);
@@ -1537,6 +1551,7 @@ export class CrossPlatformHub {
         validWps.forEach(w => document.body.classList.remove(`wp-${w}`));
         document.body.classList.add(`wp-${wpId}`);
         localStorage.setItem('pharmagate_wallpaper', wpId);
+        this.app.studio?.syncWorkspace?.();
 
         // Обновление бейджей и рамок карточек обоев
         document.querySelectorAll('.wp-card').forEach(card => {
@@ -1855,6 +1870,15 @@ export class CrossPlatformHub {
     // =========================================================================
 
     _initThemeAndAccentControls() {
+        for (const selector of ['.theme-card','.btn-quick-theme','.btn-start-theme']) {
+            const ids=selector==='.btn-start-theme'?['pharma-light','anthropic-warm','obsidian-dark']:Object.keys(this.themeNames);
+            document.querySelectorAll(selector).forEach((card,i)=>{
+                const id=ids[i];
+                card.dataset.theme=id;
+                card.textContent=this.themeNames[id];
+                card.title=this.themeNames[id];
+            });
+        }
         this.setTheme(this.activeTheme, false);
         this.setAccentColor(this.accentColor, false);
 
@@ -1876,15 +1900,21 @@ export class CrossPlatformHub {
     }
 
     setTheme(themeId, showToast = true) {
-        const validThemes = ['fluent-dark', 'macos', 'pharma-light', 'cyber-matrix', 'retro-win95', 'midnight-nebula'];
-        if (!validThemes.includes(themeId)) themeId = 'fluent-dark';
-
-        this.activeTheme = themeId;
-        this.app?.studio?.syncWorkspace?.();
-        localStorage.setItem('pharmagate_theme', themeId);
-
-        validThemes.forEach(t => document.documentElement.classList.remove(`theme-${t}`));
-        document.documentElement.classList.add(`theme-${themeId}`);
+        const aliases={'fluent-dark':'obsidian-dark','cyber-matrix':'matrix','midnight-nebula':'nebula',macos:'pharma-light','retro-win95':'office-classic'};
+        const themes=Object.keys(this.themeNames);
+        const id=aliases[themeId]||themeId;
+        themeId=themes.includes(id)?id:'obsidian-dark';
+        const root=document.documentElement;
+        for(const name of [...themes,...Object.keys(aliases)])root.classList.remove('theme-'+name);
+        root.classList.add('theme-'+themeId);
+        root.dataset.palette=themeId;
+        root.dataset.tone=themes.indexOf(themeId)<3?'light':'dark';
+        this.activeTheme=themeId;
+        localStorage.setItem('pharmagate_theme',themeId);
+        const studio=this.app?.studio;
+        if(showToast&&studio?.prefs41?.autoTheme==='on')studio.setPreference('autoTheme','off');
+        studio?.syncWorkspace?.();
+        document.querySelectorAll('[data-theme]').forEach(n=>n.setAttribute('aria-pressed',String(n.dataset.theme===themeId)));
 
         // Обновление карточек тем в интерфейсе
         document.querySelectorAll('.theme-card').forEach(card => {
@@ -1899,14 +1929,7 @@ export class CrossPlatformHub {
         });
 
         const activeBadge = document.getElementById('activeThemeBadge');
-        const themeNames = {
-            'fluent-dark': 'Fluent Dark',
-            'macos': 'macOS Glass',
-            'pharma-light': 'Pharma Light',
-            'cyber-matrix': 'Matrix Terminal',
-            'retro-win95': 'Win95 / 2000',
-            'midnight-nebula': 'Midnight Nebula'
-        };
+        const themeNames = this.themeNames;
         if (activeBadge) activeBadge.innerText = themeNames[themeId] || themeId;
 
         const quickThemeBadge = document.getElementById('quickWidgetThemeBadge');
@@ -1918,13 +1941,6 @@ export class CrossPlatformHub {
             btn.classList.toggle('bg-blue-600/30', isSel);
             btn.classList.toggle('text-white', isSel);
         });
-
-        // Если выбрана macOS тема - включаем macOS стиль кнопок окон
-        if (themeId === 'macos' && this.configuredOs !== 'macos') {
-            this.setOsPersona('macos');
-        } else if (themeId === 'retro-win95' && this.configuredOs !== 'windows') {
-            this.setOsPersona('windows');
-        }
 
         this.app.studio?.syncControls();
         if (showToast) {
@@ -1943,8 +1959,13 @@ export class CrossPlatformHub {
             cyan: { hex: '#0891b2', hover: '#0e7490', rgb: '8, 145, 178', name: 'Морская Бирюза' }
         };
 
-        const acc = accents[accentId] || accents.blue;
+        accents.coral={hex:'#c14436',hover:'#a5392e',rgb:'193, 68, 54',name:'Коралловый'};
+        if(accentId==='rose')accentId='coral';
+        if(!['blue','emerald','amber','violet','coral'].includes(accentId))accentId='blue';
+        const acc=accents[accentId];
+        document.documentElement.dataset.accent=accentId;
         this.accentColor = accentId;
+        this.app.studio?.syncWorkspace?.();
         localStorage.setItem('pharmagate_accent', accentId);
 
         document.documentElement.style.setProperty('--color-accent', acc.hex);
@@ -2365,14 +2386,7 @@ export class CrossPlatformHub {
 
         // Первичная синхронизация
         const quickThemeBadge = document.getElementById('quickWidgetThemeBadge');
-        const themeNames = {
-            'fluent-dark': 'Fluent Dark',
-            'macos': 'macOS Glass',
-            'pharma-light': 'Pharma Light',
-            'cyber-matrix': 'Matrix Terminal',
-            'retro-win95': 'Win95 / 2000',
-            'midnight-nebula': 'Midnight Nebula'
-        };
+        const themeNames = this.themeNames;
         if (quickThemeBadge) quickThemeBadge.innerText = themeNames[this.activeTheme] || this.activeTheme;
 
         const quickWidgetScaleVal = document.getElementById('quickWidgetScaleVal');
@@ -2586,7 +2600,7 @@ export class CrossPlatformHub {
         this._renderFlyoutCalendar(this.calCurrentYear, this.calCurrentMonth);
         this._updateClockTick();
         setInterval(() => {
-            if (!document.hidden) {this._updateClockTick();if(new Date().getSeconds()===0)this.app.studio?.applyAutoTheme41?.();}
+            if (!document.hidden) {this._updateClockTick();}
         }, 1000);
     }
 

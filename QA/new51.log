@@ -1,0 +1,13 @@
+✔ 5.1 | DOM identity and order (4.171389ms)
+✔ 5.1 | release and cache name (0.359242ms)
+✔ 5.1 | offline resources in original order (1.166571ms)
+✔ 5.1 | valid glass range (0.977576ms)
+✔ 5.1 | six palettes and five accent colors (0.568568ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 167.472881

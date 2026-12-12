@@ -1,3 +1,5 @@
+import { DbfDoctorEngine } from '../engine/dbf_doctor_engine.js';
+import { APP_CONFIG } from '../engine/app_config.js';
 import {terminalFrames} from '../services/phone_terminal_bridge.js';
 import {readComplexity,writeComplexity,HABIT_TOOLS,MAIN_STEPS,UI_SHELLS,UI_MODULES,safeGet,safeSet,readShell,readUIPrefs,effectiveDpi,resourcePolicy,readComments,cleanComments,exportPreferences,importPreferences,portablePreferences} from '../services/smart_habits_engine.js';
 import { EdgeCaseGuard } from '../engine/edge_case_guard.js';
@@ -91,11 +93,191 @@ export class StudioShell {
         this.setComplexity(readComplexity());this.renderHabits();
     }
     groupSettings(){
-        const root=$('settingsNavTabs'),buttons=new Map([...root.querySelectorAll('[data-tab]')].map(b=>[b.dataset.tab,b]));const defs=[['1. Оболочка, DPI и стиль',['tabPersonalization','tabDesktop','tabSounds']],['2. Нагрузка и привычки',['tabOptimization']],['3. Горячие клавиши',['tabShortcuts']],['4. Облако, Google Таблицы и ТСД',['tabCloud40']],['5. Аптека, ФЛК и система',['tabFlk','tabSystem','tabStorage','tabTime']]];const nav=el('div',null,'pg41-settings-tabs'),groups=[];root.prepend(nav);
-        const select=i=>{groups.forEach((g,j)=>{g.hidden=i!==j;nav.children[j].setAttribute('aria-current',i===j?'page':'false');});};
-        defs.forEach(([label,ids],i)=>{const g=el('section',null,'pg41-settings-subnav');groups.push(g);for(const id of ids){const b=buttons.get(id);if(b){g.append(b);b.addEventListener('click',()=>select(i));}}root.append(g);nav.append(button(label,()=>{select(i);this.app.openSettingsTab(ids[0]);},'pg40-control'));});
-        const original=this.app.openSettingsTab;this.app.openSettingsTab=id=>{const i=defs.findIndex(([,ids])=>ids.includes(id));if(i>=0)select(i);original(id);};select(0);
+        const root=$('settingsNavTabs');
+        const links=[...root.querySelectorAll('[data-tab]')];
+        const descriptions={tabPersonalization:'Оболочка, DPI и стиль',tabOptimization:'Нагрузка и привычки',tabShortcuts:'Горячие клавиши',tabCloud40:'Облако, Google Таблицы и ТСД',tabFlk:'Аптека, ФЛК и система'};
+        const names={tabPersonalization:'Оформление',tabDesktop:'Рабочий стол',tabSounds:'Звуки',tabOptimization:'Производительность',tabShortcuts:'Клавиши',tabCloud40:'Облако и ТСД',tabFlk:'Проверка документов',tabSystem:'Система и ОС',tabStorage:'Данные и сессии',tabTime:'Дата и время'};
+        for(const [id,name] of Object.entries(names)){
+            const link=links.find(b=>b.dataset.tab===id);
+            if(link){link.title=descriptions[id]||name;link.textContent=name;link.setAttribute('aria-current',id==='tabPersonalization'?'page':'false');root.append(link);}
+        }
         const habits=$('pg40HabitsEnabled').closest('label'),reset=$('pg40HabitsReset'),note=habits.nextElementSibling;const target=$('pg41HabitPins');target.before(habits);if(note?.tagName==='P')target.before(note);target.before(reset);const level=$('pg40ComplexitySettings').closest('label');$('tabSystem').prepend(level);
+    }
+    setupAppearance(){
+        const cp=this.app.crossPlatform, themes=Object.entries(cp.themeNames);
+        const first=$('tabPersonalization'), desktop=$('tabDesktop');
+        $('winSettings').querySelector('[data-release]').textContent='Версия: '+APP_CONFIG.version;
+        first.querySelector('.pg40-settings-card').remove();
+        first.querySelector('[data-m5-customization]').remove();
+        first.querySelector('.pg-settings-live')?.remove();
+        $('pg41AutoTheme').closest('label').querySelector('small').textContent='Дневная тема действует с 07:00 до 19:00.';
+        const themeBox=$('themePickerContainer').parentElement;
+        themeBox.classList.add('appearance51');
+        themeBox.querySelector('h3').textContent='Цвет и плотность';
+        themeBox.querySelector('p').textContent='Одна палитра для всех приложений.';
+        const panel=el('div',null,'choices51');
+        themeBox.append(panel);
+        const field=(key,title,values,initial,change)=>{
+            const label=el('label',title),select=el('select');
+            select.dataset.choice=key;
+            for(const [id,name] of values)select.add(new Option(name,id));
+            const chosen=initial||safeGet('pg_ui_'+key);
+            if(values.some(([id])=>id===chosen))select.value=chosen;
+            select.onchange=()=>{
+                safeSet('pg_ui_'+key,select.value);
+                change?.(select.value);
+                this.syncWorkspace();
+            };
+            label.append(select);panel.append(label);return select;
+        };
+        this.day51=field('day','Днём · с 07:00',themes.slice(0,3),null,()=>this.applyAutoTheme41());
+        this.night51=field('night','Ночью · с 19:00',themes.slice(3),null,()=>this.applyAutoTheme41());
+        this.accent51=field('accent','Акцент',[['blue','Синий'],['emerald','Изумрудный'],['amber','Янтарный'],['violet','Фиолетовый'],['coral','Коралловый']],cp.accentColor,v=>cp.setAccentColor(v,false));
+        this.radius51=field('radius','Углы',[['10','Сбалансированные · 10 px'],['4','Строгие · 4 px'],['16','Мягкие · 16 px']]);
+        this.density51=field('density','Плотность',[['normal','Обычная'],['compact','Компактная'],['large','Крупная']],
+            ({standard:'normal',compact:'compact',spacious:'large'})[cp.uiDensity],
+            value=>cp.setUiDensity(({normal:'standard',compact:'compact',large:'spacious'})[value],false));
+        const card=first.querySelector('.pg41-card');
+        card.querySelector('h2').textContent='Оформление и оболочка';
+        card.querySelector('p').textContent='При смене оболочки открытые документы сохраняются.';
+        const preview=$('pg41StylePreview');
+        const layout=el('div',null,'appearance-layout');
+        first.prepend(layout);
+        const controls=el('div',null,'appearance-main');
+        layout.append(controls,preview);
+        controls.append(themeBox,card);
+        panel.prepend($('pg41AutoTheme').closest('label'));
+        const glass=desktop.querySelector('[data-m5-glass]').closest('label');
+        glass.firstChild.textContent='Непрозрачность окон';
+        glass.classList.add('glass51');
+        const glassNote=glass.nextElementSibling;
+        if(glassNote?.classList.contains('pg50-note'))glassNote.remove();
+        const accent=desktop.querySelector('[data-m5-accent]').closest('label');
+        accent.hidden=true;
+        if(accent.nextElementSibling?.classList.contains('pg50-note'))accent.nextElementSibling.hidden=true;
+        panel.append(glass);
+        if(glass.nextElementSibling?.classList.contains('pg50-note'))glass.nextElementSibling.hidden=true;
+        const wp=$('wallpaperPickerContainer').closest('#tabPersonalization > div:not(.appearance-layout)');
+        if(wp){wp.classList.add('wallpapers51');controls.append(wp);}
+        const extra=el('details',null,'dpi51');
+        extra.append(el('summary','Дополнительные параметры масштаба'));
+        const zoom=$('scaleSlider').closest('#tabPersonalization > div:not(.appearance-layout)');
+        if(zoom){extra.append(zoom);controls.append(extra);}
+        const surface=el('div',null,'preview51');
+        preview.prepend(el('h3','Живой предпросмотр'),surface);
+        this.previewSurface=surface;
+        surface.append(el('strong','PharmaGate'),this.previewWindow,el('small','2 позиции  ·  Проверено'));
+        this.previewWindow.textContent='Открыть накладную';
+        this.applyAutoTheme41();
+    }
+    syncAppearance(){
+        if(!this.radius51)return;
+        const cp=this.app.crossPlatform,root=document.documentElement;
+        root.dataset.radius=this.radius51.value;
+        root.dataset.density=this.density51.value;
+        this.accent51.value=cp.accentColor;
+        const automatic=this.prefs41.autoTheme==='on';
+        this.day51.disabled=this.night51.disabled=!automatic;
+        const classic=this.shell41==='retro-os'||['matrix','nebula'].includes(cp.activeTheme);
+        const skin=classic?'linux':cp.configuredOs&&cp.configuredOs!=='auto'?cp.configuredOs:
+            this.shell41==='modern-os'?'macos':this.shell41==='app'?'windows':cp.getEffectiveOs();
+        root.dataset.skin=skin;
+        $('settingOsPersona').value=cp.configuredOs||'auto';
+        const modern=this.shell41==='modern-os';
+        const wp=document.querySelector('.wallpapers51');
+        const glass=$('winSettings').querySelector('.glass51');
+        glass.hidden=!modern;
+        if(wp)wp.hidden=!modern;
+        this.previewSurface.dataset.skin=skin;
+        this.previewSurface.querySelector('strong').textContent=({macos:'macOS',windows:'Windows',linux:'Linux'})[skin]+' · '+cp.themeNames[cp.activeTheme];
+        this.previewSurface.className='preview51 '+([...document.body.classList].find(c=>c.startsWith('wp-'))||'');
+        this.previewSurface.style.setProperty('--wallpaper-preview',modern?getComputedStyle(document.body.classList.contains('wp-deep-space')?$('desktopArea'):document.body).backgroundImage:'none');
+        this.previewSurface.querySelector('small').textContent=this.accent51.selectedOptions[0].text+' · '+this.density51.selectedOptions[0].text+' · '+this.radius51.value+' px';
+    }
+    setupModules(){
+        const summaries=[];
+        for(const id of ['winEditor','winReconcile']){
+            const win=$(id), nav=win.querySelector('.pg50-nav');
+            const total=el('output',null,'totals51');
+            win.querySelector('.win-resizer')?.before(total);
+            summaries.push(total);
+            const filter=el('input',null,'filter51');
+            if(id==='winEditor')$('gridSearchInput').addEventListener('input',e=>filter.value=e.target.value);
+            filter.type='search';filter.placeholder=id==='winEditor'?'Поиск в накладной':'Поиск расхождений';
+            filter.setAttribute('aria-label',filter.placeholder);
+            filter.oninput=()=>{
+                if(id==='winEditor'){
+                    $('gridSearchInput').value=filter.value;
+                    $('gridSearchInput').dispatchEvent(new Event('input',{bubbles:true}));
+                }else{
+                    const q=filter.value.toLowerCase();
+                    if(!q)this.app.reconcilerGrid?.clearFilter();
+                    else this.app.reconcilerGrid?.setFilter(row=>Object.values(row).some(v=>String(v).toLowerCase().includes(q)));
+                }
+            };
+            nav.querySelector('details').before(filter);
+            const inspect=el('aside',null,'inspect51');
+            inspect.append(el('strong',id==='winEditor'?'О накладной':'О поставке'),el('p'));
+            total.before(inspect);
+            nav.querySelector('details').before(button('Сводка',()=>win.classList.toggle('show51'),'inspect-toggle51'));
+        }
+        this.bus.subscribe(s=>{
+            for(const [i,out] of summaries.entries()){
+                const src=i&&s.reconcile.source==='scanner'?s.scanner:s.editor;
+                const f=src.finance;
+                out.textContent='Строки: '+src.rows+'   ·   Количество: '+(f.packages??'—')+'   ·   Сумма с НДС: '+rub(f.total.gross);
+                out.previousElementSibling.querySelector('p').textContent=out.textContent+' · '+(i?'Расхождений: '+s.reconcile.discrepancies:'Замечаний: '+s.editor.issues);
+            }
+        });
+        const samples=[
+            ['winSchema','Конструктор схем','Задайте поля DBF и длину каждого значения.'],
+            ['winSchema','DBF Doctor','Убедитесь, что значения помещаются в поля файла.'],
+            ['winDb','База товаров SQLite','Откройте базу или выберите таблицу для просмотра.'],
+            ['winInspector','Инспектор правок','Сравните исходные и предложенные значения.']
+        ];
+        for(const [index,[id,title,hint]] of samples.entries()){
+            const win=$(id);
+            let host=win.querySelector('.samples51');
+            if(!host){host=el('section',null,'samples51');win.querySelector('.pg50-nav').after(host);}
+            const card=el('div'),load=button('Загрузить пример',()=>this.run(()=>this.openSample51(index,title)));
+            card.append(el('strong',title),el('span',hint),load);
+            host.append(card);
+        }
+    }
+    async openSample51(index,title){
+        const dialog=el('dialog',null,'sample-dialog51'),table=el('table');
+        dialog.setAttribute('aria-label',title);
+        const row=(values,tag='td')=>{
+            const tr=el('tr');
+            for(const value of values)tr.append(el(tag,value));
+            table.append(tr);
+        };
+        let note='';
+        if(index<2){
+            const fields=[{name:'NAME',length:4,type:'C'},{name:'QNT',type:'N',length:8,decimal:0}];
+            const data=[{NAME:'Аптека',QNT:12}];
+            const report=DbfDoctorEngine.analyzeSchemaVsData({fields},data);
+            row(['Поле','Тип','Лимит','Занято','Рекомендация'],'th');
+            for(const f of report)row([f.fieldName,f.type,f.currentLength,f.maxActualLength,f.recommendedLength]);
+            note='В строке «Аптека» шесть байтов в CP866. Для NAME выделено четыре. DBF Doctor предлагает ширину с запасом.';
+        }else if(index===2){
+            await this.app._ensureErpReady();
+            const temp=new SQLiteWasmService.SQL.Database();
+            try{
+                const [result]=temp.exec("SELECT 'Аптека № 1' AS Точка, 2 AS Количество, 200 AS Цена, 2*200 AS Сумма UNION ALL SELECT 'Аптека № 2', 4, 150, 4*150");
+                row(result.columns,'th');
+                result.values.forEach(values=>row(values));
+            }finally{temp.close();}
+            note='Запрос выполнен в отдельной временной базе. Сумма равна количеству, умноженному на цену.';
+        }else{
+            row(['Поле','Сейчас','Предложение'],'th');
+            row(['Название','  Товар   № 1 ','Товар № 1']);
+            row(['Количество','2,00','2']);
+            note='Проверьте, что при удалении лишних пробелов и округлении не потерялось значение.';
+        }
+        dialog.append(el('h2',title+' · Учебный пример'),el('p',note),table,el('small','Рабочие данные не меняются.'),button('Вернуться',()=>dialog.close()));
+        dialog.onclose=()=>dialog.remove();
+        document.body.append(dialog);dialog.showModal();
     }
     setupWorkspace(){
         const tasks=[
@@ -170,7 +352,7 @@ export class StudioShell {
         const toggleTheme=button('Сменить тему',()=>{
             this.setPreference('autoTheme','off');
             const cp=this.app.crossPlatform;
-            cp.setTheme(cp.activeTheme==='pharma-light'?'fluent-dark':'pharma-light');
+            cp.setTheme(document.documentElement.dataset.tone==='light'?this.night51.value:this.day51.value);
         });
         this.previewTheme=toggleTheme;
         preview.replaceChildren(this.previewLabel,this.previewWindow,$('pgSettingsPreview'),toggleTheme,el('small','Нажмите на накладную, чтобы открыть редактор.'));
@@ -218,18 +400,20 @@ export class StudioShell {
                 (input.closest('label')||input).after(el('small',text,'pg50-note'));
             }
         }
+        this.setupAppearance();this.setupModules();
         window.addEventListener('resize',()=>this.syncWorkspace());
         this.syncWorkspace();this.updateSteps(this.bus.getState());
     }
     syncWorkspace(){
         if(!this.previewWindow)return;
+        this.syncAppearance();
         const {font,cursor,dpi,resource}=this.prefs41;
         const value=id=>$(id).selectedOptions[0]?.textContent;
         const theme=this.app.crossPlatform.activeTheme;
         const scale=effectiveDpi(dpi,window.innerWidth);
         this.app.webos5?.syncControls();this.syncControls();
-        this.previewTheme.hidden=['retro-os','tty-terminal'].includes(this.shell41);
-        this.previewTheme.textContent=theme==='pharma-light'?'Включить тёмную тему':'Включить светлую тему';
+        this.previewTheme.hidden=this.shell41==='tty-terminal';
+        this.previewTheme.textContent=document.documentElement.dataset.tone==='light'?'Включить тёмную тему':'Включить светлую тему';
         this.previewLabel.textContent=[value('pg41ShellSelect'),value('pg41Font'),value('pg41Cursor'),Math.round(scale*100)+'%',value('pg40ComplexitySettings'),value('pg41Resource')].join(' · ');
         this.previewWindow.style.setProperty('--mini-scale',scale);
         this.previewWindow.dataset.cursor=cursor;
@@ -242,7 +426,7 @@ export class StudioShell {
         const modern=this.shell41==='modern-os';
         const clean=document.body.dataset.pgComplexity==='clean';
         $('pg40Widgets').setAttribute('aria-expanded',String(modern&&(clean?!document.body.classList.contains('pg50-widgets-off'):document.body.classList.contains('pg40-widgets-open'))));
-        $('pg41AutoTheme').disabled=['retro-os','tty-terminal'].includes(this.shell41);
+        $('pg41AutoTheme').disabled=this.shell41==='tty-terminal';
         $('wallpaperPickerContainer').hidden=!modern;
         $('chkShowDesktopIcons').disabled=!['modern-os','retro-os'].includes(this.shell41);
         this.applyStyleContext41();
@@ -350,7 +534,7 @@ export class StudioShell {
     applyShell41(id,confirmed=false){if(!UI_SHELLS.includes(id)||id==='tty-terminal'&&!confirmed)return false;const prev=this.shell41;if(prev==='modern-os'&&id!==prev)this.app.webos5?.capture();if(id==='tty-terminal'&&(this.app.scanner.agentBusy||this.app.scanner.agentPushInFlight||this.app.scanner.agentScanInFlight)){this.app._showToast('Дождитесь окончания операции Сканкода');return false;}if(id!==prev)this.app.scanner.stopCamera();if(id==='tty-terminal'){this.lastGraphic41=prev==='tty-terminal'?'hub':prev;this.app.scanner.terminal?.close();}else this.lastGraphic41=id;
         this.app.windowEngine?.cancel();this.app._cancelShortcutCapture41?.();this.shell41=id;safeSet('pg_ui_shell',id);document.body.dataset.uiShell=id;document.documentElement.dataset.uiShell=id;$('pg41ShellSelect').value=id;for(const b of $('pg41ShellCards').children)b.setAttribute('aria-pressed',String(b.dataset.shellChoice===id));$('pg41Terminal').hidden=id!=='tty-terminal';
         if(id==='tty-terminal'){this.ttySelect41(0);$('pg41TTYInput').focus();}else if(prev==='tty-terminal')$('pg41ShellSelect').focus();
-        if(prev!==id){if(prev!=='retro-os'&&prev!=='tty-terminal')safeSet('pg41_theme_'+prev,this.app.crossPlatform.activeTheme);if(id==='retro-os')this.app.crossPlatform.setTheme('retro-win95',false);else if(id!=='tty-terminal'){const theme=safeGet('pg41_theme_'+id)||(id==='app'?'pharma-light':prev==='retro-os'?'fluent-dark':this.app.crossPlatform.activeTheme);this.app.crossPlatform.setTheme(theme,false);}}this.applyAutoTheme41();this.app.webos5?.syncControls();
+        this.applyAutoTheme41();this.app.webos5?.syncControls();
         const active=document.querySelector('.os-window.active-window:not(.minimized)')?.id||document.querySelector('.os-window:not(.minimized)')?.id||'';for(const w of document.querySelectorAll('.os-window:not(.minimized)'))this.tabIds41.add(w.id);this.app.desktopUX.updateMobileFocus(active);this.app.desktopUX.last='';this.app.desktopUX.schedule();this.governor41?.sync();this.syncWorkspace();this.app._renderShortcutsSettings?.();this.app.shortcuts.syncUiBadges();this.renderShellTabs41();this.updateStatus41();return true;
     }
     setPreference(key,value){
@@ -366,12 +550,20 @@ export class StudioShell {
         if(Math.abs(cp.zoomFactor-n)>.001)cp.applyZoom(n,false,true);
         this.app.desktopUX.schedule();
     }
-    applyAutoTheme41(){if(this.prefs41?.autoTheme!=='on'||['retro-os','tty-terminal'].includes(this.shell41))return;const h=new Date().getHours(),theme=h>=7&&h<19?'pharma-light':'fluent-dark';if(this.app.crossPlatform.activeTheme!==theme)this.app.crossPlatform.setTheme(theme,false);}
+    applyAutoTheme41(){
+        clearTimeout(this.themeTimer);
+        if(this.prefs41?.autoTheme!=='on'||!this.day51)return;
+        const now=new Date(),h=now.getHours(),next=new Date(now);
+        const theme=h>=7&&h<19?this.day51.value:this.night51.value;
+        if(this.app.crossPlatform.activeTheme!==theme)this.app.crossPlatform.setTheme(theme,false);
+        next.setHours(h<7?7:h<19?19:31,0,0,0);
+        this.themeTimer=setTimeout(()=>this.applyAutoTheme41(),next-now+100);
+    }
     applyPrefs41(){for(const [k,id] of Object.entries(preferenceFields))$(id).value=this.prefs41[k];document.body.dataset.pg41Font=this.prefs41.font;document.body.dataset.pg41Cursor=this.prefs41.cursor;document.body.dataset.pg41Resource=this.prefs41.resource;this.applyDpi41();this.applyAutoTheme41();this.governor41?.sync();this.syncWorkspace();this.updateStatus41();}
-    applyStyleContext41(){if(!this.shell41Ready||!$('pg41StyleHint'))return;const modern=this.shell41==='modern-os';$('pg41StyleHint').textContent=modern?'Обои и прозрачность доступны в Modern OS (88–96%).':'Обои и прозрачность не используются. Выберите Modern OS, чтобы их настроить.';for(const n of document.querySelectorAll('#wallpaperPickerContainer button,#wallpaperPickerContainer [data-wallpaper], [data-m5-glass],#pgControlOpacity,[data-m5-motion]')){n.disabled=!modern||(n.matches('[data-m5-motion]')&&!this.app.kernel.getState().visual_fx);if(n.matches('[data-m5-glass],#pgControlOpacity'))n.max='96';n.setAttribute('aria-disabled',String(n.disabled));}const wallpaper=$('wallpaperPickerContainer');if(wallpaper)wallpaper.inert=!modern;}
+    applyStyleContext41(){if(!this.shell41Ready||!$('pg41StyleHint'))return;const modern=this.shell41==='modern-os';$('pg41StyleHint').textContent=modern?'Обои и прозрачность доступны в Modern OS (88–100%).':'Обои и прозрачность не используются. Выберите Modern OS, чтобы их настроить.';for(const n of document.querySelectorAll('#wallpaperPickerContainer button,#wallpaperPickerContainer [data-wallpaper], [data-m5-glass],#pgControlOpacity,[data-m5-motion]')){n.disabled=!modern||(n.matches('[data-m5-motion]')&&!this.app.kernel.getState().visual_fx);if(n.matches('[data-m5-glass],#pgControlOpacity'))n.max='100';n.setAttribute('aria-disabled',String(n.disabled));}const wallpaper=$('wallpaperPickerContainer');if(wallpaper)wallpaper.inert=!modern;}
     goHome41(){if(this.shell41==='tty-terminal')return;if(this.app.kernel.getState().zen_focus)this.app.kernel.setDriver('zen_focus',false);if(this.focus41){this.focus41=false;document.body.classList.remove('pg41-focus');$('pg41Focus').setAttribute('aria-pressed','false');}this.homeTransition41=true;try{for(const w of document.querySelectorAll('.os-window:not(.minimized)'))this.app.minimizeApp(w.id);}finally{this.homeTransition41=false;}this.app.desktopUX.updateMobileFocus('');this.app.desktopUX.last='';this.app.desktopUX.schedule();this.renderShellTabs41();}
     onWindow41(id,closed=false){if(!this.shell41Ready)return;if(closed)this.tabIds41.delete(id);else if(id){this.tabIds41.add(id);if(!this.homeTransition41&&UI_MODULES.includes(id)&&$(id)?.classList.contains('active-window'))safeSet('pg41_last_module',id);}this.renderShellTabs41();this.governor41?.sync();this.updateStatus41();}
-    renderShellTabs41(){if(!this.shell41Ready)return;const nav=$('pg41Tabs'),single=['hub','app'].includes(this.shell41);nav.hidden=!single;const active=document.querySelector('.os-window.active-window:not(.minimized)')?.id;const signature=JSON.stringify([this.shell41,active,[...this.tabIds41],readComplexity()]);if(this.tabsSignature41===signature)return;this.tabsSignature41=signature;nav.replaceChildren();if(!single)return;nav.append(button('⌂ Главная',()=>this.goHome41(),'pg40-control'));const ids=this.shell41==='app'?[...new Set([...UI_MODULES,...this.tabIds41])]:UI_MODULES;for(const id of ids){const win=$(id);if(!win)continue;const label=this.modules41.find(m=>m.id===id)?.label||win.querySelector('.win-title')?.textContent?.trim()||id;const b=button(label,()=>this.app.openApp(id),'pg40-control');b.setAttribute('aria-current',active===id?'page':'false');nav.append(b);if(this.shell41==='app'&&this.tabIds41.has(id)){const close=button('×',()=>this.app.closeApp(id),'pg41-close-tab');close.title='Закрыть '+label;nav.append(close);}}}
+    renderShellTabs41(){if(!this.shell41Ready)return;const nav=$('pg41Tabs'),single=['hub','app'].includes(this.shell41);nav.hidden=!single;const active=document.querySelector('.os-window.active-window:not(.minimized)')?.id;const signature=JSON.stringify([this.shell41,active,[...this.tabIds41],readComplexity()]);if(this.tabsSignature41===signature)return;this.tabsSignature41=signature;nav.replaceChildren();if(!single)return;nav.append(button('⌂ Главная',()=>this.goHome41(),'pg40-control'));const ids=this.shell41==='app'?[...new Set([...UI_MODULES,...this.tabIds41])]:UI_MODULES;for(const id of ids){const win=$(id);if(!win)continue;const label=this.modules41.find(m=>m.id===id)?.label||({winSchema:'Конструктор',winDb:'База товаров',winInspector:'Правки',winWizard:'Мастер',winGuide:'Справка',winKb:'База знаний'})[id]||win.querySelector('.win-title')?.textContent?.trim()||id;const b=button(label,()=>this.app.openApp(id),'pg40-control');b.setAttribute('aria-current',active===id?'page':'false');nav.append(b);if(this.shell41==='app'&&this.tabIds41.has(id)){const close=button('×',()=>this.app.closeApp(id),'pg41-close-tab');close.title='Закрыть '+label;nav.append(close);}}}
     updateStatus41(){if(!this.shell41Ready)return;const sc=this.app.scanner,active=document.querySelector('.os-window.active-window:not(.minimized)')?.id;const s=`${navigator.onLine?'● Онлайн':'○ Офлайн'} · ${sc.agentMode==='agent'?(sc.agentReady?'Реестр готов':'Реестр не загружен'):'Аптека'} · ${sc.agentRows?.length||0} черновиков`;if($('pg41Status').textContent!==s)$('pg41Status').textContent=s;const last=safeGet('pg41_last_module');const recovery=this.app.resilience?.vault.recovery;$('pg41Resume').hidden=!recovery&&!UI_MODULES.includes(last)&&!(this.habits.state.enabled&&this.habits.state.lastVisit);$('pg41Resume').textContent=recovery?'▶ Продолжить последнюю смену (SessionVault)':last==='winScanner'&&this.habits.state.enabled&&this.habits.state.lastVisit?'▶ Продолжить последний визит':'▶ Продолжить: '+(this.modules41.find(m=>m.id===last)?.label||'смена');}
     async resume41(){if(this.app.resilience?.vault.recovery){await this.app.resilience.recover();this.updateStatus41();return;}const id=safeGet('pg41_last_module'),v=this.habits.state.enabled?this.habits.state.lastVisit?.value:null;if(v&&(id==='winScanner'||!UI_MODULES.includes(id))){const sc=this.app.scanner;if(sc.agentBusy||sc.agentScanInFlight||sc.agentPushInFlight)throw Error('Дождитесь окончания операции');if(!await this.dialogs.confirm('Заполнить форму последним визитом? Ведомость не изменится.'))return;sc.setAgentMode('agent');sc.setAgentAction('write');if(sc.agentMode!=='agent'||sc.agentAction!=='write')throw Error('Не удалось сменить роль');for(const [field,k] of [['pg34Drug','drug'],['pg34Bonus','bonus'],['pg34Doctor','doctor']])$(field).value=v[k];sc.saveAgentVisit();this.app.openApp('winScanner');return;}if(UI_MODULES.includes(id))this.app.openApp(id);}
     renderPins41(){const root=$('pg41HabitPins');if(!root)return;root.replaceChildren();const visits=this.habits.allVisits();root.append(el('h3','Закреплённые и частые визиты'));if(!visits.length)root.append(el('p','Пока нет шаблонов. Они появятся после добавления номеров в ведомость.'));for(const v of visits)root.append(button(`${v.pinned?'📌':'＋'} ${v.drug} · ${v.bonus} ₽ · ${v.doctor}`,()=>this.habits.pinVisit(v.key,!v.pinned),'pg40-chip'));}
@@ -406,7 +598,7 @@ export class StudioShell {
         window.addEventListener('keydown',e=>{if(!this.app.shortcuts.isCapturing&&!e.target.closest?.('input,textarea,select,[contenteditable]')&&document.body.dataset.uiShell!=='tty-terminal'&&(e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&e.code==='KeyE'&&!document.querySelector('dialog[open]')&&!document.querySelector('#columnMapperOverlay:not(.hidden)')){e.preventDefault();e.stopImmediatePropagation();this.app.openApp('winFiles');}},true);
     }
     setupControls(){
-        const theme=$('pgControlTheme');for(const [v,label] of [['fluent-dark','Fluent Dark'],['macos','macOS Glass'],['pharma-light','Pharma Light'],['cyber-matrix','Cyber Matrix'],['retro-win95','Retro Win95'],['midnight-nebula','Midnight Nebula']]){const o=el('option',label);o.value=v;theme.append(o);}
+        const theme=$('pgControlTheme');for(const [v,label] of Object.entries(this.app.crossPlatform.themeNames)){const o=el('option',label);o.value=v;theme.append(o);}
         const profile=$('pgControlProfile'),source=$('profileSelect');if(source)for(const o of source.options)profile.append(o.cloneNode(true));
         $('pgControlSound').addEventListener('change',e=>this.app.kernel.setDriver('audio_synth',e.target.checked));$('pgControlVisual').addEventListener('change',e=>this.app.kernel.setDriver('visual_fx',e.target.checked));$('pgControlFlk').addEventListener('change',e=>this.app.kernel.setDriver('flk_live',e.target.value));theme.addEventListener('change',e=>{this.app.crossPlatform.setTheme(e.target.value);this.syncControls();});profile.addEventListener('change',e=>{if(source){source.value=e.target.value;source.dispatchEvent(new Event('change',{bubbles:true}));}});
         $('pgControlOpacity').addEventListener('input',e=>{this.app.webos5.opacity=normalizeGlassOpacity(Number(e.target.value)/100);this.app.webos5.syncControls();this.syncControls();});
@@ -415,8 +607,8 @@ export class StudioShell {
         // Existing controls remain canonical; mirror their current state, including legacy controls.
         document.addEventListener('change',()=>queueMicrotask(()=>this.syncControls()));this.syncControls();
     }
-    syncControls(){const state=this.app.kernel.getState(),hub=this.app.crossPlatform;if(!hub)return;$('pgControlSound').checked=state.audio_synth;$('pgControlVisual').checked=state.visual_fx;$('pgControlFlk').value=state.flk_live;$('pgControlTheme').value=hub.activeTheme;$('pgControlProfile').value=this.app.activeProfileKey;const opacity=Math.round(normalizeGlassOpacity(this.app.webos5?.opacity)*100);$('pgControlOpacity').value=String(opacity);$('pgControlOpacityValue').textContent=opacity+'%';$('pgSettingsPreview').textContent=`${hub.activeTheme} · стекло ${opacity}% · ФЛК ${state.flk_live==='manual'?'вручную':state.flk_live==='realtime'?'сразу':'с задержкой'}`;}
-    searchSettings(value){const q=String(value).trim().toLowerCase(),root=$('pgSettingsResults');root.replaceChildren();root.hidden=!q;if(!q)return;for(const p of document.querySelectorAll('#winSettings .settings-panel')){const nav=document.querySelector(`#settingsNavTabs [data-tab="${p.id}"]`);if(!nav)continue;const matches=[...p.querySelectorAll('label,h2,h3,h4,button')].map(x=>x.textContent.trim()).filter(x=>x.length>0&&x.length<180&&x.toLowerCase().includes(q));if(nav.textContent.toLowerCase().includes(q)||matches.length){const b=button(nav.textContent.trim()+(matches.length?' · '+matches[0]:''),()=>{this.app.openSettingsTab(p.id);$('pgSettingsSearch').value='';this.searchSettings('');});root.append(b);}}if(!root.children.length)root.append(el('p','Не найдено. Попробуйте другое слово.'));}
+    syncControls(){const state=this.app.kernel.getState(),hub=this.app.crossPlatform;if(!hub)return;$('pgControlSound').checked=state.audio_synth;$('pgControlVisual').checked=state.visual_fx;$('pgControlFlk').value=state.flk_live;$('pgControlTheme').value=hub.activeTheme;$('pgControlProfile').value=this.app.activeProfileKey;const opacity=Math.round(normalizeGlassOpacity(this.app.webos5?.opacity)*100);$('pgControlOpacity').value=String(opacity);$('pgControlOpacityValue').textContent=opacity+'%';$('pgSettingsPreview').textContent=`${hub.themeNames[hub.activeTheme]}${this.shell41==='modern-os'?' · непрозрачность '+opacity+'%':''} · ФЛК ${state.flk_live==='manual'?'вручную':state.flk_live==='realtime'?'сразу':'с задержкой'}`;}
+    searchSettings(value){const q=String(value).trim().toLowerCase(),root=$('pgSettingsResults');root.replaceChildren();root.hidden=!q;if(!q)return;for(const p of document.querySelectorAll('#winSettings .settings-panel')){const nav=document.querySelector(`#settingsNavTabs [data-tab="${p.id}"]`);if(!nav)continue;const matches=[...p.querySelectorAll('label,h2,h3,h4,button')].map(x=>x.textContent.trim()).filter(x=>x.length>0&&x.length<180&&x.toLowerCase().includes(q));if(nav.title.toLowerCase().includes(q)||nav.textContent.toLowerCase().includes(q)||matches.length){const b=button(nav.textContent.trim()+(matches.length?' · '+matches[0]:''),()=>{this.app.openSettingsTab(p.id);$('pgSettingsSearch').value='';this.searchSettings('');});root.append(b);}}if(!root.children.length)root.append(el('p','Не найдено. Попробуйте другое слово.'));}
     editorChanged({initial=false}={}){const a=this.app,signature=JSON.stringify([a.records,a.schema,a.metaHeader,a.driver.id,a.activeFileName,a.activeProfileKey,this.editorDemo]);if(signature===this.editorSignature)return;this.editorSignature=signature;if(!initial)this.editorTouched=true;this.bus.editorChanged({records:a.records,format:a.driver.id,name:a.activeFileName,profile:a.activeProfileKey,demo:this.editorDemo});}
     auditPending(){const s=this.bus.getState().editor;if(s.format==='nakl'&&s.audit!=='pending')this.bus.publish('editor.audit',{revision:s.revision,audit:'pending',issues:0});}
     auditChanged(issues,pending){if(pending)return;const s=this.bus.getState();if(s.editor.format==='nakl'&&(s.editor.audit!==(issues.length?'issues':'valid')||s.editor.issues!==issues.length))this.bus.audit(issues,s.editor.revision);}
@@ -468,11 +660,22 @@ export class StudioShell {
         root.addEventListener('dragstart',e=>{const n=e.target.closest('[data-pg-file]');if(!n||!e.dataTransfer)return;e.dataTransfer.setData('application/x-pharmagate-vfs',n.dataset.pgFile);e.dataTransfer.effectAllowed='move';});
     }
     selection(){const n=this.nodes.find(x=>x.id===this.selected);if(!n)throw Error('Выберите файл или папку');return n;}
-    goto(id){this.parent=id;this.selected=null;$('pgVfsSearch').value='';this.renderFiles();}
-    renderFiles(){if(!$('pgVfsList'))return;if(!this.nodes.some(n=>n.id===this.parent&&n.kind==='folder'))this.parent='root';const tree=$('pgVfsTree');tree.replaceChildren();const visit=(parent,depth)=>{for(const n of this.nodes.filter(x=>x.kind==='folder'&&x.parent===parent).sort((a,b)=>Number(b.system)-Number(a.system)||a.name.localeCompare(b.name,'ru'))){const b=button(`${folderIcons[n.id]||'▸'}  ${n.name}`,()=>this.goto(n.id),'pg-tree-item');b.dataset.pgFolder=n.id;b.style.setProperty('--pg-depth',String(depth));b.setAttribute('aria-current',n.id===this.parent?'page':'false');tree.append(b);visit(n.id,depth+1);}};const home=button('⌂  Все файлы студии',()=>this.goto('root'),'pg-tree-item');home.dataset.pgFolder='root';home.setAttribute('aria-current',this.parent==='root'?'page':'false');tree.append(home);visit('root',0);$('pgVfsPath').textContent=this.path(this.parent)||'Файлы студии';
-        const rows=queryNodes(this.nodes,{parent:this.parent,search:$('pgVfsSearch').value,sort:$('pgVfsSort').value,direction:Number($('pgVfsDirection').value),tag:$('pgVfsTagFilter').value,status:$('pgVfsStatusFilter').value});const list=$('pgVfsList');list.replaceChildren();for(const n of rows){const tr=el('tr');tr.dataset.pgFile=n.id;tr.tabIndex=0;if(!n.system&&!isUnder(this.nodes,n.id,'trash'))tr.draggable=true;if(n.kind==='folder')tr.dataset.pgFolder=n.id;tr.setAttribute('aria-selected',String(n.id===this.selected));const name=el('td');const b=button((n.kind==='folder'?'📁 ':'▤ ')+n.name,()=>this.run(()=>this.openNode(n.id)),'pg-file-open');name.append(b);if(n.tag){const dot=el('span','●','pg-tag');dot.dataset.tag=n.tag;dot.title=colors[n.tag];name.prepend(dot);}tr.append(name,el('td',typeNames[n.meta?.type]|| (n.kind==='folder'?'Папка':'Файл')),el('td',fmtDate(n.modified)),el('td',size(n.size)),el('td',n.meta?.network||'—'),el('td',statuses[n.meta?.status]||'—'));tr.addEventListener('click',()=>{this.selected=n.id;this.renderSelection();for(const r of list.children)r.setAttribute('aria-selected',String(r.dataset.pgFile===n.id));});tr.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();this.run(()=>this.openNode(n.id));}else if(e.key===' '){e.preventDefault();tr.click();}});list.append(tr);} $('pgVfsEmpty').hidden=rows.length>0;$('pgVfsCount').textContent=`${rows.length} объектов`;
+    goto(id){this.collection51=null;this.parent=id;this.selected=null;$('pgVfsSearch').value='';this.renderFiles();}
+    renderFiles(){if(!$('pgVfsList'))return;if(!this.nodes.some(n=>n.id===this.parent&&n.kind==='folder'))this.parent='root';const tree=$('pgVfsTree');tree.replaceChildren();const visit=(parent,depth)=>{for(const n of this.nodes.filter(x=>x.kind==='folder'&&x.parent===parent).sort((a,b)=>Number(b.system)-Number(a.system)||a.name.localeCompare(b.name,'ru'))){const b=button(`${folderIcons[n.id]||'▸'}  ${n.id==='incoming'?'Входящие':n.name}`,()=>this.goto(n.id),'pg-tree-item');b.dataset.pgFolder=n.id;b.style.setProperty('--pg-depth',String(depth));b.setAttribute('aria-current',n.id===this.parent?'page':'false');tree.append(b);visit(n.id,depth+1);}};const home=button('⌂  Все файлы студии',()=>this.goto('root'),'pg-tree-item');home.dataset.pgFolder='root';home.setAttribute('aria-current',this.parent==='root'?'page':'false');tree.append(home);
+        for(const [kind,name] of [['valid','Проверенные'],['match','Сверка']]){
+            const link=button(name,()=>{this.collection51=kind;this.parent='root';this.selected=null;$('pgVfsSearch').value='';$('pgVfsStatusFilter').value='';this.renderFiles();},'pg-tree-item');
+            link.setAttribute('aria-current',this.collection51===kind?'page':'false');tree.append(link);
+        }
+        if(this.collection51)home.setAttribute('aria-current','false');
+        visit('root',0);$('pgVfsPath').textContent=this.path(this.parent)||'Файлы студии';
+        const category=this.collection51;
+        const files=category?this.nodes.filter(n=>n.kind==='file'&&!isUnder(this.nodes,n.id,'trash')&&(category==='valid'?n.meta?.status==='valid':n.meta?.type==='order'||n.meta?.type==='otkaz'||/сверк|расхожд|торг.?2/i.test(n.name))).map(n=>({...n,parent:'root'})):this.nodes;
+        if(category)$('pgVfsPath').textContent='Файлы студии / '+(category==='valid'?'Проверенные':'Сверка');
+        const rows=queryNodes(files,{parent:this.parent,search:$('pgVfsSearch').value,sort:$('pgVfsSort').value,direction:Number($('pgVfsDirection').value),tag:$('pgVfsTagFilter').value,status:$('pgVfsStatusFilter').value});const list=$('pgVfsList');list.replaceChildren();for(const n of rows){const tr=el('tr');tr.dataset.pgFile=n.id;tr.tabIndex=0;if(!n.system&&!isUnder(this.nodes,n.id,'trash'))tr.draggable=true;if(n.kind==='folder')tr.dataset.pgFolder=n.id;tr.setAttribute('aria-selected',String(n.id===this.selected));const name=el('td');const b=button((n.kind==='folder'?'📁 ':'▤ ')+n.name,()=>this.run(()=>this.openNode(n.id)),'pg-file-open');name.append(b);if(n.tag){const dot=el('span','●','pg-tag');dot.dataset.tag=n.tag;dot.title=colors[n.tag];name.prepend(dot);}tr.append(name,el('td',typeNames[n.meta?.type]|| (n.kind==='folder'?'Папка':'Файл')),el('td',fmtDate(n.modified)),el('td',size(n.size)),el('td',n.meta?.network||'—'),el('td',statuses[n.meta?.status]||'—'));tr.addEventListener('click',()=>{this.selected=n.id;this.renderSelection();for(const r of list.children)r.setAttribute('aria-selected',String(r.dataset.pgFile===n.id));});tr.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();this.run(()=>this.openNode(n.id));}else if(e.key===' '){e.preventDefault();tr.click();}});list.append(tr);} $('pgVfsEmpty').hidden=rows.length>0;$('pgVfsCount').textContent=`${rows.length} объектов`;
         if(this.selected&&!rows.some(n=>n.id===this.selected))this.selected=null;this.renderSelection();}
-    renderSelection(){const n=this.nodes.find(x=>x.id===this.selected),root=$('pgVfsMeta');root.replaceChildren(el('strong',n?.name||'Выберите объект'));if(n)for(const [key,val] of [['Тип',typeNames[n.meta?.type]||n.kind],['Размер',size(n.size)],['Изменён',fmtDate(n.modified)],['Сеть',n.meta?.network],['Строк',n.meta?.rows],['Сумма с НДС',n.meta?.total!=null?rub(n.meta.total):null],['ФЛК',statuses[n.meta?.status]],['Папка',this.path(n.parent)]]){const p=el('p');p.append(el('span',key),el('b',val??'—'));root.append(p);}const trash=n&&isUnder(this.nodes,n.id,'trash');for(const id of ['pgVfsRename','pgVfsMove','pgVfsDelete','pgVfsTag'])$(id).disabled=!n||n.system||(trash&&id!=='pgVfsDelete');$('pgVfsRestore').disabled=!n||n.parent!=='trash';$('pgVfsOpen').disabled=!n||Boolean(trash&&n.kind==='file');$('pgVfsDownload').disabled=!n||n.kind!=='file';$('pgVfsRoute').disabled=!n||n.kind!=='file'||Boolean(trash)||n.meta?.draft||n.meta?.type==='print';$('pgVfsNewFolder').disabled=isUnder(this.nodes,this.parent,'trash');$('pgVfsDelete').textContent=trash?'Удалить навсегда':'В корзину';}
+    renderSelection(){const n=this.nodes.find(x=>x.id===this.selected),root=$('pgVfsMeta');
+        root.replaceChildren(el('div',n?.kind==='file'?(n.name.split('.').pop()||'Файл').slice(0,8).toUpperCase():'▱','file51'),el('strong',n?.name||'Выберите файл для просмотра'));
+        $('pgVfsOpen').textContent=n?.kind==='folder'?'Открыть папку':'Открыть документ';if(n)for(const [key,val] of [['Тип',typeNames[n.meta?.type]||n.kind],['Размер',size(n.size)],['Изменён',fmtDate(n.modified)],['Сеть',n.meta?.network],['Строк',n.meta?.rows],['Сумма с НДС',n.meta?.total!=null?rub(n.meta.total):null],['ФЛК',statuses[n.meta?.status]],['Папка',this.path(n.parent)]]){const p=el('p');p.append(el('span',key),el('b',val??'—'));root.append(p);}const trash=n&&isUnder(this.nodes,n.id,'trash');for(const id of ['pgVfsRename','pgVfsMove','pgVfsDelete','pgVfsTag'])$(id).disabled=!n||n.system||(trash&&id!=='pgVfsDelete');$('pgVfsRestore').disabled=!n||n.parent!=='trash';$('pgVfsOpen').disabled=!n||Boolean(trash&&n.kind==='file');$('pgVfsDownload').disabled=!n||n.kind!=='file';$('pgVfsRoute').disabled=!n||n.kind!=='file'||Boolean(trash)||n.meta?.draft||n.meta?.type==='print';$('pgVfsNewFolder').disabled=isUnder(this.nodes,this.parent,'trash');$('pgVfsDelete').textContent=trash?'Удалить навсегда':'В корзину';}
     async dropInternal(id,parent){if(!parent)throw Error('Перетащите на папку');if(parent==='trash')return this.vfs.trash(id);return this.vfs.move(id,parent);}
     async download(id){const n=await this.vfs.get(id);if(!n?.body)throw Error('Содержимое отсутствует');const url=URL.createObjectURL(n.body),a=el('a');a.href=url;a.download=n.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
     async openNode(id){const n=await this.vfs.get(id);if(!n)throw Error('Файл не найден');if(n.kind==='folder'){this.app.openApp('winFiles');this.goto(n.id);return;}if(isUnder(this.nodes,id,'trash'))throw Error('Сначала восстановите файл из корзины');if(!n.body)throw Error('Содержимое отсутствует');if(n.meta?.route==='editor-snapshot'||n.meta?.route==='scanner-snapshot'){const p=validateSnapshot(JSON.parse(await n.body.text()));if(p.kind==='editor'){if(!await this.dialogs.confirm(`Открыть ${p.name}? Текущий документ будет сохранён.`,'Восстановление документа'))return;await this.beforeEditorReplace({demo:p.demo===true});const a=this.app;a.history.clear();a.records=p.records;a.metaHeader=p.metaHeader||{};a.activeProfileKey=ProfileManager.getProfile(p.profile)?p.profile:a.activeProfileKey;a.activeFileName=p.name||n.name;const schema=new DocumentSchema(p.schema.name,p.schema.title,p.schema.headerFields,p.schema.fields.map(f=>new FieldRule(f.name,f.type,f.length,f.decimal,f.required,f.userName,f.defaultValue,f.synonyms||[])));a.setFormatDriver(p.format,schema);a.activeEncoding=p.encoding||a.activeEncoding;a.openApp('winEditor');}else{if(!await this.dialogs.confirm('Открыть сохранённый документ Сканкода? Текущие сканы будут сохранены.','Восстановление сканов'))return;await this.flushScanner();const sc=this.app.scanner;sc.stopCamera();sc.generation++;sc.lines=p.lines;sc.batchId=p.batch||uid();this.scannerArchivePrefix=uid();this.scannerSavedRevision=-1;sc.last=p.last||null;sc.renderCard();sc.renderLines();this.app.openApp('winScanner');}return;}
