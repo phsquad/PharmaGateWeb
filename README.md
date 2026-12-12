@@ -15,8 +15,6 @@
 
 * 🌐 **Основная рабочая станция (Аптека, Офис и Тестирование всех функций):**  
   👉 **[https://phsquad.github.io/PharmaGateWeb/](https://phsquad.github.io/PharmaGateWeb/)**
-* 📱 **Полевой QR-сканер и контроль отгрузок (Медпредставители):**  
-  👉 **[https://github.io](https://github.io)**
 
 ---
 
