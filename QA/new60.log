@@ -1,0 +1,14 @@
+✔ 6.0 | DOM and offline upgrade (3.113544ms)
+✔ 6.0 | EAN conflicts require review even for the same supplier code (1.757686ms)
+✔ 6.0 | range omits registry and pending, check never writes (1.82657ms)
+✔ 6.0 | daily bonus is per row and excludes synced duplicates (12.762384ms)
+✔ 6.0 | selected detail rows and invoice totals (0.897576ms)
+✔ 6.0 | Sheets atomic creation, append, header guard, restore with no writes (7.975111ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 159.012185

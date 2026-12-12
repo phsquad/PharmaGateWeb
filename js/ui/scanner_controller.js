@@ -1,5 +1,5 @@
 import {capitalizeDoctor,exportPreferences,portablePreferences} from '../services/smart_habits_engine.js';
-import { AGENT_COLUMNS, normalizeAgentQR, agentNumbers, agentRows, agentIndex, makeAgentRow, appendAgentRow, cleanAgentCode, agentBonus, agentCacheInfo, agentDebounce, agentConflicts, removeAgentConflicts, planAgentInput, previewAgentInput, prepareAgentPaste, agentSuggestions } from '../domain/scanner_engine.js';
+import { inspectAgentNumbers, AGENT_COLUMNS, normalizeAgentQR, agentNumbers, agentRows, agentIndex, makeAgentRow, appendAgentRow, cleanAgentCode, agentBonus, agentCacheInfo, agentDebounce, agentConflicts, removeAgentConflicts, planAgentInput, previewAgentInput, prepareAgentPaste, agentSuggestions } from '../domain/scanner_engine.js';
 import { agentStore, fetchAgentRegistry, pushAgentRegistry, agentCSV, AGENT_DEFAULT_URL, agentSavedURL, agentBridgeURL, agentShareURL, loadAgentKey, persistAgentKey, GoogleAgentSheets, loadAgentGIS, googleSheetTarget, agentInviteTarget, SAVED_SHEETS_KEY, SHEET_ACCESS42, sheetURL42, normalizeSavedSheets42, savedSheetEntry42, sheetAccessAfter42, planDraftSwitch42, filterCloudRows42, summarizeCloudRows42 } from '../services/scanner_catalog.js';
 import { parseCSV, decodeCsv } from '../engine/csv_engine.js';
 import { PhoneTerminalBridge, terminalFrames, drawQR, terminalRelayURL, terminalIce, terminalLink } from '../services/phone_terminal_bridge.js';
@@ -285,6 +285,8 @@ export class ScannerController {
         this.agentPaste43=null;return null;
     }
     renderAgentPreview(){
+        const free=this.freeNumbersButton;
+        if(free)free.hidden=true;
         const out=$('pg39Preview');if(!out)return;
         const notice=this.agentPasteNotice43();
         out.hidden=this.agentMode!=='agent'||(this.agentInputMode!=='manual'&&!notice);if(out.hidden)return;
@@ -292,6 +294,18 @@ export class ScannerController {
         if(raw.startsWith('PGT1:')){out.dataset.state='idle';out.textContent='QR-пакет ТСД';return;}
         if(this.terminal?.role==='phone'&&this.agentAction!=='check'){out.dataset.state='idle';out.textContent='ТСД: код будет передан на ПК';return;}
         const p=previewAgentInput(raw);out.dataset.state=notice?.warning||p.error?'error':p.count?'ok':'idle';
+        if(free&&this.agentReady&&this.agentAction==='write'&&!notice?.blocked&&!p.error&&p.count>1&&!this.draftDetached42()){
+            const plan=inspectAgentNumbers(raw,this.agentMap,agentIndex(this.agentRows),{ready:true});
+            if(plan.missing.length&&plan.missing.length<plan.numbers.length){
+                free.textContent='Записать только '+plan.missing.length+' свободных номеров';
+                free.hidden=false;
+                free.onclick=()=>{
+                    if(this.agentAction!=='write'||!this.agentReady||$('m5ScanInput').value.trim()!==raw)return;
+                    free.hidden=true;
+                    this.submitScanInput();
+                };
+            }
+        }
         const valid=p.count?`${p.count} шт. · ${p.numbers.slice(0,20).join(', ')}${p.count>20?' …':''}`:'';
         out.textContent=notice?.warning?[notice.warning,notice.blocked?'Исправьте список перед отправкой на проверку.':valid].filter(Boolean).join(' · '):p.error?p.error:valid||'Введите номер, список или диапазон (до 200 в диапазоне)';
     }

@@ -242,7 +242,7 @@ export class CrossPlatformHub {
     async openNativeFileDialog() {
         if ('showOpenFilePicker' in window) {
             try {
-                const [handle] = await window.showOpenFilePicker({
+                const handles = await window.showOpenFilePicker({
                     types: [
                         {
                             description: 'Фармацевтические документы (DBF, Excel, XML, JSON, CSV, Access)',
@@ -257,9 +257,11 @@ export class CrossPlatformHub {
                             }
                         }
                     ],
-                    multiple: false
+                    multiple: true
                 });
 
+                if(handles.length>1){this.app.release.batch(await Promise.all(handles.map(h=>h.getFile())));return true;}
+                const [handle]=handles;
                 if (handle) {
                     this.activeFileHandle = handle;
                     const file = await handle.getFile();

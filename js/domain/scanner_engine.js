@@ -270,3 +270,20 @@ export function agentSuggestions(registry=[],pending=[],history={}){
     }
     return result;
 }
+
+export function dailyVisits(registry,drafts,agent,now=new Date()){
+    const fold=v=>String(v||'').trim().toLowerCase();
+    if(!fold(agent))throw Error('Укажите агента в карточке визита');
+    const date=now.toLocaleDateString('ru-RU'), iso=date.split('.').reverse().join('-');
+    const seen=new Set(), doctors=new Set(), rows=[];
+    for(const row of [...registry,...drafts]){
+        if(fold(row.Агент)!==fold(agent)||![iso,date].includes(String(row.Дата).split(/[ T]/)[0]))continue;
+        const nums=registryAgentNumbers(row.Номер), fresh=nums.filter(n=>!seen.has(n));
+        if(!fresh.length)continue;
+        if(fresh.length!==nums.length)throw Error('Часть группы дублируется. Уточните бонус в реестре.');
+        fresh.forEach(n=>seen.add(n));
+        if(fold(row.ФИО))doctors.add(fold(row.ФИО));
+        rows.push(row);
+    }
+    return {date,rows,doctors:doctors.size};
+}

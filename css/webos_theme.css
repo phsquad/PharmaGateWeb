@@ -1677,3 +1677,41 @@ html[data-skin=linux] #winFiles #pgVfsList td{height:var(--row);padding:4px}
 .sample-dialog51 :is(th,td){text-align:left;padding:9px;border-bottom:1px solid var(--line);white-space:pre-wrap}
 .sample-dialog51 th{background:var(--lift)}
 .sample-dialog51 button{padding:9px 15px}
+
+/* 2026.6 · Editorial timeline and document actions */
+.pg60,.pg60-bar,.pg60-link{font:inherit;color:var(--pg-text)}
+.pg60{margin:auto;width:min(720px,94vw);max-height:86dvh;overflow:auto;overscroll-behavior:contain;background:var(--pg-surface);border:1px solid var(--pg-border);border-radius:16px;padding:0 24px 24px;box-shadow:0 22px 80px #0004;font-size:15px;line-height:1.55}
+.pg60::backdrop{background:rgb(10 16 26 / .48)}
+.pg60 header,.pg60 nav,.pg60-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pg60 header{position:sticky;top:0;justify-content:space-between;background:var(--pg-surface);padding:16px 0;z-index:1;border-bottom:1px solid var(--pg-border)}
+.pg60 h2{font-size:clamp(18px,3vw,23px);font-weight:680;letter-spacing:-.025em;flex:1}
+.pg60 nav{padding:16px 0}
+.pg60-link{background:var(--pg-raised);border:1px solid var(--pg-border);border-radius:8px;font-size:13px;font-weight:550;padding:6px 10px;cursor:pointer;line-height:1.4;white-space:normal}
+.pg60-link:is(:hover,:focus-visible,[aria-pressed=true]){border-color:var(--pg-accent);background:color-mix(in srgb,var(--pg-accent) 15%,var(--pg-raised))}
+.pg60-link:disabled{opacity:.55;cursor:wait}
+#osTopBar .pg60-link{padding:2px 6px;font-size:12px}
+.pg60-bar{font-size:13px;padding:6px 12px;flex:none;border-bottom:1px solid var(--pg-border);max-height:22vh;overflow:auto}
+.pg60-bar span{flex:1 1 270px}
+.pg60-bar[hidden],.pg60-link[hidden]{display:none!important}
+.pg60-feed{border-inline-start:2px solid var(--pg-border);margin:8px 0 16px 6px}
+.pg60 article{position:relative;padding:0 0 24px 22px;overflow-wrap:anywhere}
+.pg60-feed article:before{content:"";position:absolute;left:-6px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--pg-accent)}
+.pg60 strong{font-variant-numeric:tabular-nums;font-weight:700}
+.pg60 small{color:var(--pg-muted);margin-left:12px}
+.pg60 h3{font-weight:650;font-size:18px;margin:6px 0}
+.pg60 p,.pg60 li{margin-bottom:10px;overflow-wrap:anywhere}
+.pg60 section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px}
+.pg60 section article,.pg60 textarea{background:var(--pg-raised);border:1px solid var(--pg-border);border-radius:12px;padding:14px}
+.pg60 textarea{width:100%;height:38vh;color:inherit;margin:12px 0}
+@media(max-width:600px){.pg60{padding:0 14px 14px}.pg60 small{display:block;margin:0}.pg60 .pg60-link{min-height:40px}.pg60-bar{padding:4px;flex-wrap:nowrap;overflow-x:auto}.pg60-bar>*{flex:none;white-space:nowrap}.pg60-bar span{white-space:normal;min-width:180px}}
+
+/* Hub uses task navigation. App keeps its own tab strip. */
+html body.pg-ux32.pg-studio-shell[data-ui-shell=hub]{--pg41-tabs-h:0px}
+html body[data-ui-shell=hub] :is(#pg41Tabs,#startMenu,#pgMissionHub .pg-metrics){display:none!important}
+#pg41TaskCards .pg41-task svg{box-sizing:border-box;display:block;flex:none;align-self:start;overflow:visible}
+#systemTrayFlyout>div:has(>#profileSelect){display:grid!important;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:12px;padding:10px}
+#systemTrayFlyout label[for=profileSelect]{white-space:nowrap;font-size:12px}
+#systemTrayFlyout #profileSelect{min-width:0;width:100%;text-overflow:ellipsis;padding-inline:6px 24px}
+@media(max-width:360px){#systemTrayFlyout>div:has(>#profileSelect){grid-template-columns:minmax(0,1fr);gap:4px}}
+html body[data-ui-shell=hub] #pgMissionVat[data-demo=true]{display:none!important}
+#osTopBar [data-history]{flex:none;white-space:nowrap}

@@ -35,6 +35,7 @@ import { JNVLP_REGIONAL_REGISTRY } from './domain/jnvlp_regions.js';
 import { getNaklSchema, FieldRule, ValidationIssue } from './domain/models.js';
 import { FormatRegistry } from './domain/formats/format_registry.js';
 import { ProfileManager } from './domain/network_profiles.js';
+import { installRelease } from './ui/studio_release.js';
 import { FLKEngine } from './domain/flk_engine.js';
 import { CommercialGuard } from './domain/commercial_guard.js';
 import { ActionInspectorEngine, ProposedAction } from './domain/action_inspector_engine.js';
@@ -215,6 +216,7 @@ export class PharmaGateWebOS {
         this.webos5.init();
         this.studio = new StudioShell(this);
         this.studio.init();
+        this.release = installRelease(this);
         this.desktopUX?.schedule();
         this.resilience = new ResiliencePanel(this);
         if (await this.resilience.init()) { this._stopSessionAutoSaver(); if(!this.resilience.vault.recovery)this._checkCrashRecoveryBanner(); } else { this._checkCrashRecoveryBanner(); }
@@ -236,7 +238,7 @@ export class PharmaGateWebOS {
                     <span class="text-[10px] text-slate-400 font-mono">PharmaGate OS</span>
                 </div>
                 <div class="flex items-center justify-between bg-slate-950/60 px-2.5 py-1.5 rounded-xl border border-white/10">
-                    <span class="text-slate-300 text-[11px]">🎯 Аптечная сеть:</span>
+                    <label for="profileSelect">Аптечная сеть:</label>
                     <select id="profileSelect" class="bg-transparent text-emerald-400 font-bold text-xs focus:outline-none cursor-pointer">
                         <option value="neofarm">НЕО-ФАРМ</option>
                         <option value="rigla">Ригла</option>
@@ -642,6 +644,7 @@ export class PharmaGateWebOS {
         };
 
         this.toggleStartMenu = () => {
+            if(document.body.dataset.uiShell==='hub'){this.studio?.goHome41();return;}
             if (!startMenu) return;
             if (this.kernel.getState().zen_focus) this.kernel.setDriver('zen_focus',false);
             const isVisible = startMenu.style.display === 'flex';
@@ -1140,6 +1143,7 @@ export class PharmaGateWebOS {
     }
 
     _renderIssueJournal(pending = false) {
+        this.release?.refresh();
         const list = document.getElementById('issuesListContainer');
         if (!list) return;
         list.replaceChildren();
@@ -1381,7 +1385,8 @@ export class PharmaGateWebOS {
         fileInput?.addEventListener('change', async (e) => {
             const file = e.target.files?.[0];
             if (file) {
-                await this.loadFile(file);
+                if(e.target.files.length>1) this.release.batch([...e.target.files]);
+                else await this.loadFile(file);
                 fileInput.value = '';
             }
         });
@@ -2402,7 +2407,7 @@ export class PharmaGateWebOS {
         if (btnAct) btnAct.disabled = rep.discrepancies.length === 0;
 
         const cols = [
-            { title: "Статус", field: "badge", width: 145, formatter: c => {
+            { title: "Статус", field: "badge", width: 240, formatter: c => {
                 const label = c.getValue(); const badge = document.createElement('span'); badge.className = 'm4-badge';
                 badge.dataset.tone = label === 'Недостача' ? 'red' : label === 'Излишек' ? 'blue' : 'yellow'; badge.textContent = label; return badge;
             } },
@@ -3117,6 +3122,7 @@ export class PharmaGateWebOS {
             if (files && files.length > 0) {
                 const file = files[0];
                 const activeWin = document.querySelector('.os-window.active-window:not(.minimized)');
+                if(files.length>1 && (activeWin?.id==='winEditor'||e.target.closest?.('#winEditor'))){this.release.batch([...files]);return;}
                 if(this.studio){const preferred=e.target?.closest?.('#winScanner')||activeWin?.id==='winScanner'?'scanner':activeWin?.id==='winReconcile'?'order':null;await this.studio.run(async()=>{for(const f of files)await this.studio.routeFile(f,{preferred});});return;}
                 if (this.scanner && (activeWin?.id === 'winScanner' || e.target?.closest?.('#winScanner'))) {
                     await this.scanner.importFile(file); return;

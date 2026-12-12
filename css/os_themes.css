@@ -482,3 +482,6 @@ html[data-skin=linux] body.pg-studio-shell #desktopArea .win-header .win-btn-clo
 html[data-skin=macos] body.pg-studio-shell #desktopArea #winFiles #pgVfsTree{background:color-mix(in srgb,var(--lift) 85%,transparent)!important;padding:16px}
 html[data-skin=windows] body.pg-studio-shell #desktopArea #winFiles .pg-files-toolbar{border-bottom:2px solid var(--action)!important}
 html[data-skin=linux] body.pg-studio-shell #desktopArea #winFiles #pgVfsTree{border-right:2px solid var(--line)}
+
+html:is([data-palette=obsidian-dark],[data-palette=matrix],[data-palette=nebula]) body.pg-studio-shell #desktopContextMenu .ctx-menu-item:not(.ctx-danger),
+html:is([data-palette=obsidian-dark],[data-palette=matrix],[data-palette=nebula]) body.pg-studio-shell #desktopContextMenu .ctx-menu-item:not(.ctx-danger) span{color:#e2e8f0!important;opacity:1}

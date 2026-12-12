@@ -218,6 +218,37 @@ export class GoogleAgentSheets {
         if(!response.ok){const hints={400:'неверное имя вкладки или диапазон; проверьте точное название вкладки и формат таблицы',403:'нет прав редактора для записи или доступа к таблице; проверьте аккаунт, разрешения OAuth и включение Sheets API',404:'таблица не найдена или нет доступа',429:'лимит запросов; повторите позже'};let detail;try{detail=(await response.json())?.error;}catch{}if(epoch!==this.#epoch)throw Error('Google: сеанс изменился во время запроса');const reasons=[...(Array.isArray(detail?.errors)?detail.errors:[]),...(Array.isArray(detail?.details)?detail.details:[])].map(x=>String(x?.reason||''));const permissionDenied=response.status===403&&(!detail?.status||detail.status==='PERMISSION_DENIED')&&!reasons.some(r=>/quota|rate.?limit|accessNotConfigured|service_disabled|api.?key|billing|scope.?insufficient|insufficient.?scope/i.test(r));throw Object.assign(Error('Google Sheets HTTP '+response.status+': '+(hints[response.status]||'ошибка API')),{httpStatus:response.status,apiStatus:detail?.status,permissionDenied});}
         let data;try{data=await response.json();}catch{throw Error('Google Sheets: получен некорректный ответ API');}if(epoch!==this.#epoch)throw Error('Google: сеанс изменился во время запроса');return data;
     }
+    // Reuse the scanner session. No Drive scope or separate token storage.
+    async studioSheets(id, tables, readOnly=false) {
+        if(!/^[A-Za-z0-9_-]+$/.test(id)) throw Error('Проверьте ссылку на книгу');
+        await this.ensureAccess();
+        const epoch=this.#epoch, base='https://sheets.googleapis.com/v4/spreadsheets/'+id;
+        const request=(suffix,body)=>this.#request(base+suffix,body,body?'POST':'GET',epoch);
+        const meta=await request('?fields=sheets(properties(sheetId,title))');
+        const sheets=new Map(meta.sheets.map(s=>[s.properties.title,s.properties.sheetId]));
+        const requests=[];
+        for(const {title,header,rows} of tables){
+            if(!/^[А-Яа-яЁё_]+$/.test(title))throw Error('Неверное имя листа');
+            let sheetId=sheets.get(title), values=[];
+            if(sheetId==null){
+                if(readOnly) throw Error('В этой книге пока нет копии настроек');
+                sheetId=crypto.getRandomValues(new Uint32Array(1))[0]>>>1;
+                requests.push({addSheet:{properties:{title,sheetId,gridProperties:{frozenRowCount:1}}}});
+            }else{
+                const range="'"+title+"'!"+(readOnly?'A:B':'1:1');
+                values=(await request('/values/'+encodeURIComponent(range)+'?valueRenderOption=UNFORMATTED_VALUE')).values||[];
+                if(values.length && JSON.stringify(values[0])!==JSON.stringify(header))
+                    throw Error('Другие столбцы на листе «'+title+'». Проверьте заголовок.');
+            }
+            if(readOnly)return values.at(-1)?.[1];
+            // Literal strings (including leading zeros and '=') must never become formulas.
+            const cell=v=>({userEnteredValue:typeof v==='number'&&Number.isFinite(v)?{numberValue:v}:{stringValue:String(v??'')}});
+            requests.push({appendCells:{sheetId,fields:'userEnteredValue',
+                rows:(values.length?rows:[header,...rows]).map(row=>({values:row.map(cell)}))}});
+        }
+        // Headers, invoice summary and detail rows commit together.
+        return request(':batchUpdate',{requests});
+    }
     async snapshot(target){const data=await this.#request(target.readURL);if(!data||typeof data!=='object'||(!Array.isArray(data.values)&&!(data.values===undefined&&typeof data.range==='string')))throw Error('Google Sheets: неверная структура реестра');return googleAgentSnapshot(data.values);}
     async read(target){return (await this.snapshot(target)).rows;}
     // Metadata does not expose Drive editor capabilities under the existing Sheets-only scope.

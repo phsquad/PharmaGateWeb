@@ -1,0 +1,8 @@
+hub [('#pg41Tabs', False), ('#pgMissionTotal', False), ('#startMenu', False), ('#pg41Tasks', True)]
+tray {'x': 813.734375, 'y': 107, 'width': 172.265625, 'height': 16} {'x': 718, 'y': 107, 'width': 83.734375, 'height': 16}
+obsidian-dark ['rgb(226, 232, 240)']
+matrix ['rgb(226, 232, 240)']
+nebula ['rgb(226, 232, 240)']
+app tabs True
+modern True
+back False
