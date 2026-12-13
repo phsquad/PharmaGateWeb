@@ -22,6 +22,7 @@ test('2026.9.0 maintains the DOM and precaches every application script locally'
     assert.equal(new Set(ids).size,692);
     assert.equal(createHash('sha256').update(ids.join('\n')).digest('hex'),
         '27f23a6b0bde72458ec51663de86538f26e826e441151e2781929236e5258f11');
+    assert.equal(paths.length,107);
     assert.equal(new Set(paths).size,paths.length);
     assert.equal(createHash('sha256').update(paths.slice(0,91).join('\n')).digest('hex'),
         '7aaabbb84355f588662b4af9b57579b0bc4069bb92a52548fd3a6d8bdc56a13b');
@@ -31,8 +32,8 @@ test('2026.9.0 maintains the DOM and precaches every application script locally'
     }
     for(const path of paths)assert.ok(existsSync(new URL(path,root)),path);
     assert.doesNotMatch(index,/<(?:script|link)\b[^>]+(?:src|href)=["']https?:/i);
-    assert.equal(APP_CONFIG.version,'2026.9.0');
-    assert.ok(sw.includes("CACHE_NAME = 'pharmagate-pwa-v2026.9.0'"));
+    assert.match(APP_CONFIG.version,/^2026\.9\.\d+$/);
+    assert.ok(sw.includes("CACHE_NAME = 'pharmagate-pwa-v" + APP_CONFIG.version + "'"));
 });
 
 test('Одновременная запись сохраняет одну ревизию, строки и владельца вместе',async()=>{

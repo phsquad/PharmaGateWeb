@@ -24,12 +24,15 @@ export class GuideQuests {
         if(this.root.parentElement!==host)host.prepend(this.root);
         const title=node('h3',this.lang==='ru'?'Попробуй сам за 30 секунд':'Try it in 30 seconds');
         const intro=node('p',this.lang==='ru'?'Три коротких задания, чтобы быстрее найти рабочие инструменты.':'Three short exercises to help you find your tools.');
+        const meter=document.createElement('div');meter.className='pg91-quest-progress';
         const progress=document.createElement('progress');progress.max=quests.length;progress.value=this.done.size;
+        progress.setAttribute('aria-label',this.lang==='ru'?'Прогресс заданий':'Exercise progress');
         const count=node('p',this.done.size+' / '+quests.length);
         count.setAttribute('role','status');
+        meter.append(progress,count);
         const buttons=document.createElement('div');buttons.className='pg90-quest-buttons';
         quests.forEach(q=>buttons.append(actionButton((this.done.has(q.key)?'✓ ':'')+q[this.lang],q.icon,()=>this.start(q))));
-        this.root.replaceChildren(title,intro,progress,count,buttons);
+        this.root.replaceChildren(title,intro,meter,buttons);
     }
     start(q){
         this.finish(false);

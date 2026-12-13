@@ -192,7 +192,9 @@ def main():
             collision(context,page,url)
             page.wait_for_function("navigator.serviceWorker.controller")
             assert page.evaluate("""async() => {
-                const cache=await caches.open('pharmagate-pwa-v2026.9.0');
+                const key=(await caches.keys()).find(name=>name.startsWith('pharmagate-pwa-v2026.9.'));
+                if(!key)return false;
+                const cache=await caches.open(key);
                 return (await cache.keys()).length===107 && Boolean(await cache.match('./js/ui/scanner_workspace.js'));
             }""")
             context.set_offline(True)

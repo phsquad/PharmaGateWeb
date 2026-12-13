@@ -84,7 +84,7 @@ export class ScannerController {
         setInterval(()=>{if(!document.hidden&&this.agentMode==='agent'&&$('winScanner')?.classList.contains('active-window'))this.renderAgentCache();},60000);
         bind('pg34Pharmacy',()=>this.setAgentMode('pharmacy'));bind('pg34Agent',()=>{this.setAgentMode('agent');if(this.agentMode==='agent')this.setAgentAction('write');});bind('pg34Exit',()=>this.exitAgentDirect());
         bind('pg34Refresh',()=>this.agentExclusive(()=>this.refreshAgentCloud()));
-        $('pg34File').addEventListener('change',()=>{const f=$('pg34File').files[0];$('pg34File').value='';if(!f)return;const source=this.agentSourceKey(),revision=this.agentSourceRevision;void this.agentExclusive(async()=>{const buf=await f.arrayBuffer();if(source!==this.agentSourceKey()||revision!==this.agentSourceRevision)throw Error('Источник изменён. Повторите импорт.');if(buf.byteLength>25*1024*1024)throw Error('Файл больше 25 МБ');let matrix;if(/\.xlsx?$/i.test(f.name)){if(!globalThis.XLSX)throw Error('SheetJS недоступен');const wb=XLSX.read(buf,{type:'array'});matrix=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames.includes('Лист1')?'Лист1':wb.SheetNames[0]],{header:1,defval:'',raw:false});}else matrix=parseCSV(decodeCsv(buf));await this.installAgentRegistry(agentRows(matrix),source,'локальный файл');}).catch(e=>this.agentStatus(e.message,true));});
+        $('pg34File').addEventListener('change',()=>{const f=$('pg34File').files[0];$('pg34File').value='';if(!f)return;const source=this.agentSourceKey(),revision=this.agentSourceRevision;void this.agentExclusive(async()=>{const buf=await f.arrayBuffer();if(source!==this.agentSourceKey()||revision!==this.agentSourceRevision)throw Error('Источник изменён. Повторите импорт.');if(buf.byteLength>25*1024*1024)throw Error('Файл больше 25 МБ');let matrix;if(/\.xlsx?$/i.test(f.name)){if(!globalThis.XLSX)throw Error('SheetJS недоступен');const wb=XLSX.read(buf,{type:'array'});matrix=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames.includes('Лист1')?'Лист1':wb.SheetNames[0]],{header:1,defval:'',raw:false});}else matrix=parseCSV(decodeCsv(buf));await this.installLocalRegistry(matrix,source);}).catch(e=>this.agentStatus(e.message,true));});
         bind('pg34Push',()=>this.sendAgentOnce());
         bind('pg34CSV',()=>this.exportAgent('csv'));bind('pg34XLSX',()=>this.exportAgent('xlsx'));
         this.agentRestore=agentStore(['registry','pending','pg38_uncertain','pg42_pending_source','pg42_parked',draftRevisionKey]).then(async ([cache,rows,guard,owner,parked,revision])=>{
@@ -159,12 +159,45 @@ export class ScannerController {
         return JSON.stringify(['script',url,$('pg34BridgeURL').value.trim()]);
     }
     invalidateAgentRegistry(message){this.cloudVerifiedKey42=null;this.agentSourceRevision=(this.agentSourceRevision||0)+1;this.agentCacheAt=0;this.agentReady=false;this.agentMap=new Map();this.agentRegistry=[];$('pg34Result').hidden=true;this.renderAgent();if(message)this.agentStatus(message);}
-    initGoogleAgent() { return cloudActions.initGoogleAgent.apply(this, arguments); }
+    initGoogleAgent() {
+        const connection=this.agentScriptProvisioned?'script':read('pg37_connection','google');
+        return cloudActions.initGoogleAgent.call(this,connection);
+    }
     agentStatus(message,error=false) { return cloudActions.agentStatus.apply(this, arguments); }
     async agentExclusive(fn) { return cloudActions.agentExclusive.apply(this, arguments); }
     async installAgentRegistry(rows,key,kind='облачный реестр') { return cloudActions.installAgentRegistry.apply(this, arguments); }
-    async refreshAgentCloud() { return cloudActions.refreshAgentCloud.apply(this, arguments); }
+    async refreshAgentCloud() {
+        await cloudActions.refreshAgentCloud.call(this,async (rows,key)=>{
+            await this.installAgentRegistry(rows,key);
+        });
+        $('pg38Settings').open=false;
+    }
     async pushAgentCloud() { return cloudActions.pushAgentCloud.apply(this, arguments); }
+    installLocalRegistry(matrix,source) {
+        if(source===undefined)return this.installAgentRegistry(agentRows(matrix),this.agentSourceKey(),'локальный файл');
+        return this.installAgentRegistry(agentRows(matrix),source,'локальный файл');
+    }
+    assertAgentWriteReady() {
+        if(this.agentWriteGuard)throw Error('Предыдущая отправка не сверена. Сначала нажмите «Обновить из таблицы» для прежнего источника.');
+    }
+    fetchAgentScriptRegistry(url) {
+        return fetchAgentRegistry(url);
+    }
+    async applyAgentPushReceipt(data,direct,matched) {
+        const acceptedIndexes=new Set(data.acceptedIndexes||[]);
+        const left=this.agentRows.filter((row,i)=>direct?!acceptedIndexes.has(i):!matched(row));
+        await this.persistDraft42(left);
+        this.agentRows=left;
+        if(!data.refreshError){
+            await this.saveDraftState('pg38_uncertain',null);
+            this.agentWriteGuard=null;
+        }
+        this.renderAgent();
+        return left;
+    }
+    pushAgentScript(url,token,rows) {
+        return pushAgentRegistry(url,token,rows);
+    }
     setAgentMode(mode){const next=mode==='agent'?'agent':'pharmacy';if(this.agentMode!==next){if(this.agentBusy||this.agentScanInFlight||this.agentPushInFlight){this.agentStatus('Дождитесь завершения операции перед сменой роли.',true);return;}this.stopCamera();this.hideSuggestions();this.agentPaste43=null;this.generation++;}this.agentMode=next;save('pg34_mode',this.agentMode);const active=this.agentMode==='agent';$('winScanner').classList.toggle('pg34-agent',active);$('pg34Visit').hidden=$('pg34Ledger').hidden=!active;$('pg34Result').hidden=true;$('pg38MobileActions').hidden=!active;if(!active)this.releaseAgentWake();else if(this.camera?.phase==='running')void this.acquireAgentWake();$('pg34Agent').setAttribute('aria-pressed',String(active));$('pg34Pharmacy').setAttribute('aria-pressed',String(!active));$('m5ScanInput').placeholder=active?'C280826-2541 / номер / QR-ссылка':'Ренгалин, Ибупрофен, EAN / GTIN…';this.hideSuggestions();this.renderAgentModes();this.app?.studio?.syncScannerSettings?.();this.renderSavedSheets42?.();this.renderCloudViewer42?.();}
     setAgentInputMode(mode,focus=false){
         this.agentInputMode=mode==='manual'?'manual':'qr';save('pg39_input',this.agentInputMode);
@@ -344,7 +377,14 @@ export class ScannerController {
     focusAgentNumber(alert=true){const input=$('m5ScanInput');input.scrollIntoView({block:'center',behavior:'auto'});try{input.focus({preventScroll:true});}catch{input.focus();}if(alert){input.classList.add('pg38-focus');clearTimeout(this.agentFocusTimer);this.agentFocusTimer=setTimeout(()=>input.classList.remove('pg38-focus'),2000);try{navigator.vibrate?.(70);}catch{}}}
     renderAgentCache(){const info=agentCacheInfo(this.agentCacheAt,this.agentRegistry?.length||0);const node=$('pg38Cache');if(!node)return;node.textContent=info.text;node.dataset.stale=String(info.stale);if(this.app?.studio?.adaptiveInitialized)this.app.studio.syncScannerSettings();this.renderCloudViewer42?.();}
     saveDraftState(key,value,extra){return this.draftGuard?this.draftGuard.save(key,value,extra):agentStore(key,value,undefined,extra);}
-    async markAgentWrite(key){this.assertDraftSource42?.();if(key!==this.agentSourceKey())throw Error('Источник изменён.');await this.saveDraftState('pg38_uncertain',key);this.agentWriteGuard=key;this.renderAgent();}
+    async markAgentWrite(key) {
+        this.assertDraftSource42?.();
+        if(key!==this.agentSourceKey())throw Error('Источник изменён.');
+        if(this.draftGuard)await this.draftGuard.save('pg38_uncertain',key);
+        else await agentStore('pg38_uncertain',key);
+        this.agentWriteGuard=key;
+        this.renderAgent();
+    }
     async sendAgentOnce(){this.assertDraftSource42?.();if(this.agentAction==='check')throw Error('Только проверка: отправка отключена');if(this.agentPushInFlight||this.agentLoginBusy)return;this.agentPushInFlight=true;const source=this.agentSourceKey(),revision=this.agentSourceRevision;$('pg34Push').disabled=$('pg38Send').disabled=true;try{return await this.agentExclusive(async()=>{if(source!==this.agentSourceKey()||revision!==this.agentSourceRevision)throw Error('Источник изменён. Проверьте таблицу и повторите отправку.');const rows=this.agentRows;const qty=rows.reduce((n,r)=>n+agentNumbers(r['Номер']).length,0),sum=rows.reduce((n,r)=>n+agentBonus(r['Бонус']),0),dupes=rows.reduce((n,r)=>n+agentConflicts(r,this.agentMap).length,0);if(!rows.length)throw Error('Ведомость пуста');if(!await this.confirm(`Перед отправкой: ${qty} упаковок · ${sum.toLocaleString('ru-RU')} ₽ (бонус на строку) · ${this.agentReady?dupes:'неизвестно'} дублей в снимке. Серверный реестр будет проверен перед записью. Отправить?`))return;if(source!==this.agentSourceKey()||revision!==this.agentSourceRevision||rows!==this.agentRows)throw Error('Ведомость или источник изменены; повторите отправку.');this.clearUndo41();return this.pushAgentCloud();});}catch(e){this.renderAgent();throw e;}finally{this.agentPushInFlight=false;$('pg34Push').disabled=$('pg38Send').disabled=Boolean(this.agentLoginBusy||this.agentAction==='check');}}
     async scanAgent(value,visit=this.agentVisit(),group=$('pg34Group').checked,action=this.agentAction,expectedSource=null,expectedRevision=this.agentSourceRevision,expectedGeneration=this.generation){
         await this.agentRestore;if(expectedSource!==null&&(this.agentMode!=='agent'||expectedSource!==this.agentSourceKey()||expectedRevision!==this.agentSourceRevision||expectedGeneration!==this.generation))throw Error('Роль или источник изменены; повторите сканирование.');if(this.agentStorageFailed)throw Error('Локальное хранилище не восстановлено');if(this.agentBusy)throw Error('Дождитесь синхронизации');

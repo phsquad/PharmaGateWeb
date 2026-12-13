@@ -314,7 +314,7 @@ export class StudioShell {
         tasks.forEach(([title,copy,path],i)=>{
             const target=this.modules41[i].id;
             const tile=button('',()=>this.app.openApp(target),'pg41-task');
-            tile.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg>';
+            tile.innerHTML='<svg class="pg90-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg>';
             tile.append(el('strong',title),el('span',copy));
             $('pg41TaskCards').append(tile);
         });

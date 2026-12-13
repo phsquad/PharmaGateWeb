@@ -1,5 +1,5 @@
 import { AGENT_COLUMNS, agentNumbers, agentIndex, agentBonus, agentCacheInfo } from "../domain/scanner_engine.js";
-import { agentStore, fetchAgentRegistry, pushAgentRegistry, AGENT_DEFAULT_URL, agentBridgeURL, GoogleAgentSheets, loadAgentGIS, googleSheetTarget, agentInviteTarget, SAVED_SHEETS_KEY, SHEET_ACCESS42, sheetURL42, normalizeSavedSheets42, savedSheetEntry42, sheetAccessAfter42, planDraftSwitch42, filterCloudRows42, summarizeCloudRows42 } from "../services/scanner_catalog.js";
+import { agentStore, pushAgentRegistry, AGENT_DEFAULT_URL, agentBridgeURL, GoogleAgentSheets, loadAgentGIS, googleSheetTarget, agentInviteTarget, SAVED_SHEETS_KEY, SHEET_ACCESS42, sheetURL42, normalizeSavedSheets42, savedSheetEntry42, sheetAccessAfter42, planDraftSwitch42, filterCloudRows42, summarizeCloudRows42 } from "../services/scanner_catalog.js";
 const $=id=>document.getElementById(id);
 const read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}};
 const save=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));}catch{}};
@@ -7,11 +7,11 @@ const el=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textCo
 const option=(value,label)=>{const o=el('option',label);o.value=value;return o;};
 const display=v=>v==null||v===''?'—':String(v);
 export const cloudActions = {
-    initGoogleAgent(){
+    initGoogleAgent(connection){
         const method=$('pg37Connection'),sheet=$('pg37Sheet'),login=$('pg37GoogleLogin'),logout=$('pg37GoogleLogout'),status=$('pg37GoogleStatus');
         const note=(text,error=false)=>{status.textContent=text;status.dataset.state=error?'error':'normal';};
         this.googleAgent=new GoogleAgentSheets({onChange:(message,connected)=>{note(message);logout.disabled=Boolean(this.agentBusy||this.agentLoginBusy);const epoch=this.googleAgent?.sessionVersion;if(epoch!==undefined&&this.sheetAuthEpoch42!==undefined&&epoch!==this.sheetAuthEpoch42)this.resetSavedAccess42();this.sheetAuthEpoch42=epoch;if(!connected)this.cloudVerifiedKey42=null;this.renderSavedSheets42?.();this.renderCloudViewer42?.();}});
-        method.value=this.agentScriptProvisioned?'script':read('pg37_connection','google');if(!method.value)method.value='google';sheet.value=read('pg37_sheet','Лист1');logout.disabled=false;
+        method.value=connection;if(!method.value)method.value='google';sheet.value=read('pg37_sheet','Лист1');logout.disabled=false;
         const q=new URLSearchParams(location.search);if(['agent','simple'].includes(q.get('mode'))){try{const invite=agentInviteTarget(q);if(invite){$('pg34URL').value=invite.url;sheet.value=invite.sheet;save('pg34_url',invite.url);save('pg37_sheet',invite.sheet);if(!this.agentScriptProvisioned)method.value='google';$('pg38InviteStatus').textContent='Таблица и вкладка настроены из приглашения.';}}catch(e){$('pg38InviteStatus').textContent=e.message;}}
         const show=()=>{$('pg37GooglePanel').hidden=method.value!=='google';$('pg37ScriptPanel').hidden=method.value!=='script';};show();save('pg37_connection',method.value);
         method.addEventListener('change',()=>{if(method.value==='script')this.googleAgent.clear();save('pg37_connection',method.value);show();this.invalidateAgentRegistry('Способ подключения изменён. Обновите реестр.');});
@@ -42,7 +42,7 @@ export const cloudActions = {
         this.agentRegistry=rows;this.agentMap=map;this.agentReady=true;this.agentCacheAt=at;this.agentCacheKind=kind;this.renderAgent();this.agentStatus(`Реестр: ${map.size} номеров · ${new Date(at).toLocaleString()} · ${kind}`);
     },
 
-    async refreshAgentCloud(){
+    async refreshAgentCloud(installRegistry){
         if(this.agentLoginBusy)throw Error('Дождитесь завершения входа Google.');
         const key=this.agentSourceKey();let rows,target,title,epoch;
         if(this.agentConnection()==='google'){
@@ -50,19 +50,18 @@ export const cloudActions = {
             try{rows=await this.googleAgent.read(target);epoch=this.googleAgent.sessionVersion;}catch(e){await this.handleSheetError42(target,e);this.renderCloudViewer42?.();throw e;}
             // Title lookup is independent of the successful values read; do not discard a valid snapshot for metadata throttling.
             if(typeof this.googleAgent.metadata==='function'){try{title=await this.googleAgent.metadata(target);}catch(e){if(e.httpStatus===401||e.httpStatus===404||e.permissionDenied){await this.handleSheetError42(target,e);throw e;}}}
-        }else{const bridge=$('pg34BridgeURL').value.trim(),token=$('pg34Token').value;rows=token.length>=24&&bridge!==AGENT_DEFAULT_URL?(await pushAgentRegistry(bridge,token,[])).rows:await fetchAgentRegistry($('pg34URL').value.trim());}
+        }else{const bridge=$('pg34BridgeURL').value.trim(),token=$('pg34Token').value;rows=token.length>=24&&bridge!==AGENT_DEFAULT_URL?(await pushAgentRegistry(bridge,token,[])).rows:await this.fetchAgentScriptRegistry($('pg34URL').value.trim());}
         if(target&&epoch!==this.googleAgent.sessionVersion)throw Error('Google: сеанс изменился. Обновите реестр ещё раз.');
-        await this.installAgentRegistry(rows,key);
+        await installRegistry(rows,key);
         if(target){this.cloudVerifiedKey42=key;this.observeSheet42(target,'read',null,{title,rowCount:rows.length});this.renderCloudViewer42?.();}
         if(this.agentWriteGuard===key&&(this.agentConnection()==='google'||($('pg34Token').value.length>=24&&$('pg34BridgeURL').value.trim()!==AGENT_DEFAULT_URL))){await this.saveDraftState('pg38_uncertain',null);this.agentWriteGuard=null;this.renderAgent();this.agentStatus('Реестр обновлён после неопределённой отправки. Сверьте подсвеченные номера перед повтором.');}
-        $('pg38Settings').open=false;
     },
 
     async pushAgentCloud(){
         this.assertDraftSource42?.();
         if(this.agentAction==='check')throw Error('Только проверка: отправка отключена');
         const key=this.agentSourceKey(),direct=this.agentConnection()==='google',rows=structuredClone(this.agentRows);let data;
-        if(!rows.length)throw Error('Ведомость пуста');if(this.agentWriteGuard)throw Error('Предыдущая отправка не сверена. Сначала нажмите «Обновить из таблицы» для прежнего источника.');
+        if(!rows.length)throw Error('Ведомость пуста');this.assertAgentWriteReady();
         if(direct){
             const target=googleSheetTarget($('pg34URL').value,$('pg37Sheet').value);
             await this.googleAgent.ensureAccess();
@@ -73,14 +72,14 @@ export const cloudActions = {
         }else{
             const url=agentBridgeURL($('pg34BridgeURL').value),token=$('pg34Token').value;if(token.length<24)throw Error('Укажите AGENT_TOKEN (от 24 символов)');
             if(!await this.confirm(`Отправить ${rows.length} строк в настроенный Google Apps Script?`))return;
-            if(key!==this.agentSourceKey())throw Error('Источник изменён');await this.markAgentWrite(key);try{data=await pushAgentRegistry(url,token,rows);}catch(e){throw Error(e.message+' Запись могла состояться. Сначала нажмите «Обновить из таблицы».');}
+            if(key!==this.agentSourceKey())throw Error('Источник изменён');await this.markAgentWrite(key);try{data=await this.pushAgentScript(url,token,rows);}catch(e){throw Error(e.message+' Запись могла состояться. Сначала нажмите «Обновить из таблицы».');}
         }
         if(key!==this.agentSourceKey())throw Error('Источник изменился после отправки; обновите прежний реестр для сверки');
         if(data.rows)await this.installAgentRegistry(data.rows,key);else this.invalidateAgentRegistry('Запись подтверждена, но обновить снимок не удалось.');
         const confirmed=new Set(data.acceptedNumbers||[]);
         // Direct API: remove only acknowledged numbers, retain all conflict groups for explicit reconciliation.
         const matched=r=>{const nums=agentNumbers(r['Номер']);return nums.length>0&&nums.every(n=>confirmed.has(n)||(!direct&&(this.agentMap.get(n)||[]).some(h=>['Агент','ФИО','Препарат','Комментарии'].every(k=>String(h.row[k])===String(r[k]))&&(()=>{try{return agentBonus(h.row['Бонус'])===agentBonus(r['Бонус']);}catch{return false;}})())));};
-        const acceptedIndexes=new Set(data.acceptedIndexes||[]);const left=this.agentRows.filter((r,i)=>direct?!acceptedIndexes.has(i):!matched(r));await this.persistDraft42(left);this.agentRows=left;if(!data.refreshError){await this.saveDraftState('pg38_uncertain',null);this.agentWriteGuard=null;}this.renderAgent();
+        const left=await this.applyAgentPushReceipt(data,direct,matched);
         this.agentStatus(`Подтверждено сервером: ${data.accepted}; осталось ${left.length} строк. Конфликты: ${(data.conflicts||[]).join(', ')||'нет'}.`+(data.refreshError?' Снимок не обновлён: '+data.refreshError+'; нажмите «Обновить из таблицы».':''),Boolean(data.refreshError));
     },
 
