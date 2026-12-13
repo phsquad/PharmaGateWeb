@@ -41,11 +41,79 @@ export function classifyConsoleSql(value) {
     throw new Error('Допустимы SELECT/WITH и подтверждённые DROP, DELETE, UPDATE');
 }
 
+const LEGACY_KEY = 'main_erp_db';
+const SNAPSHOT_KEY = 'main_erp_snapshot_v2';
+
 export class SQLiteWasmService {
     static db = null;
     static SQL = null;
     static isInitialized = false;
     static initializationPromise = null;
+    static snapshotRevision = 0;
+    static writeQueue = Promise.resolve();
+    static channel = null;
+
+    static _notifyChange(revision) {
+        globalThis.window?.dispatchEvent?.(new CustomEvent('pharmagate-erp-change', { detail: { revision } }));
+    }
+
+    static _listenForChanges() {
+        if (this.channel || !globalThis.window || typeof BroadcastChannel !== 'function') return;
+        try {
+            this.channel = new BroadcastChannel('pharmagate-mini-erp');
+            this.channel.unref?.();
+            this.channel.onmessage = ({ data }) => {
+                if (Number.isSafeInteger(data?.revision) && data.revision > this.snapshotRevision)
+                    this._notifyChange(data.revision);
+            };
+        } catch (error) {
+            console.warn('[Mini-ERP] Уведомления между вкладками недоступны', error);
+        }
+    }
+
+    static _writeSnapshot(change, { allowMemory = false } = {}) {
+        const job = this.writeQueue.then(async () => {
+            await this.initDatabase();
+            const current = this.db;
+            if (!this.SQL) {
+                if (allowMemory) return { result: change(current), persisted: false };
+                this._requireAccessSqlite();
+            }
+            const { Database } = this.SQL;
+            const candidate = new Database(current.export());
+            try {
+                const result = change(candidate);
+                const bytes = candidate.export();
+                const revision = await this._saveDatabaseToIndexedDB(
+                    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), this.snapshotRevision
+                );
+                this.db = candidate;
+                this.snapshotRevision = revision;
+                try { current.close(); } catch (error) { console.warn('[Mini-ERP] Не удалось закрыть старую копию', error); }
+                try { this.channel?.postMessage({ revision }); }
+                catch (error) { console.warn('[Mini-ERP] Не удалось уведомить другие вкладки', error); }
+                return { result, persisted: true };
+            } catch (error) {
+                candidate.close();
+                if (error.code === 'ERP_REVISION_CONFLICT') {
+                    // The attempted change was discarded. Reopen the current snapshot before a manual retry.
+                    try {
+                        const latest = await this._loadDatabaseFromIndexedDB();
+                        const fresh = new Database(new Uint8Array(latest.buffer));
+                        this.db = fresh;
+                        this.snapshotRevision = latest.revision;
+                        current.close();
+                    } catch (reloadError) {
+                        console.warn('[Mini-ERP] Не удалось перечитать снимок', reloadError);
+                    }
+                    this._notifyChange(this.snapshotRevision);
+                }
+                throw error;
+            }
+        });
+        this.writeQueue = job.catch(() => {});
+        return job;
+    }
 
     /**
      * Инициализация движка SQLite WASM и создание реляционных таблиц
@@ -66,9 +134,10 @@ export class SQLiteWasmService {
                 });
                 
                 // Проверяем сохраненную базу в IndexedDB или создаем новую
-                const savedDbBuffer = await this._loadDatabaseFromIndexedDB();
-                if (savedDbBuffer) {
-                    this.db = new this.SQL.Database(new Uint8Array(savedDbBuffer));
+                const snapshot = await this._loadDatabaseFromIndexedDB();
+                this.snapshotRevision = snapshot.revision;
+                if (snapshot.buffer) {
+                    this.db = new this.SQL.Database(new Uint8Array(snapshot.buffer));
                     console.log("[SQLiteWasmService] Локальная база Mini-ERP успешно восстановлена из хранилища.");
                 } else {
                     this.db = new this.SQL.Database();
@@ -76,6 +145,7 @@ export class SQLiteWasmService {
                 }
 
                 this._createTables();
+                this._listenForChanges();
                 this.isInitialized = true;
                 return this.db;
             } else {
@@ -234,36 +304,35 @@ export class SQLiteWasmService {
     }
 
     // Separate relational tables for raw Access imports; never overwrite products.
-    static _requireAccessSqlite() {
-        if (!this.SQL || !this.db || typeof this.db.exec !== 'function') throw new Error('Для импорта Access нужна локальная SQLite WASM (sql.js). In-memory режим не поддерживает произвольные таблицы.');
-        this.db.run(`CREATE TABLE IF NOT EXISTS access_import_catalog (
+    static _requireAccessSqlite(db = this.db) {
+        if (!this.SQL || !db || typeof db.exec !== 'function') throw new Error('Для импорта Access нужна локальная SQLite WASM (sql.js). In-memory режим не поддерживает произвольные таблицы.');
+        db.run(`CREATE TABLE IF NOT EXISTS access_import_catalog (
             id INTEGER PRIMARY KEY AUTOINCREMENT, source_file TEXT NOT NULL, table_name TEXT NOT NULL,
             columns_json TEXT NOT NULL, row_count INTEGER NOT NULL, imported_at TEXT NOT NULL
         )`);
-        return this.db;
+        return db;
     }
 
     static async importAccessTable(sourceFile, table, records) {
-        await this.initDatabase();
-        const db = this._requireAccessSqlite();
         if (!table.columns.length || table.columns.length > 1999 || records.length !== table.rowCount) throw new Error('Некорректная схема или число строк Access.');
         const columns = table.columns.map((c, i) => ({ ...c, sqlName: `c${i}` }));
-        let id;
-        db.run('BEGIN IMMEDIATE');
-        try {
-            db.run('INSERT INTO access_import_catalog (source_file,table_name,columns_json,row_count,imported_at) VALUES (?,?,?,?,?)', [sourceFile, table.name, JSON.stringify(columns), records.length, new Date().toISOString()]);
-            id = db.exec('SELECT last_insert_rowid()')[0].values[0][0];
-            if (!Number.isSafeInteger(id) || id < 1) throw new Error('Не удалось создать таблицу Access');
-            const type = c => /^(byte|integer|long|boolean)$/.test(c.type) ? 'INTEGER' : /^(float|double)$/.test(c.type) ? 'REAL' : /^(binary|ole)$/.test(c.type) ? 'BLOB' : 'TEXT';
-            db.run(`CREATE TABLE access_import_${id} (_row INTEGER PRIMARY KEY, ${columns.map(c => `${c.sqlName} ${type(c)}`).join(',')})`);
-            const stmt = db.prepare(`INSERT INTO access_import_${id} (${columns.map(c => c.sqlName).join(',')}) VALUES (${columns.map(() => '?').join(',')})`);
-            try { for (const record of records) stmt.run(columns.map(c => accessSqlValue(record[c.name]))); }
-            finally { stmt.free(); }
-            db.run('COMMIT');
-        } catch (error) { db.run('ROLLBACK'); throw error; }
-        let persisted = true;
-        try { const bytes = db.export(); await this._saveDatabaseToIndexedDB(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); }
-        catch (error) { persisted = false; console.warn('[Access ERP] Снимок не сохранён', error); }
+        const { result: id, persisted } = await this._writeSnapshot(db => {
+            this._requireAccessSqlite(db);
+            let id;
+            db.run('BEGIN IMMEDIATE');
+            try {
+                db.run('INSERT INTO access_import_catalog (source_file,table_name,columns_json,row_count,imported_at) VALUES (?,?,?,?,?)', [sourceFile, table.name, JSON.stringify(columns), records.length, new Date().toISOString()]);
+                id = db.exec('SELECT last_insert_rowid()')[0].values[0][0];
+                if (!Number.isSafeInteger(id) || id < 1) throw new Error('Не удалось создать таблицу Access');
+                const type = c => /^(byte|integer|long|boolean)$/.test(c.type) ? 'INTEGER' : /^(float|double)$/.test(c.type) ? 'REAL' : /^(binary|ole)$/.test(c.type) ? 'BLOB' : 'TEXT';
+                db.run(`CREATE TABLE access_import_${id} (_row INTEGER PRIMARY KEY, ${columns.map(c => `${c.sqlName} ${type(c)}`).join(',')})`);
+                const stmt = db.prepare(`INSERT INTO access_import_${id} (${columns.map(c => c.sqlName).join(',')}) VALUES (${columns.map(() => '?').join(',')})`);
+                try { for (const record of records) stmt.run(columns.map(c => accessSqlValue(record[c.name]))); }
+                finally { stmt.free(); }
+                db.run('COMMIT');
+            } catch (error) { db.run('ROLLBACK'); throw error; }
+            return id;
+        });
         return { id, rowCount: records.length, persisted };
     }
 
@@ -294,74 +363,71 @@ export class SQLiteWasmService {
      */
     /** Store a scan document separately from catalogue stock. Idempotent per document id. */
     static async saveScannerDocument(id, records) {
-        await this.initDatabase();
-        const db = this._requireAccessSqlite();
         if (!id || !Array.isArray(records) || !records.length) throw new Error('Пустой документ Сканкода');
-        db.run(`CREATE TABLE IF NOT EXISTS scan_documents (
-            document_id TEXT NOT NULL, line_no INTEGER NOT NULL, scanned_at TEXT NOT NULL,
-            codepst TEXT, name TEXT, gtin TEXT, ean13 TEXT, sgtin TEXT, scan_code TEXT,
-            quantity REAL NOT NULL, source TEXT, payload_json TEXT NOT NULL,
-            PRIMARY KEY(document_id,line_no))`);
-        db.run('BEGIN IMMEDIATE');
-        let stmt;
-        try {
-            db.run('DELETE FROM scan_documents WHERE document_id = ?', [id]);
-            stmt = db.prepare('INSERT INTO scan_documents VALUES (?,?,?,?,?,?,?,?,?,?,?,?)');
-            const at = new Date().toISOString();
-            records.forEach((r,i) => { if (!Number.isFinite(r.QNT) || r.QNT <= 0) throw new Error('Некорректное количество'); stmt.run([id,i+1,at,String(r.CODEPST||''),String(r.NAME||''),String(r.GTIN||''),String(r.EAN13||''),String(r.SGTIN||''),String(r.SCANCODE||''),r.QNT,String(r.SCAN_SOURCE||''),JSON.stringify(r)]); });
-            stmt.free(); stmt=null; db.run('COMMIT');
-        } catch(e) { stmt?.free(); db.run('ROLLBACK'); throw e; }
-        let persisted=true;
-        try { const bytes=db.export(); await this._saveDatabaseToIndexedDB(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)); }
-        catch(e) { persisted=false; console.warn('[PharmaScan] SQLite snapshot:',e); }
-        return { count:records.length,persisted };
+        const { persisted } = await this._writeSnapshot(db => {
+            this._requireAccessSqlite(db);
+            db.run(`CREATE TABLE IF NOT EXISTS scan_documents (
+                document_id TEXT NOT NULL, line_no INTEGER NOT NULL, scanned_at TEXT NOT NULL,
+                codepst TEXT, name TEXT, gtin TEXT, ean13 TEXT, sgtin TEXT, scan_code TEXT,
+                quantity REAL NOT NULL, source TEXT, payload_json TEXT NOT NULL,
+                PRIMARY KEY(document_id,line_no))`);
+            db.run('BEGIN IMMEDIATE');
+            let stmt;
+            try {
+                db.run('DELETE FROM scan_documents WHERE document_id = ?', [id]);
+                stmt = db.prepare('INSERT INTO scan_documents VALUES (?,?,?,?,?,?,?,?,?,?,?,?)');
+                const at = new Date().toISOString();
+                records.forEach((r,i) => { if (!Number.isFinite(r.QNT) || r.QNT <= 0) throw new Error('Некорректное количество'); stmt.run([id,i+1,at,String(r.CODEPST||''),String(r.NAME||''),String(r.GTIN||''),String(r.EAN13||''),String(r.SGTIN||''),String(r.SCANCODE||''),r.QNT,String(r.SCAN_SOURCE||''),JSON.stringify(r)]); });
+                stmt.free(); stmt=null; db.run('COMMIT');
+            } catch(e) { stmt?.free(); db.run('ROLLBACK'); throw e; }
+        });
+        return { count: records.length, persisted };
     }
 
-    static bulkInsertProducts(records) {
-        if (!this.db || !records || records.length === 0) return 0;
+    static async bulkInsertProducts(records) {
+        if (!records || records.length === 0) return { count: 0, persisted: true };
+        const { result: count, persisted } = await this._writeSnapshot(db => {
 
-        let insertedCount = 0;
-        this.db.run("BEGIN TRANSACTION;");
+            let insertedCount = 0;
 
-        const stmt = this.db.prepare(`
-            INSERT INTO products (codepst, name, ean13, gtin, cntr, firm, nds, regprc, numgtd)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(codepst) DO UPDATE SET
-                name = excluded.name,
-                ean13 = COALESCE(NULLIF(excluded.ean13, ''), products.ean13),
-                gtin = COALESCE(NULLIF(excluded.gtin, ''), products.gtin),
-                cntr = COALESCE(NULLIF(excluded.cntr, ''), products.cntr),
-                firm = COALESCE(NULLIF(excluded.firm, ''), products.firm),
-                nds = excluded.nds,
-                regprc = CASE WHEN excluded.regprc > 0 THEN excluded.regprc ELSE products.regprc END,
-                updated_at = CURRENT_TIMESTAMP;
-        `);
+            const stmt = db.prepare(`
+                INSERT INTO products (codepst, name, ean13, gtin, cntr, firm, nds, regprc, numgtd)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(codepst) DO UPDATE SET
+                    name = excluded.name,
+                    ean13 = COALESCE(NULLIF(excluded.ean13, ''), products.ean13),
+                    gtin = COALESCE(NULLIF(excluded.gtin, ''), products.gtin),
+                    cntr = COALESCE(NULLIF(excluded.cntr, ''), products.cntr),
+                    firm = COALESCE(NULLIF(excluded.firm, ''), products.firm),
+                    nds = excluded.nds,
+                    regprc = CASE WHEN excluded.regprc > 0 THEN excluded.regprc ELSE products.regprc END,
+                    updated_at = CURRENT_TIMESTAMP;
+            `);
 
-        records.forEach(r => {
-            const codepst = EncodingGuard.sanitizeCodepstProtek(r.CODEPST || r.codepst);
-            const name = EncodingGuard.sanitizeText366(r.NAME || r.name);
+            try {
+                records.forEach(r => {
+                    const codepst = EncodingGuard.sanitizeCodepstProtek(r.CODEPST || r.codepst);
+                    const name = EncodingGuard.sanitizeText366(r.NAME || r.name);
 
-            if (codepst && name && name.length >= 2) {
-                stmt.run([
-                    codepst,
-                    name,
-                    String(r.EAN13 || r.ean13 || '').trim(),
-                    String(r.GTIN || r.gtin || '').trim(),
-                    EncodingGuard.sanitizeText366(r.CNTR || r.cntr || 'Россия'),
-                    EncodingGuard.sanitizeText366(r.FIRM || r.firm || '-'),
-                    parseInt(r.NDS ?? r.nds ?? 10, 10),
-                    PharmaMath.cleanDecimal(r.REGPRC || r.regprc, 0.0),
-                    String(r.NUMGTD || r.numgtd || 'б/гтд').trim()
-                ]);
-                insertedCount++;
-            }
-        });
-
-        stmt.free();
-        this.db.run("COMMIT;");
-        this._autoSaveDatabase();
-
-        return insertedCount;
+                    if (codepst && name && name.length >= 2) {
+                        stmt.run([
+                            codepst,
+                            name,
+                            String(r.EAN13 || r.ean13 || '').trim(),
+                            String(r.GTIN || r.gtin || '').trim(),
+                            EncodingGuard.sanitizeText366(r.CNTR || r.cntr || 'Россия'),
+                            EncodingGuard.sanitizeText366(r.FIRM || r.firm || '-'),
+                            parseInt(r.NDS ?? r.nds ?? 10, 10),
+                            PharmaMath.cleanDecimal(r.REGPRC || r.regprc, 0.0),
+                            String(r.NUMGTD || r.numgtd || 'б/гтд').trim()
+                        ]);
+                        insertedCount++;
+                    }
+                });
+            } finally { stmt.free(); }
+            return insertedCount;
+        }, { allowMemory: true });
+        return { count, persisted };
     }
 
     /**
@@ -388,33 +454,33 @@ export class SQLiteWasmService {
                 return { columns, rows, truncated, changed:0, readOnly:true };
             } finally { try { stmt?.free(); } finally { db.run(`PRAGMA query_only = ${prior ? 'ON' : 'OFF'}`); } }
         }
-        // Transaction protects the built-in ERP schema and Access catalog.
-        this._requireAccessSqlite();
-        const required = ['products','documents','document_items','defectura_log','access_import_catalog'];
-        const before = db.exec("SELECT name, sql FROM sqlite_master WHERE type = 'table'")[0]?.values || [];
-        const protectedTables = before.filter(([name]) => required.includes(name));
-        const catalogBefore = this.listAccessTables();
-        db.run('BEGIN IMMEDIATE');
-        let changed;
-        try {
-            db.run(sql); changed = db.getRowsModified();
-            const after = new Map(db.exec("SELECT name, sql FROM sqlite_master WHERE type = 'table'")[0]?.values || []);
-            if (protectedTables.some(([name, definition]) => after.get(name) !== definition)) throw new Error('Нельзя удалять или изменять структуру служебных таблиц Mini-ERP');
-            // Catalog is managed by the application; users may delete imported tables,
-            // but direct catalog edits could break the Access explorer.
-            if (JSON.stringify(this.listAccessTables()) !== JSON.stringify(catalogBefore)) throw new Error('Каталог Access нельзя изменять напрямую');
-            for (const table of catalogBefore) {
-                const name = `access_import_${table.id}`;
-                if (!Number.isSafeInteger(table.id) || table.id < 1) throw new Error('Повреждён каталог Access');
-                if (!after.has(name)) db.run('DELETE FROM access_import_catalog WHERE id = ?', [table.id]);
-                else db.run('UPDATE access_import_catalog SET row_count = (SELECT COUNT(*) FROM ' + name + ') WHERE id = ?', [table.id]);
-            }
-            db.run('COMMIT');
-        } catch (error) { try { db.run('ROLLBACK'); } catch (_) {} throw error; }
-        let persisted = true;
-        try { const bytes = db.export(); await this._saveDatabaseToIndexedDB(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset+bytes.byteLength)); }
-        catch (error) { persisted = false; console.warn('[SQL console] snapshot:', error); }
-        return { columns:[], rows:[], changed, persisted, readOnly:false };
+        const { result: changed, persisted } = await this._writeSnapshot(db => {
+            // Transaction protects the built-in ERP schema and Access catalog.
+            this._requireAccessSqlite(db);
+            const required = ['products','documents','document_items','defectura_log','access_import_catalog'];
+            const before = db.exec("SELECT name, sql FROM sqlite_master WHERE type = 'table'")[0]?.values || [];
+            const protectedTables = before.filter(([name]) => required.includes(name));
+            const catalogBefore = this.listAccessTables(db);
+            db.run('BEGIN IMMEDIATE');
+            let changed;
+            try {
+                db.run(sql); changed = db.getRowsModified();
+                const after = new Map(db.exec("SELECT name, sql FROM sqlite_master WHERE type = 'table'")[0]?.values || []);
+                if (protectedTables.some(([name, definition]) => after.get(name) !== definition)) throw new Error('Нельзя удалять или изменять структуру служебных таблиц Mini-ERP');
+                // Catalog is managed by the application; users may delete imported tables,
+                // but direct catalog edits could break the Access explorer.
+                if (JSON.stringify(this.listAccessTables(db)) !== JSON.stringify(catalogBefore)) throw new Error('Каталог Access нельзя изменять напрямую');
+                for (const table of catalogBefore) {
+                    const name = `access_import_${table.id}`;
+                    if (!Number.isSafeInteger(table.id) || table.id < 1) throw new Error('Повреждён каталог Access');
+                    if (!after.has(name)) db.run('DELETE FROM access_import_catalog WHERE id = ?', [table.id]);
+                    else db.run('UPDATE access_import_catalog SET row_count = (SELECT COUNT(*) FROM ' + name + ') WHERE id = ?', [table.id]);
+                }
+                db.run('COMMIT');
+            } catch (error) { try { db.run('ROLLBACK'); } catch (_) {} throw error; }
+            return changed;
+        });
+        return { columns: [], rows: [], changed, persisted, readOnly: false };
     }
 
     static lookupByEan13(ean13) {
@@ -496,48 +562,33 @@ export class SQLiteWasmService {
      * @param {string} docNdoc 
      * @param {string} podrcd 
      */
-    static logDefectura(otkazRecords, docNdoc = "1", podrcd = "001") {
-        if (!this.db || !otkazRecords || otkazRecords.length === 0) return 0;
+    static async logDefectura(otkazRecords, docNdoc = "1", podrcd = "001") {
+        if (!otkazRecords || otkazRecords.length === 0) return { count: 0, persisted: true };
+        const { result: count, persisted } = await this._writeSnapshot(db => {
 
-        let inserted = 0;
-        const todayIso = new Date().toISOString().split('T')[0];
-        this.db.run("BEGIN TRANSACTION;");
+            let inserted = 0;
+            const todayIso = new Date().toISOString().split('T')[0];
 
-        const stmt = this.db.prepare(`
-            INSERT INTO defectura_log (codepst, name, refused_qnt, order_price, refusal_sum, podrcd, doc_ndoc, refusal_date)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?);
-        `);
+            const stmt = db.prepare(`
+                INSERT INTO defectura_log (codepst, name, refused_qnt, order_price, refusal_sum, podrcd, doc_ndoc, refusal_date)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+            `);
 
-        otkazRecords.forEach(r => {
-            const code = EncodingGuard.sanitizeCodepstProtek(r.CODEPST);
-            const name = EncodingGuard.sanitizeText366(r.NAME || `Товар ${code}`);
-            const qnt = PharmaMath.cleanDecimal(r.QNT, 1.0);
-            const price = PharmaMath.cleanDecimal(r.PRICE, 0.0);
-            const sum = PharmaMath.roundMoney(qnt * price);
+            try {
+                otkazRecords.forEach(r => {
+                    const code = EncodingGuard.sanitizeCodepstProtek(r.CODEPST);
+                    const name = EncodingGuard.sanitizeText366(r.NAME || `Товар ${code}`);
+                    const qnt = PharmaMath.cleanDecimal(r.QNT, 1.0);
+                    const price = PharmaMath.cleanDecimal(r.PRICE, 0.0);
+                    const sum = PharmaMath.roundMoney(qnt * price);
 
-            stmt.run([code, name, qnt, price, sum, String(podrcd).trim(), String(docNdoc).trim(), todayIso]);
-            inserted++;
-        });
-
-        stmt.free();
-        this.db.run("COMMIT;");
-        this._autoSaveDatabase();
-
-        return inserted;
-    }
-
-    /**
-     * Автоматическое сохранение снимка базы в IndexedDB
-     * @private
-     */
-    static async _autoSaveDatabase() {
-        if (!this.db) return;
-        try {
-            const binaryArray = this.db.export();
-            await this._saveDatabaseToIndexedDB(binaryArray.buffer);
-        } catch (e) {
-            console.warn("[SQLiteWasmService] Не удалось автосохранить базу в IndexedDB:", e);
-        }
+                    stmt.run([code, name, qnt, price, sum, String(podrcd).trim(), String(docNdoc).trim(), todayIso]);
+                    inserted++;
+                });
+            } finally { stmt.free(); }
+            return inserted;
+        }, { allowMemory: true });
+        return { count, persisted };
     }
 
     static _openIndexedDB() {
@@ -549,34 +600,61 @@ export class SQLiteWasmService {
                     idb.createObjectStore("databases");
                 }
             };
+            request.onblocked = () => reject(Error("Другая вкладка блокирует открытие Mini-ERP"));
             request.onsuccess = () => resolve(request.result);
             request.onerror = () => reject(request.error);
         });
     }
 
-    static async _saveDatabaseToIndexedDB(arrayBuffer) {
+    static async _saveDatabaseToIndexedDB(buffer, expectedRevision) {
         const idb = await this._openIndexedDB();
-        return new Promise((resolve, reject) => {
-            const tx = idb.transaction("databases", "readwrite");
-            const store = tx.objectStore("databases");
-            store.put(arrayBuffer, "main_erp_db");
-            tx.oncomplete = () => resolve(true);
-            tx.onerror = () => reject(tx.error);
-        });
+        try {
+            return await new Promise((resolve, reject) => {
+                const tx = idb.transaction('databases', 'readwrite');
+                const store = tx.objectStore('databases');
+                const request = store.get(SNAPSHOT_KEY);
+                const revision = expectedRevision + 1;
+                let conflict;
+                request.onsuccess = () => {
+                    if ((request.result?.revision ?? 0) !== expectedRevision) {
+                        conflict = Object.assign(
+                            Error('Mini-ERP изменена в другой вкладке. Проверьте обновлённые данные перед повтором.'),
+                            { code: 'ERP_REVISION_CONFLICT' }
+                        );
+                        tx.abort();
+                        return;
+                    }
+                    store.put({ revision, buffer }, SNAPSHOT_KEY);
+                };
+                tx.oncomplete = () => resolve(revision);
+                tx.onabort = () => reject(conflict || tx.error || Error('Снимок Mini-ERP не сохранён'));
+            });
+        } finally { idb.close(); }
     }
 
     static async _loadDatabaseFromIndexedDB() {
+        const idb = await this._openIndexedDB();
         try {
-            const idb = await this._openIndexedDB();
-            return new Promise((resolve, reject) => {
-                const tx = idb.transaction("databases", "readonly");
-                const store = tx.objectStore("databases");
-                const req = store.get("main_erp_db");
-                req.onsuccess = () => resolve(req.result || null);
-                req.onerror = () => reject(req.error);
+            return await new Promise((resolve, reject) => {
+                const tx = idb.transaction('databases', 'readonly');
+                const store = tx.objectStore('databases');
+                const request = store.get(SNAPSHOT_KEY);
+                let snapshot;
+                request.onsuccess = () => {
+                    if (request.result !== undefined) snapshot = request.result;
+                    else {
+                        const legacy = store.get(LEGACY_KEY);
+                        legacy.onsuccess = () => { snapshot = { revision: 0, buffer: legacy.result || null }; };
+                    }
+                };
+                tx.oncomplete = () => {
+                    if (!Number.isSafeInteger(snapshot?.revision) || snapshot.revision < 0 ||
+                        (snapshot.buffer !== null && !(snapshot.buffer instanceof ArrayBuffer)))
+                        reject(Error('Повреждён снимок Mini-ERP'));
+                    else resolve(snapshot);
+                };
+                tx.onabort = () => reject(tx.error || Error('Не удалось прочитать Mini-ERP'));
             });
-        } catch (e) {
-            return null;
-        }
+        } finally { idb.close(); }
     }
 }

@@ -13,7 +13,7 @@
  */
 
 import { PharmaMath } from '../engine/pharma_math.js';
-import { decimal, vatRate } from '../engine/edge_case_guard.js';
+import { decimal, expiryDate, vatRate } from '../engine/edge_case_guard.js';
 import { DateEngine } from '../engine/date_engine.js';
 import { DataMatrixParser, EncodingGuard } from '../engine/text_engine.js';
 
@@ -290,18 +290,32 @@ const UPD_PARTY_FIELDS = [
     { name: 'RCV_KPP', label: 'Покупатель · КПП (9 цифр)' }
 ];
 
+const UPD_DOCUMENT_FIELDS = [
+    ['NDOC', 'Номер документа', v => v.length > 0 && v.length <= 1000],
+    ['DATEDOC', 'Дата документа', v => Boolean(expiryDate(DateEngine.parseAnyDate(v)))],
+    ['TRANSFER_DATE', 'Дата отгрузки', v => Boolean(expiryDate(DateEngine.parseAnyDate(v)))],
+    ['SENDER_EDO_ID', 'Идентификатор отправителя ЭДО', v => /^[A-Za-z0-9@.-]{4,46}$/.test(v)],
+    ['RCV_EDO_ID', 'Идентификатор получателя ЭДО', v => /^[A-Za-z0-9@.-]{4,46}$/.test(v)],
+    ['SENDER_ADDRESS', 'Адрес продавца', v => v.length > 0 && v.length <= 1000],
+    ['RCV_ADDRESS', 'Адрес покупателя', v => v.length > 0 && v.length <= 1000],
+    ['SIGNER_LAST', 'Подписант · фамилия', v => v.length > 0 && v.length <= 60],
+    ['SIGNER_FIRST', 'Подписант · имя', v => v.length > 0 && v.length <= 60]
+];
 const UPD_OPTIONAL_FIELDS = [
-    ['SENDER_ADDRESS','Адрес продавца'],['SENDER_REGION','Код региона продавца'],
-    ['RCV_ADDRESS','Адрес покупателя'],['RCV_REGION','Код региона покупателя'],
     ['CONTRACT_NUM','Номер договора'],['CONTRACT_DATE','Дата договора'],
-    ['SIGNER_LAST','Подписант · фамилия'],['SIGNER_FIRST','Подписант · имя'],
     ['SIGNER_MIDDLE','Подписант · отчество'],['SIGNER_POSITION','Подписант · должность']
 ];
 
-export function updHeaderFields(header) {
+function documentHeader(header, firstRow) {
+    return { ...header, NDOC: header?.NDOC || firstRow?.NDOC, DATEDOC: header?.DATEDOC || firstRow?.DATEDOC };
+}
+
+export function updHeaderFields(header, firstRow) {
+    const values = documentHeader(header, firstRow);
     return [
-        ...UPD_PARTY_FIELDS.map(field=>({...field,value:header?.[field.name]})),
-        ...UPD_OPTIONAL_FIELDS.map(([name,label])=>({name,label,value:header?.[name],required:false}))
+        ...UPD_PARTY_FIELDS.map(field => ({ ...field, value: values[field.name] })),
+        ...UPD_DOCUMENT_FIELDS.map(([name, label]) => ({ name, label, value: values[name], required: true })),
+        ...UPD_OPTIONAL_FIELDS.map(([name, label]) => ({ name, label, value: values[name], required: false }))
     ];
 }
 
@@ -310,21 +324,34 @@ export function validateUpdParties(header) {
     const invalid=UPD_PARTY_FIELDS.filter(({name})=>{
         if(name.endsWith('_INN'))return !/^\d{10}$/.test(parties[name]);
         if(name.endsWith('_KPP'))return !/^\d{9}$/.test(parties[name]);
-        return !parties[name];
+        return !parties[name] || parties[name].length > 1000;
     });
     if(invalid.length)throw Error('Заполните реквизиты УПД: '+invalid.map(field=>field.label).join('; ')+'.');
     return parties;
 }
 
+export function validateUpdHeader(header, firstRow) {
+    const values = documentHeader(header, firstRow);
+    const parties = validateUpdParties(values);
+    const details = Object.fromEntries(UPD_DOCUMENT_FIELDS.map(([key]) => [key, String(values[key] ?? '').trim()]));
+    const missing = UPD_DOCUMENT_FIELDS.filter(([key, , valid]) => !valid(details[key]));
+    if (missing.length) throw Error('Заполните реквизиты УПД 5.03: ' + missing.map(([, label]) => label).join(', ') + '.');
+    if (values.CONTRACT_DATE && !expiryDate(DateEngine.parseAnyDate(values.CONTRACT_DATE))) throw Error('Проверьте дату договора для УПД.');
+    if (String(values.SIGNER_MIDDLE ?? '').trim().length > 60 || String(values.SIGNER_POSITION ?? '').trim().length > 255)
+        throw Error('Проверьте отчество и должность подписанта УПД.');
+    return { ...values, ...parties, ...details };
+}
+
 function updTaxAmounts(row, rowNum) {
     const rate=vatRate(row.NDS);
+    if (rate === 18) throw Error(`УПД, строка ${rowNum}: историческая ставка 18% отсутствует в схеме 5.03.`);
     if(rate===null || (rate!=='exempt' && !Number.isFinite(rate)))
-        throw Error(`УПД, строка ${rowNum}: укажите ставку НДС 0, 5, 7, 10, 18, 20, 22 или «без НДС».`);
+        throw Error(`УПД, строка ${rowNum}: укажите ставку НДС 0, 5, 7, 10, 20, 22 или «без НДС».`);
     const qnt=decimal(row.QNT);
     const price=decimal(row.PRICE2);
     const sum=decimal(row.SUMSTR);
     const tax=decimal(row.SUMSNDS);
-    if(!Number.isFinite(qnt)||qnt<=0||qnt!==Number(qnt.toFixed(3))||
+    if(!Number.isFinite(qnt)||qnt<=0||qnt!==Number(qnt.toFixed(11))||
        [price,sum,tax].some(value=>value!==null&&(!Number.isFinite(value)||value<0))||
        (price===null&&sum===null))
         throw Error(`УПД, строка ${rowNum}: проверьте количество, цену и суммы.`);
@@ -338,7 +365,7 @@ function updTaxAmounts(row, rowNum) {
     const expected=PharmaMath.roundMoney(gross-net);
     if(tax!==null&&PharmaMath.roundMoney(tax)!==expected)
         throw Error(`УПД, строка ${rowNum}: НДС ${tax.toFixed(2)} не соответствует ставке и сумме строки (ожидается ${expected.toFixed(2)}). Исправьте сумму НДС.`);
-    return {qnt, gross, net, tax:expected, netPrice:PharmaMath.roundMoney(net/qnt), label:rate==='exempt'?'без НДС':rate+'%'};
+    return {qnt, gross, net, tax:expected, netPrice:net/qnt, label:rate==='exempt'?'без НДС':rate+'%'};
 }
 
 export class UpdFns970Generator {
@@ -353,47 +380,44 @@ export class UpdFns970Generator {
             throw new Error("Невозможно сформировать XML УПД: список строк номенклатуры пуст.");
         }
 
-        const ndoc = String(metaHeader.NDOC || (records[0] ? records[0].NDOC : '1') || '1').trim();
-        const datedoc = metaHeader.DATEDOC || (records[0] ? records[0].DATEDOC : new Date()) || new Date();
-        const docDateIso = DateEngine.parseAnyDate(datedoc) || new Date().toISOString().split('T')[0];
-        const [y, m, d] = docDateIso.split('-');
-        const docDateFns = `${d}.${m}.${y}`;
+        const header = validateUpdHeader(metaHeader, records[0]);
+        const ndoc = escapeXml(header.NDOC);
+        const docDate = DateEngine.formatForUI(header.DATEDOC);
+        const transferDate = DateEngine.formatForUI(header.TRANSFER_DATE);
+        const buyerPodrcd = String(header.PODRCD ?? records[0]?.PODRCD ?? '').trim();
+        const addressXml = value => `<Адрес><АдрИнф КодСтр="643" НаимСтран="Россия" АдрТекст="${escapeXml(value)}"/></Адрес>`;
+        const contractNum = String(header.CONTRACT_NUM ?? '').trim();
+        const contractDate = header.CONTRACT_DATE ? DateEngine.formatForUI(header.CONTRACT_DATE) : '';
+        const signer = ['SIGNER_LAST','SIGNER_FIRST','SIGNER_MIDDLE','SIGNER_POSITION']
+            .map(key => escapeXml(String(header[key] ?? '').trim()));
 
-        const parties = validateUpdParties(metaHeader);
-        const sellerInn = parties.SENDER_INN;
-        const sellerKpp = parties.SENDER_KPP;
-        const sellerName = escapeXml(parties.SENDER_NAME);
-        const buyerInn = parties.RCV_INN;
-        const buyerKpp = parties.RCV_KPP;
-        const buyerName = escapeXml(parties.RCV_NAME);
-        const buyerPodrcd = escapeXml(String(metaHeader.PODRCD ?? records[0]?.PODRCD ?? '').trim());
-        const addressXml = prefix => {
-            const address = String(metaHeader[prefix+'_ADDRESS']??'').trim();
-            const region = String(metaHeader[prefix+'_REGION']??'').trim();
-            return address && /^\d{2}$/.test(region)
-                ? `<Адрес><АдрРФ КодРегион="${region}" АдрТекст="${escapeXml(address)}"/></Адрес>` : '';
-        };
-        const contractNum = String(metaHeader.CONTRACT_NUM??'').trim();
-        const contractDate = DateEngine.formatForUI(metaHeader.CONTRACT_DATE);
-        const signer = ['SIGNER_LAST','SIGNER_FIRST','SIGNER_MIDDLE','SIGNER_POSITION'].map(key=>escapeXml(String(metaHeader[key]??'').trim()));
+        const now = new Date();
+        const parts = new Intl.DateTimeFormat('ru-RU', {
+            timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+        }).formatToParts(now);
+        const { day, month, year, hour, minute, second } = Object.fromEntries(parts.map(({type, value}) => [type, value]));
+        const guid = crypto.randomUUID();
+        const markingFlag = records.some(r => Array.isArray(r.RAW_CIS_ARRAY) && r.RAW_CIS_ARRAY.length) ? 1 : 0;
+        const fileId = `ON_NSCHFDOPPR_${header.RCV_EDO_ID}_${header.SENDER_EDO_ID}_${year}${month}${day}_${guid}_0_${markingFlag}_0_0_0_00`;
 
-        // Генерация GUID и ИдФайл ФНС: ON_NSCHFDOPPR_{ИдПолуч}_{ИдОтпр}_{Дата}_{GUID}
-        const guid = (crypto.randomUUID ? crypto.randomUUID() : 'A1B2C3D4-E5F6-7890-ABCD-EF1234567890').toUpperCase();
-        const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-        const fileId = `ON_NSCHFDOPPR_${buyerInn}_${sellerInn}_${todayStr}_${guid}`;
-
-        let totalSumWithNds = 0.0;
-        let totalNds = 0.0;
-        let totalSumNoNds = 0.0;
+        let totalGrossCents = 0;
+        let totalTaxCents = 0;
+        let totalNetCents = 0;
+        let allExempt = true;
+        const taxXml = (tax, exempt) => exempt ? '<БезНДС>без НДС</БезНДС>' : `<СумНал>${tax.toFixed(2)}</СумНал>`;
+        const formatDecimal = n => n.toFixed(11).replace(/\.?0+$/, '');
 
         let tableRowsXml = '';
 
         records.forEach((r, idx) => {
             const rowNum = idx + 1;
             const {qnt,gross:sumstr,net:sumNoNds,tax:sumsnds,netPrice:p2n,label:ndsRateStr}=updTaxAmounts(r,rowNum);
-            totalSumWithNds += sumstr;
-            totalNds += sumsnds;
-            totalSumNoNds += sumNoNds;
+            totalGrossCents += Math.round(sumstr * 100);
+            totalTaxCents += Math.round(sumsnds * 100);
+            totalNetCents += Math.round(sumNoNds * 100);
+            const exempt = ndsRateStr === 'без НДС';
+            allExempt &&= exempt;
 
             const nameXml = escapeXml(String(r.NAME || `Товар ${rowNum}`).trim());
             const codePst = escapeXml(EncodingGuard.sanitizeCodepstProtek(r.CODEPST || `${rowNum}`));
@@ -413,55 +437,52 @@ export class UpdFns970Generator {
                     throw Error(`УПД, строка ${rowNum}: исправьте исходный код маркировки.`);
                 return `<КИЗ>${escapeXml(parsed.fullKiz)}</КИЗ>`;
             });
-            const kizXml = codes.length ? `<НомСредИдент>${codes.join('')}</НомСредИдент>` : '';
+            const kizXml = codes.length ? `<НомСредИдентТов>${codes.join('')}</НомСредИдентТов>` : '';
+            const info = [['PRICE1', p1Val.toFixed(2)], ['SER', serVal], ['GDATE', gDateIso], ['PODRCD', buyerPodrcd],
+                ['DATEMADE', dMadeIso], ['NUMGTD', numGtdVal === 'б/гтд' ? '' : numGtdVal],
+                ['PRICE_REG', regPrcVal > 0 ? regPrcVal.toFixed(2) : '']]
+                .filter(([, value]) => value)
+                .map(([key, value]) => `<ИнфПолФХЖ2 Идентиф="${key}" Значен="${escapeXml(value)}"/>`).join('');
 
             tableRowsXml += `
-      <СведТов НомСтр="${rowNum}" НаимТов="${nameXml}" ОКЕИ_Тов="796" КолТов="${qnt.toFixed(3)}" ЦенаТов="${p2n.toFixed(2)}" СтТовБезНДС="${sumNoNds.toFixed(2)}" НалСт="${ndsRateStr}" СумНал="${sumsnds.toFixed(2)}" СтТовУчНал="${sumstr.toFixed(2)}">
+      <СведТов НомСтр="${rowNum}" НаимТов="${nameXml}" ОКЕИ_Тов="796" НаимЕдИзм="шт" КолТов="${formatDecimal(qnt)}" ЦенаТов="${formatDecimal(p2n)}" СтТовБезНДС="${sumNoNds.toFixed(2)}" НалСт="${ndsRateStr}" СтТовУчНал="${sumstr.toFixed(2)}">
+        <ДопСведТов ПрТовРаб="1" КодТов="${codePst}">${kizXml}</ДопСведТов>
         <Акциз><БезАкциз>без акциза</БезАкциз></Акциз>
-        <ДопСведТов НомСтр="${rowNum}" НаимТов="${nameXml}" ПрТовРаб="1" КодТов="${codePst}">
-          ${kizXml}
-          <ТекстИнф ИдентТекст="PRICE1" ЗначТекст="${p1Val.toFixed(2)}"/>
-          <ТекстИнф ИдентТекст="SER" ЗначТекст="${escapeXml(serVal)}"/>
-          <ТекстИнф ИдентТекст="GDATE" ЗначТекст="${escapeXml(gDateIso)}"/>
-          <ТекстИнф ИдентТекст="PODRCD" ЗначТекст="${buyerPodrcd}"/>
-          ${dMadeIso ? `<ТекстИнф ИдентТекст="DATEMADE" ЗначТекст="${escapeXml(dMadeIso)}"/>` : ''}
-          ${numGtdVal && numGtdVal !== 'б/гтд' ? `<ТекстИнф ИдентТекст="NUMGTD" ЗначТекст="${escapeXml(numGtdVal)}"/>` : ''}
-          ${regPrcVal > 0 ? `<ТекстИнф ИдентТекст="PRICE_REG" ЗначТекст="${regPrcVal.toFixed(2)}"/>` : ''}
-        </ДопСведТов>
+        <СумНал>${taxXml(sumsnds, exempt)}</СумНал>
+        ${info}
       </СведТов>`;
         });
 
-        const totalSumFormatted = PharmaMath.roundMoney(totalSumWithNds).toFixed(2);
-        const totalNdsFormatted = PharmaMath.roundMoney(totalNds).toFixed(2);
-        const totalSumNoNdsFormatted = PharmaMath.roundMoney(totalSumNoNds).toFixed(2);
+        if (![totalGrossCents, totalNetCents, totalTaxCents].every(Number.isSafeInteger))
+            throw Error('Итог УПД выходит за диапазон точного расчёта.');
 
         const xmlString = `<?xml version="1.0" encoding="windows-1251"?>
-<Файл ИдФайл="${fileId}" ВерсПрог="PharmaGate EDI Pro 2026" ВерсФорм="5.02">
-  <СвУчДокОбор ИдОтпр="${sellerInn}" ИдПолуч="${buyerInn}"/>
-  <Документ КНД="1115131" Функция="СЧФДОП" ПорядНомСчФ="${escapeXml(ndoc)}" ДатаСчФ="${escapeXml(docDateFns)}" ВремяСчФ="${escapeXml(new Date().toLocaleTimeString('ru-RU'))}" ВидОперации="ПродажаЛП">
-    <СвСчФакт>
+<Файл ИдФайл="${fileId}" ВерсПрог="PharmaGate Studio 2026.8.2" ВерсФорм="5.03">
+  <Документ КНД="1115131" Функция="СЧФДОП" ДатаИнфПр="${day}.${month}.${year}" ВремИнфПр="${hour}.${minute}.${second}" НаимЭконСубСост="${escapeXml(header.SENDER_NAME)}">
+    <СвСчФакт НомерДок="${ndoc}" ДатаДок="${docDate}">
       <СвПрод>
-        <ИдСв>
-          <СвЮЛУч НаимОрг="${sellerName}" ИННЮЛ="${sellerInn}" КПП="${sellerKpp}"/>
-        </ИдСв>
-        ${addressXml('SENDER')}
+        <ИдСв><СвЮЛУч НаимОрг="${escapeXml(header.SENDER_NAME)}" ИННЮЛ="${header.SENDER_INN}" КПП="${header.SENDER_KPP}"/></ИдСв>
+        ${addressXml(header.SENDER_ADDRESS)}
       </СвПрод>
+      <ДокПодтвОтгрНом РеквНаимДок="Универсальный передаточный документ" РеквНомерДок="${ndoc}" РеквДатаДок="${docDate}"/>
       <СвПокуп>
-        <ИдСв>
-          <СвЮЛУч НаимОрг="${buyerName}" ИННЮЛ="${buyerInn}" КПП="${buyerKpp}"/>
-        </ИдСв>
-        ${addressXml('RCV')}
+        <ИдСв><СвЮЛУч НаимОрг="${escapeXml(header.RCV_NAME)}" ИННЮЛ="${header.RCV_INN}" КПП="${header.RCV_KPP}"/></ИдСв>
+        ${addressXml(header.RCV_ADDRESS)}
       </СвПокуп>
+      <ДенИзм КодОКВ="643" НаимОКВ="Российский рубль"/>
     </СвСчФакт>
     <ТаблСчФакт>${tableRowsXml}
-      <ВсегоОпл СтТовБезНДСВсего="${totalSumNoNdsFormatted}" СумНалВсего="${totalNdsFormatted}" СтТовУчНалВсего="${totalSumFormatted}"/>
+      <ВсегоОпл СтТовБезНДСВсего="${(totalNetCents / 100).toFixed(2)}" СтТовУчНалВсего="${(totalGrossCents / 100).toFixed(2)}">
+        <СумНалВсего>${taxXml(totalTaxCents / 100, allExempt)}</СумНалВсего>
+      </ВсегоОпл>
     </ТаблСчФакт>
-    ${contractNum ? `<ОснДоверОргСост><ОснСчФ НаимОсн="Договор поставки" НомОсн="${escapeXml(contractNum)}"${contractDate ? ` ДатаОсн="${escapeXml(contractDate)}"` : ''}/></ОснДоверОргСост>` : ''}
-    ${signer[0]&&signer[1]&&signer[3] ? `<Подписант ОблПолномоч="3" Статус="1" ОснПолн="Должностные обязанности">
-      <ЮЛ ИННЮЛ="${sellerInn}" НаимОрг="${sellerName}" Должн="${signer[3]}">
-        <ФИО Фамилия="${signer[0]}" Имя="${signer[1]}"${signer[2] ? ` Отчество="${signer[2]}"` : ''}/>
-      </ЮЛ>
-    </Подписант>` : ''}
+    <СвПродПер><СвПер СодОпер="Товары переданы" ДатаПер="${transferDate}">
+      ${contractNum ? `<ОснПер РеквНаимДок="Договор поставки" РеквНомерДок="${escapeXml(contractNum)}"${contractDate ? ` РеквДатаДок="${contractDate}"` : ''}/>`
+        : '<БезДокОснПер>1</БезДокОснПер>'}
+    </СвПер></СвПродПер>
+    <Подписант СпосПодтПолном="1"${signer[3] ? ` Должн="${signer[3]}"` : ''}>
+      <ФИО Фамилия="${signer[0]}" Имя="${signer[1]}"${signer[2] ? ` Отчество="${signer[2]}"` : ''}/>
+    </Подписант>
   </Документ>
 </Файл>`;
 

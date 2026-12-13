@@ -309,8 +309,9 @@ export class FLKEngine {
         }
 
         const firstRow = records[0];
-        const masterDate = DateEngine.parseAnyDate(firstRow.DATEDOC) || new Date().toISOString().split('T')[0];
-        const masterNdoc = String(firstRow.NDOC || '1').trim();
+        const isUpd = firstRow.UPD_IMPORTED === true;
+        const masterDate = DateEngine.parseAnyDate(firstRow.DATEDOC) || (isUpd ? null : new Date().toISOString().split('T')[0]);
+        const masterNdoc = String(firstRow.NDOC || (isUpd ? '' : '1')).trim();
         const masterPodrcd = String(firstRow.PODRCD || '001').trim();
 
         const repairedRecords = records.map((rec, idx) => {
@@ -318,8 +319,8 @@ export class FLKEngine {
             const rowNum = idx + 1;
 
             // ПАСС 1: Синхронизация реквизитов шапки
-            if (!out.NDOC || out.NDOC !== masterNdoc) { out.NDOC = masterNdoc; fixedCount++; }
-            if (!out.DATEDOC || out.DATEDOC !== masterDate) { out.DATEDOC = masterDate; fixedCount++; }
+            if (masterNdoc && (!out.NDOC || out.NDOC !== masterNdoc)) { out.NDOC = masterNdoc; fixedCount++; }
+            if (masterDate && (!out.DATEDOC || out.DATEDOC !== masterDate)) { out.DATEDOC = masterDate; fixedCount++; }
             if (!out.PODRCD || out.PODRCD !== masterPodrcd) { out.PODRCD = masterPodrcd; fixedCount++; }
             if (!out.BILLNUM) { out.BILLNUM = masterNdoc; fixedCount++; }
             if (!out.BILLDT) { out.BILLDT = masterDate; fixedCount++; }
@@ -381,6 +382,7 @@ export class FLKEngine {
             const ndsRaw = out.NDS;
 
             const parsedNds = parseInt(ndsRaw, 10);
+            const exempt = /^без\s*ндс$/i.test(String(ndsRaw ?? '').trim());
             const explicitNds = Number.isInteger(parsedNds) && String(ndsRaw ?? '').trim() !== '';
             let nds = explicitNds ? parsedNds : 10;
             if (!explicitNds && rules.chkZeroVat && ((p2 > 0 && Math.abs(p2 - p2n) < 0.01) || (sumsnds === 0 && p2 > 0))) {
@@ -389,9 +391,11 @@ export class FLKEngine {
 
             out.QNT = qnt;
             out.PRICE2 = p2;
-            out.NDS = nds;
+            const unresolvedXml = out.UPD_IMPORTED === true && !exempt && ![0, 5, 7, 10, 18, 20, 22].includes(parsedNds);
+            out.NDS = exempt || unresolvedXml ? ndsRaw : nds;
+            if (exempt) nds = 0;
 
-            if (rules.chkAutoMath && mathPolicy === "strict" && p2 > 0) {
+            if (!unresolvedXml && rules.chkAutoMath && mathPolicy === "strict" && p2 > 0) {
                 const fin = PharmaMath.calculateLine(qnt, p2, nds);
                 out.PRICE2N = fin.price2n;
                 out.SUMSTR = fin.sumstr;
@@ -400,7 +404,7 @@ export class FLKEngine {
 
             // Восстановление цены изготовителя PRICE1 (для Триады Катрена)
             const p1 = PharmaMath.cleanDecimal(out.PRICE1, 0.0);
-            if (rules.chkAutoMath && p1 <= 0 && p2 > 0) {
+            if (!unresolvedXml && rules.chkAutoMath && p1 <= 0 && p2 > 0) {
                 const ndsRate = 1.0 + (nds / 100.0);
                 out.PRICE1 = PharmaMath.roundMoney(p2 / ndsRate);
                 fixedCount++;

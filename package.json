@@ -10,5 +10,8 @@
   },
   "dependencies": {
     "express": "^5.2.1"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "^6.2.9"
   }
 }

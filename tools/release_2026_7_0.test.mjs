@@ -25,7 +25,13 @@ const fixture=name=>readFileSync(new URL('tools/fixtures/release_2026_7_0/'+name
 const source=path=>readFileSync(new URL(path,root),'utf8');
 const rates=[0,5,7,10,18,20,22];
 const doc=UpdXmlImporter.parse(fixture('tax-reference.xml').toString('utf8'));
-const parties=doc.metaHeader;
+const exportDetails = {
+    TRANSFER_DATE: '2026-12-12', SENDER_EDO_ID: '2BM-TEST-SELLER', RCV_EDO_ID: '2BM-TEST-BUYER',
+    SENDER_ADDRESS: 'Тестовый адрес продавца', RCV_ADDRESS: 'Тестовый адрес покупателя',
+    SIGNER_LAST: 'Тестов', SIGNER_FIRST: 'Иван'
+};
+const parties={...doc.metaHeader, ...exportDetails};
+const exportRows=doc.records.filter(row=>row.NDS!==18);
 const toFile=(data,name)=>new File([data],name);
 const choose=async names=>names;
 
@@ -37,16 +43,16 @@ function localLibrary(relative){
     return module.exports;
 }
 
-test('УПД: семь ставок, согласованные строки и итоги в Windows-1251',()=>{
-    const {xmlString,arrayBuffer}=UpdFns970Generator.generateXml(doc.records,parties);
+test('УПД: исторический импорт и согласованные строки экспорта 5.03 в Windows-1251',()=>{
+    assert.deepEqual(doc.records.map(record=>record.NDS),rates);
+    assert.throws(()=>UpdFns970Generator.generateXml(doc.records,parties),/18% отсутствует в схеме 5.03/);
+    const {xmlString,arrayBuffer}=UpdFns970Generator.generateXml(exportRows,parties);
     const decoded=new TextDecoder('windows-1251').decode(arrayBuffer);
     assert.equal(decoded,xmlString);
-    const amounts=[...decoded.matchAll(/НалСт="(\d+)%" СумНал="([\d.]+)" СтТовУчНал="([\d.]+)"/g)]
-        .map(match=>match.slice(1).map(Number));
-    assert.deepEqual(amounts,rates.map(rate=>[rate,rate,100+rate]));
-    assert.match(decoded,/<ВсегоОпл СтТовБезНДСВсего="700\.00" СумНалВсего="82\.00" СтТовУчНалВсего="782\.00"\/>/);
     const roundtrip=UpdXmlImporter.parse(arrayBuffer);
-    assert.deepEqual(roundtrip.records.map(record=>record.NDS),rates);
+    const allowed=rates.filter(rate=>rate!==18);
+    assert.deepEqual(roundtrip.records.map(record=>[record.NDS,record.SUMSNDS,record.SUMSTR]),allowed.map(rate=>[rate,rate,100+rate]));
+    assert.match(decoded,/<ВсегоОпл СтТовБезНДСВсего="600\.00" СтТовУчНалВсего="664\.00">\s*<СумНалВсего><СумНал>64\.00<\/СумНал>/);
     assert.equal(roundtrip.metaHeader.RCV_NAME,parties.RCV_NAME);
 });
 
@@ -57,16 +63,17 @@ test('УПД: отсутствующие или повреждённые рек�
     let writes=0;
     await assert.rejects(UpdFns970Generator.downloadXml(doc.records,{},()=>writes++),/Заполните реквизиты/);
     assert.equal(writes,0);
-    const encoded=UpdFns970Generator.generateXml(doc.records,{...parties,SENDER_NAME:'Фирма № 7 & 東京'}).arrayBuffer;
+    const encoded=UpdFns970Generator.generateXml(exportRows,{...parties,SENDER_NAME:'Фирма № 7 & 東京'}).arrayBuffer;
     assert.equal(UpdXmlImporter.parse(encoded).metaHeader.SENDER_NAME,'Фирма № 7 & 東京');
 });
 
 test('УПД: необязательные реквизиты берутся из документа и читаются обратно',()=>{
-    const empty=UpdFns970Generator.generateXml(doc.records,parties).xmlString;
-    assert.doesNotMatch(empty,/<АдрРФ|<Подписант|<ОснСчФ/);
-    const supplied={...parties,SENDER_ADDRESS:'Тестовый адрес',SENDER_REGION:'77',SIGNER_LAST:'Тест',
+    const empty=UpdFns970Generator.generateXml(exportRows,parties).xmlString;
+    assert.doesNotMatch(empty,/<ОснПер/);
+    assert.match(empty,/<БезДокОснПер>1<\/БезДокОснПер>/);
+    const supplied={...parties,SENDER_ADDRESS:'Тестовый адрес',SIGNER_LAST:'Тест',
         SIGNER_FIRST:'Анна',SIGNER_POSITION:'Директор',CONTRACT_NUM:'TEST-70',CONTRACT_DATE:'2026-12-01'};
-    const xml=UpdFns970Generator.generateXml(doc.records,supplied).arrayBuffer;
+    const xml=UpdFns970Generator.generateXml(exportRows,supplied).arrayBuffer;
     const {metaHeader}=UpdXmlImporter.parse(xml);
     for(const key of Object.keys(supplied))assert.equal(metaHeader[key],supplied[key],key);
 });
@@ -77,7 +84,8 @@ test('УПД: неверный налог, неподдерживаемая ст
     assert.throws(()=>UpdFns970Generator.generateXml([{...row,NDS:'22xyz'}],parties),/укажите ставку НДС/);
     assert.throws(()=>UpdFns970Generator.generateXml([{...row,SUMSTR:0}],parties),/сумма строки не согласованы/);
     const xml=UpdFns970Generator.generateXml([{...row,NDS:'22%',SUMSNDS:null}],parties).xmlString;
-    assert.match(xml,/НалСт="22%" СумНал="22\.00"/);
+    assert.match(xml,/НалСт="22%"/);
+    assert.match(xml,/<СумНал><СумНал>22\.00<\/СумНал><\/СумНал>/);
 });
 
 test('УПД: GTIN и серия без исходного КИЗ не создают код маркировки',()=>{
@@ -108,7 +116,7 @@ test('Цепочка импорта, ФЛК, сверки, XML-экспорта 
     const {repairedRecords:records}=FLKEngine.autoRepairRecords(schema,invoice,'neofarm');
     assert.deepEqual(FLKEngine.validateDocument(schema,records,'neofarm'),[]);
     assert.equal(ReconcilerService.reconcile(order,records).fulfilledUnits,7);
-    const xml=UpdFns970Generator.generateXml(records,metaHeader);
+    const xml=UpdFns970Generator.generateXml(records.filter(row=>row.NDS!==18),{...metaHeader,...exportDetails});
     let checkpoint;
     const store={put:async record=>{checkpoint=record;}};
     const noop=()=>{};
@@ -130,7 +138,7 @@ test('Цепочка импорта, ФЛК, сверки, XML-экспорта 
     await vault.restore(state);
     assert.equal(app.currentReconciliation.fulfilledUnits,7);
     assert.deepEqual(app.issues,[]);
-    const regenerated=UpdFns970Generator.generateXml(app.records,app.metaHeader);
+    const regenerated=UpdFns970Generator.generateXml(app.records.filter(row=>row.NDS!==18),{...app.metaHeader,...exportDetails});
     assert.deepEqual(UpdXmlImporter.parse(regenerated.arrayBuffer).records,UpdXmlImporter.parse(xml.arrayBuffer).records);
 });
 

@@ -9,7 +9,9 @@ const uid=()=>globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random().
 const $=id=>document.getElementById(id);
 const forbidden=new Set(['__proto__','prototype','constructor']);
 const TAG='$pgVaultType';
-const plain=v=>v&&typeof v==='object'&&!Array.isArray(v);
+const plain = v => v && typeof v === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(v));
+const schemaObject = v => plain(v) || v instanceof DocumentSchema;
+const fieldObject = v => plain(v) || v instanceof FieldRule;
 const rows=v=>Array.isArray(v)&&v.length<=MAX_ROWS&&v.every(plain);
 // Lossless JSON for broken/imported cells and sparse history patches. These are data, not executable values.
 function cleanJSON(value){return JSON.stringify(value,function(key,val){
@@ -28,11 +30,16 @@ function jsonParse(text){const root=JSON.parse(text,(k,v)=>{if(forbidden.has(k))
         for(const k of Object.keys(v))v[k]=restore(v[k],depth+1);return v;};return restore(root);}
 const windows=new Set(['winEditor','winScanner','winSchema','winDb','winReconcile','winKb','winWizard','winInspector','winSettings','winGuide','winFiles']);
 export function validateShift(p){
-    if(p?.magic!=='PharmaGateSession'||p.version!==1||!Number.isFinite(p.at)||!plain(p.editor)||!plain(p.scanner))throw Error('Неизвестный формат .pgsession');
+    if(p?.magic!=='PharmaGateSession'||p.version!==1||!Number.isFinite(new Date(p.at).getTime())||typeof p.at!=='number'||!plain(p.editor)||!plain(p.scanner))throw Error('Неизвестный формат .pgsession');
     const e=p.editor,s=p.scanner;
-    if(!['nakl','price','otkaz'].includes(e.format)||typeof e.name!=='string'||e.name.length>512||!['cp866','cp1251','windows-1251'].includes(e.encoding)||!rows(e.records)||!plain(e.schema)||!Array.isArray(e.schema.fields)||!e.schema.fields.length||e.schema.fields.length>1024||!plain(e.metaHeader)||!rows(p.order))throw Error('Некорректный документ в снимке');
-    if(e.schema.fields.some(f=>!plain(f)||typeof f.name!=='string'||!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(f.name)||!['C','N','F','D','L'].includes(f.type)||!Number.isInteger(f.length)||f.length<1||f.length>65535||!Number.isInteger(f.decimal??0)||f.decimal<0||f.decimal>100||f.synonyms&&!Array.isArray(f.synonyms))||new Set(e.schema.fields.map(f=>f.name.toUpperCase())).size!==e.schema.fields.length)throw Error('Некорректные поля схемы');
-    if(!rows(s.lines)||!s.lines.every(l=>plain(l.scan)&&plain(l.product)&&typeof l.source==='string'&&Number.isFinite(l.quantity)&&l.quantity>0)||typeof s.batch!=='string'||s.batch.length>150||s.last!==null&&!plain(s.last))throw Error('Некорректный скан-лист');
+    if(!['nakl','price','otkaz'].includes(e.format)||typeof e.name!=='string'||e.name.length>512||!['cp866','cp1251','windows-1251'].includes(e.encoding)||!rows(e.records)||!schemaObject(e.schema)||!Array.isArray(e.schema.fields)||!e.schema.fields.length||e.schema.fields.length>1024||!plain(e.metaHeader)||!rows(p.order))throw Error('Некорректный документ в снимке');
+    if (e.schema.name !== undefined && typeof e.schema.name !== 'string' ||
+        e.schema.title !== undefined && typeof e.schema.title !== 'string' ||
+        e.schema.headerFields !== undefined && (!Array.isArray(e.schema.headerFields) ||
+            e.schema.headerFields.length > 1024 || e.schema.headerFields.some(field => typeof field !== 'string')))
+        throw Error('Некорректная шапка схемы');
+    if(e.schema.fields.some(f=>!fieldObject(f)||typeof f.name!=='string'||!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(f.name)||!['C','N','F','D','L'].includes(f.type)||!Number.isInteger(f.length)||f.length<1||f.length>65535||!Number.isInteger(f.decimal??0)||f.decimal<0||f.decimal>100||f.synonyms!=null&&(!Array.isArray(f.synonyms)||f.synonyms.some(alias=>typeof alias!=='string')))||new Set(e.schema.fields.map(f=>f.name.toUpperCase())).size!==e.schema.fields.length)throw Error('Некорректные поля схемы');
+    if(!rows(s.lines)||!s.lines.every(l=>plain(l.scan)&&plain(l.product)&&typeof l.source==='string'&&Number.isFinite(l.quantity)&&l.quantity>0)||typeof s.batch!=='string'||s.batch.length>150||s.last!=null&&(!plain(s.last)||(s.last.product!==undefined&&!plain(s.last.product))||(s.last.scan!==undefined&&!plain(s.last.scan))))throw Error('Некорректный скан-лист');
     if(typeof p.profile!=='string'||!Object.hasOwn(NETWORK_PROFILES,p.profile)||typeof p.notes!=='string'||p.notes.length>1000000||!Array.isArray(p.windows)||p.windows.some(w=>!windows.has(w))||p.active!=null&&!windows.has(p.active)||p.reconciliationRows!=null&&!rows(p.reconciliationRows))throw Error('Некорректная среда смены');
     if(p.history){const types=new Set(['ROW_PATCH','ROWS_ADD','ROWS_DELETE','BATCH_DIFF','REPLACE_ALL']);const ix=x=>Number.isSafeInteger(x)&&x>=0&&x<=MAX_ROWS;const valid=t=>plain(t)&&types.has(t.type)&&({ROW_PATCH:()=>ix(t.index)&&plain(t.before)&&plain(t.after),ROWS_ADD:()=>ix(t.index)&&rows(t.rows),ROWS_DELETE:()=>Array.isArray(t.items)&&t.items.length<=MAX_ROWS&&t.items.every(x=>ix(x.index)&&plain(x.row)),BATCH_DIFF:()=>Array.isArray(t.diffs)&&t.diffs.length<=MAX_ROWS&&t.diffs.every(x=>ix(x.index)&&plain(x.oldFields)&&plain(x.newFields)),REPLACE_ALL:()=>rows(t.before)&&rows(t.after)})[t.type]();if(!['undo','redo'].every(k=>Array.isArray(p.history[k])&&p.history[k].length<=50&&p.history[k].every(valid)))throw Error('Некорректная история');}
     if(p.preferences!==undefined)portablePreferences(p.preferences);
@@ -44,7 +51,69 @@ export async function decodeShift(blob){if(!(blob instanceof Blob)||blob.size<2|
 function b64(bytes){let s='';for(let i=0;i<bytes.length;i+=32768)s+=String.fromCharCode(...bytes.subarray(i,i+32768));return btoa(s);}
 function unb64(s){if(typeof s!=='string'||s.length>MAX*2||s.length%4!==0||/[^A-Za-z0-9+/=]/.test(s))throw Error('Некорректное бинарное содержимое');return Uint8Array.from(atob(s),x=>x.charCodeAt(0));}
 export async function packVFS(vfs){const entries=await vfs.exportTree();let total=0;const out=[];for(const {body,...node} of entries){if(node.kind==='file'){if(!(body instanceof Blob))throw Error('Отсутствует содержимое '+node.name);total+=body.size;if(total>160*1024*1024)throw Error('VFS больше 160 МиБ; выгрузите крупные файлы отдельно');out.push({...node,data:b64(new Uint8Array(await body.arrayBuffer())),mime:body.type});}else out.push(node);}return out;}
-export function unpackVFS(entries){if(!Array.isArray(entries)||entries.length>20000)throw Error('Некорректное дерево VFS');const ids=new Set(),fixed=new Set(SYSTEM_FOLDERS.map(x=>x.id));let total=0;return entries.map(n=>{if(!plain(n)||typeof n.id!=='string'||n.id.length>200||ids.has(n.id)||fixed.has(n.id)||!['folder','file'].includes(n.kind)||typeof n.parent!=='string')throw Error('Некорректный объект VFS');ids.add(n.id);validName(n.name);const {data,mime,...node}=n;if(n.kind==='folder')return node;const bytes=unb64(data);total+=bytes.length;if(total>160*1024*1024||bytes.length!==n.size)throw Error('Неверный размер файлов VFS');return {...node,body:new Blob([bytes],{type:typeof mime==='string'?mime:''})};});}
+function validateArchiveData(value, ancestors = new Set(), depth = 0) {
+    if (depth > 120) throw Error('Слишком глубокая структура снимка');
+    if (value === null || ['string', 'number', 'boolean', 'bigint', 'undefined'].includes(typeof value) ||
+        value instanceof Date) return;
+    if ((!Array.isArray(value) && !schemaObject(value) && !fieldObject(value)) || ancestors.has(value)) throw Error('Некорректная структура снимка');
+    ancestors.add(value);
+    for (const [key, child] of Object.entries(value)) {
+        if (forbidden.has(key) || key === TAG) throw Error('Недопустимый ключ снимка');
+        validateArchiveData(child, ancestors, depth + 1);
+    }
+    ancestors.delete(value);
+}
+
+export function unpackVFS(entries) {
+    if (!Array.isArray(entries) || entries.length > 20000) throw Error('Некорректное дерево VFS');
+    const fixed = new Set(SYSTEM_FOLDERS.map(folder => folder.id));
+    const nodes = new Map();
+    const available = new Set(fixed);
+    let total = 0;
+    for (const n of entries) {
+        if (!plain(n) || typeof n.id !== 'string' || !n.id || n.id.length > 200 || nodes.has(n.id) ||
+            fixed.has(n.id) || !['folder', 'file'].includes(n.kind) || typeof n.parent !== 'string' ||
+            (n.meta !== undefined && !plain(n.meta))) throw Error('Некорректный объект VFS');
+        validName(n.name);
+        nodes.set(n.id, n);
+        if (n.kind === 'file') {
+            if (!Number.isSafeInteger(n.size) || n.size < 0 ||
+                typeof n.data !== 'string' || n.data.length !== 4 * Math.ceil(n.size / 3))
+                throw Error('Неверный размер файлов VFS');
+            total += n.size;
+            if (total > 160 * 1024 * 1024) throw Error('VFS больше 160 МиБ');
+        }
+    }
+    for (const entry of entries) {
+        let id = entry.parent;
+        const path = new Set([entry.id]);
+        while (!available.has(id)) {
+            const parent = nodes.get(id);
+            if (path.has(id) || parent?.kind !== 'folder') throw Error('Цикл или отсутствующая папка VFS');
+            path.add(id);
+            id = parent.parent;
+        }
+        for (const visited of path) if (nodes.get(visited)?.kind === 'folder') available.add(visited);
+    }
+    return entries.map(({ data, mime, ...node }) => {
+        if (node.kind === 'folder') return node;
+        const bytes = unb64(data);
+        if (bytes.length !== node.size) throw Error('Неверный размер файлов VFS');
+        return { ...node, body: new Blob([bytes], { type: typeof mime === 'string' ? mime : '' }) };
+    });
+}
+
+function restoreSchema({ name, title, headerFields, fields }, format) {
+    return new DocumentSchema(name ?? format, title ?? format, headerFields ?? [], fields.map(f =>
+        new FieldRule(f.name, f.type, f.length, f.decimal, f.required, f.userName, f.defaultValue, f.synonyms || [])));
+}
+
+const studioStateKeys = [
+    'editorId', 'editorDemo', 'editorTouched', 'editorSavedRevision', 'editorSavedAudit', 'editorSignature',
+    'scannerArchivePrefix', 'scannerSavedRevision', 'scannerSignature', 'lastArchivedBatch'
+];
+const notesKey = 'pharmagate_sticky_notes';
+
 export class CheckpointStore {
     constructor({indexedDB=globalThis.indexedDB,name='pharmagate-session-vault-v1'}={}){this.idb=indexedDB;this.name=name;this.promise=null;}
     db(){if(!this.promise)this.promise=new Promise((resolve,reject)=>{if(!this.idb)return reject(Error('IndexedDB недоступна'));const req=this.idb.open(this.name,1);req.onupgradeneeded=()=>req.result.createObjectStore('shifts',{keyPath:'id'});req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{db.close();this.promise=null;};resolve(db);};req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('IndexedDB заблокирована'));}).catch(e=>{this.promise=null;throw e;});return this.promise;}
@@ -53,7 +122,22 @@ export class CheckpointStore {
 }
 export class SessionVault {
     constructor(app,{store=new CheckpointStore(),onStatus=()=>{}}={}){this.app=app;this.store=store;this.id=uid();this.onStatus=onStatus;this.queue=Promise.resolve();this.dirty=false;this.revision=0;this.savedRevision=-1;this.ready=false;this.restoring=false;this.recovery=null;this.peers=new Map();this.vfsRevision=0;}
-    capture(){const a=this.app,sc=a.scanner,active=document.querySelector('.os-window.active-window:not(.minimized)')?.id;return validateShift(structuredClone({magic:'PharmaGateSession',version:1,at:Date.now(),profile:a.activeProfileKey,editor:{format:a.driver.id,name:a.activeFileName,encoding:a.activeEncoding,schema:a.schema,records:a.records,metaHeader:a.metaHeader||{},demo:!!a.studio.editorDemo},scanner:{lines:sc.lines,batch:sc.batchId,last:sc.last||null},order:a.orderRecords||[],reconciliationRows:a.scannerReconciliationRows||null,notes:$('gadgetStickyNotesText')?.value||'',windows:[...document.querySelectorAll('.os-window:not(.minimized)')].map(w=>w.id).filter(w=>windows.has(w)),active:windows.has(active)?active:null,history:{undo:a.history.undoStack.slice(-50),redo:a.history.redoStack.slice(-50)}}));}
+    _captureState() {
+        const a = this.app, sc = a.scanner;
+        const active = document.querySelector?.('.os-window.active-window:not(.minimized)')?.id;
+        return structuredClone({
+            magic: 'PharmaGateSession', version: 1, at: Date.now(), profile: a.activeProfileKey,
+            editor: { format: a.driver?.id, name: a.activeFileName, encoding: a.activeEncoding,
+                schema: a.schema, records: a.records, metaHeader: a.metaHeader || {}, demo: Boolean(a.studio.editorDemo) },
+            scanner: { lines: sc.lines, batch: sc.batchId, last: sc.last ?? null },
+            order: a.orderRecords || [], reconciliationRows: a.scannerReconciliationRows ?? null,
+            notes: $('gadgetStickyNotesText')?.value || '',
+            windows: [...document.querySelectorAll('.os-window:not(.minimized)')].map(w => w.id).filter(w => windows.has(w)),
+            active: windows.has(active) ? active : null,
+            history: { undo: a.history.undoStack.slice(-50), redo: a.history.redoStack.slice(-50) }
+        });
+    }
+    capture(){return validateShift(this._captureState());}
     mark(){if(this.restoring)return;this.revision++;this.dirty=true;}
     status(s){this.onStatus(s);}
     async init(){const a=this.app;try{const records=await this.store.list();const candidates=records.filter(r=>r.id!==this.id&&r.pending&&r.blob).sort((a,b)=>b.at-a.at);this.recovery=candidates[0]||null;this.ready=true;this.status('Session Vault готов');}catch(e){this.status(EdgeCaseGuard.environment(e));return false;}
@@ -67,10 +151,160 @@ export class SessionVault {
         try{this.channel=new BroadcastChannel('pharmagate-shift-'+this.store.name);this.channel.onmessage=({data})=>{if(!data||data.id===this.id)return;if(data.kind==='bye')this.peers.delete(data.id);else {this.peers.set(data.id,Date.now());if(data.kind==='hello')this.channel.postMessage({id:this.id,kind:'alive'});this.status('Открыта другая вкладка. Снимки раздельные; не редактируйте один документ одновременно.');}};this.channel.postMessage({id:this.id,kind:'hello'});this.heartbeat=setInterval(()=>{this.channel.postMessage({id:this.id,kind:'alive'});for(const [id,t] of this.peers)if(Date.now()-t>90000)this.peers.delete(id);},30000);}catch(_){}
         return true;
     }
-    checkpoint({force=false}={}){if(!this.ready||this.restoring||!force&&!this.dirty)return Promise.resolve(false);const job=this.queue.catch(()=>{}).then(async()=>{if(!force&&!this.dirty)return false;const rev=this.revision;try{const p=this.capture();if(p.editor.demo&&!p.scanner.lines.length&&!p.notes&&!p.order.length)return false;const blob=await encodeShift(p);await this.store.put({id:this.id,at:p.at,name:p.editor.name,rows:p.editor.records.length,scans:p.scanner.lines.length,pending:true,blob});this.savedRevision=rev;this.dirty=this.revision!==rev;this.status('Контрольная точка: '+new Date(p.at).toLocaleString('ru-RU'));return true;}catch(e){this.dirty=true;this.status(EdgeCaseGuard.environment(e));throw e;}});this.queue=job;return job;}
-    async exportFile(){const a=this.app;await a.studio.flushEditor();await a.studio.flushScanner();await a.studio.saveQueue;const rev=this.revision,vfsRev=this.vfsRevision;const p=this.capture();p.preferences=exportPreferences(a.habits);p.vfs=await packVFS(a.studio.vfs);if(rev!==this.revision||vfsRev!==this.vfsRevision)throw Error('Данные изменились во время упаковки; повторите экспорт');return encodeShift(p);}
-    async restore(p,{portable=false}={}){validateShift(p);const a=this.app,sc=a.scanner;if(sc.busyAction||sc.importing||sc.agentBusy||sc.agentScanInFlight||sc.agentPushInFlight||sc.agentLoginBusy||a.studio.routing)throw Error('Дождитесь окончания операции');if(this.peers.size)throw Error('Закройте другие вкладки PharmaGate перед восстановлением');const entries=portable&&p.vfs!==undefined?unpackVFS(p.vfs):null;const profile=$('profileSelect');if(!Object.hasOwn(NETWORK_PROFILES,p.profile))throw Error('Неизвестный профиль сети');const schema=new DocumentSchema(p.editor.schema.name,p.editor.schema.title,p.editor.schema.headerFields,p.editor.schema.fields.map(f=>new FieldRule(f.name,f.type,f.length,f.decimal,f.required,f.userName,f.defaultValue,f.synonyms||[])));
-        this.restoring=true;try{await this.queue.catch(()=>{});await a.studio.flushEditor({force:true});await a.studio.flushScanner();await a.studio.saveQueue;if(entries)await a.studio.vfs.importTree(entries,'Смена '+new Date(p.at).toISOString().replace(/[:.]/g,'-'));await a.studio.beforeEditorReplace({demo:!!p.editor.demo});sc.stopCamera();sc.generation++;sc.hideSuggestions?.();a.activeProfileKey=p.profile;if(profile)profile.value=p.profile;a.records=structuredClone(p.editor.records);a.metaHeader=structuredClone(p.editor.metaHeader);a.activeFileName=p.editor.name;a.setFormatDriver(p.editor.format,schema);a.activeEncoding=p.editor.encoding;a.history.undoStack=structuredClone(p.history?.undo||[]);a.history.redoStack=structuredClone(p.history?.redo||[]);a._updateUndoCounter?.();sc.lines=structuredClone(p.scanner.lines);sc.batchId=p.scanner.batch;sc.last=structuredClone(p.scanner.last);a.studio.scannerSavedRevision=-1;a.studio.scannerArchivePrefix=uid();sc.renderCard();sc.renderLines();a.orderRecords=structuredClone(p.order);a.scannerReconciliationRows=structuredClone(p.reconciliationRows);if($('m5ReconcileSource'))$('m5ReconcileSource').hidden=!p.reconciliationRows;a.currentReconciliation=null;if(a.orderRecords.length)a._runReconciliation(false);const notes=$('gadgetStickyNotesText');if(notes){notes.value=p.notes;try{localStorage.setItem('pharmagate_sticky_notes',p.notes);}catch(e){this.status(EdgeCaseGuard.environment(e));}const c=$('gadgetNotesChars');if(c)c.textContent=p.notes.length+' симв.';}for(const w of document.querySelectorAll('.os-window:not(.minimized)'))a.minimizeApp?.(w.id);for(const id of p.windows)a.openApp(id);if(p.active)a.openApp(p.active);a._isDirtySinceSnapshot=true;a.studio.editorChanged();a._revalidateDocument(true);a.studio.scannerChanged();}finally{this.restoring=false;this.mark();}await this.checkpoint({force:true});return true;
+    checkpoint({force=false}={}){if(!this.ready||this.restoring||!force&&!this.dirty)return Promise.resolve(false);const job=this.queue.catch(()=>{}).then(async()=>{if(!force&&!this.dirty)return false;const rev=this.revision;try{const p=this.capture();if(p.editor.demo&&!p.scanner.lines.length&&!p.notes&&!p.order.length)return false;await this.store.put(await this._checkpointRecord(p));this.savedRevision=rev;this.dirty=this.revision!==rev;this.status('Контрольная точка: '+new Date(p.at).toLocaleString('ru-RU'));return true;}catch(e){this.dirty=true;this.status(EdgeCaseGuard.environment(e));throw e;}});this.queue=job;return job;}
+    async exportFile(){if(this.restoring)throw Error('Дождитесь восстановления смены');const a=this.app;await a.studio.flushEditor();await a.studio.flushScanner();await a.studio.saveQueue;const rev=this.revision,vfsRev=this.vfsRevision;const p=this.capture();p.preferences=exportPreferences(a.habits);p.vfs=await packVFS(a.studio.vfs);if(rev!==this.revision||vfsRev!==this.vfsRevision)throw Error('Данные изменились во время упаковки; повторите экспорт');return encodeShift(p);}
+    async _checkpointRecord(shift) {
+        const blob = await encodeShift(shift);
+        return { id: this.id, at: shift.at, name: shift.editor.name, rows: shift.editor.records.length,
+            scans: shift.scanner.lines.length, pending: true, blob };
+    }
+
+    _applyShift(shift, schema) {
+        const a = this.app, sc = a.scanner;
+        const { editor, scanner, profile, order, reconciliationRows, history } = shift;
+        a.activeProfileKey = profile;
+        a.records = editor.records;
+        a.metaHeader = editor.metaHeader;
+        a.activeFileName = editor.name;
+        a.history.undoStack = history?.undo ?? [];
+        a.history.redoStack = history?.redo ?? [];
+        sc.lines = scanner.lines;
+        sc.batchId = scanner.batch;
+        sc.last = scanner.last ? { scan: {}, product: {}, ...scanner.last } : null;
+        a.orderRecords = order;
+        a.scannerReconciliationRows = reconciliationRows ?? null;
+        a.currentReconciliation = null;
+        if ($('profileSelect')) $('profileSelect').value = profile;
+        if ($('m5ReconcileSource')) $('m5ReconcileSource').hidden = !reconciliationRows;
+        if ($('gadgetStickyNotesText')) $('gadgetStickyNotesText').value = shift.notes;
+        if ($('gadgetNotesChars')) $('gadgetNotesChars').textContent = shift.notes.length + ' симв.';
+        try { a.setFormatDriver(editor.format, schema); }
+        finally { a.activeEncoding = editor.encoding; }
+        a._updateUndoCounter?.();
+        sc.renderCard();
+        sc.renderLines();
+        const opened = new Set(shift.windows);
+        for (const w of document.querySelectorAll('.os-window:not(.minimized)'))
+            if (!opened.has(w.id)) a.minimizeApp?.(w.id);
+        for (const id of shift.windows) a.openApp?.(id);
+        if (shift.active) a.openApp?.(shift.active);
+        a.studio.editorChanged();
+        a._revalidateDocument(true);
+        a.studio.scannerChanged();
+    }
+
+    _clearReconciliation(message) {
+        this.app.studio.invalidateReconcile?.(message);
+        for (const id of ['btnSaveOtkazDbf', 'btnSaveReconcileActExcel']) {
+            const button = $(id);
+            if (button) button.disabled = true;
+        }
+        const gridUpdate = this.app.reconcilerGrid?.setData([]);
+        gridUpdate?.catch(error => console.warn('[Session Vault] Не удалось очистить таблицу сверки', error));
+    }
+
+    async restore(payload, { portable = false } = {}) {
+        const a = this.app, sc = a.scanner, studio = a.studio;
+        if (this.restoring || sc.busyAction || sc.importing || sc.agentBusy || sc.agentScanInFlight ||
+            sc.agentPushInFlight || sc.agentLoginBusy || studio.routing) throw Error('Дождитесь окончания операции');
+        if (this.peers.size) throw Error('Закройте другие вкладки PharmaGate перед восстановлением');
+
+        validateArchiveData(payload);
+        const shift = validateShift(structuredClone(payload));
+        const entries = shift.vfs === undefined ? null : unpackVFS(shift.vfs);
+        const schema = restoreSchema(shift.editor.schema, shift.editor.format);
+        const folderName = 'Смена ' + new Date(shift.at).toISOString().replace(/[:.]/g, '-');
+        // Validate the gzip payload that will be written before changing any working data.
+        const checkpoint = {
+            magic: shift.magic, version: shift.version, at: Date.now(), profile: shift.profile,
+            editor: shift.editor, scanner: shift.scanner, order: shift.order,
+            reconciliationRows: shift.reconciliationRows, notes: shift.notes, windows: shift.windows,
+            active: shift.active, history: shift.history
+        };
+        const inert = document.body?.inert;
+        this.restoring = true;
+        if (document.body) document.body.inert = true;
+        let rollbackTree, previous, studioState, previousSchema, previousReport, previousDraft, previousDirty;
+        let previousNotes = null, notesPersisted = false;
+        try {
+            await this.queue.catch(() => {});
+            const record = this.ready ? await this._checkpointRecord(checkpoint) : null;
+            // Keep the old working documents available in their existing VFS entries.
+            await studio.flushEditor({ force: true });
+            await studio.flushScanner();
+            await studio.saveQueue;
+            if (this.peers.size) throw Error('Закройте другие вкладки PharmaGate перед восстановлением');
+
+            previous = this._captureState();
+            previousSchema = a.schema;
+            previousReport = a.currentReconciliation;
+            previousDraft = a._schemaTemplateDraft;
+            previousDirty = a._isDirtySinceSnapshot;
+            studioState = Object.fromEntries(studioStateKeys.map(key => [key, studio[key]]));
+            studio.suspendSnapshots = true;
+            clearTimeout(studio.recTimer);
+            clearTimeout(studio.noticeTimer);
+            sc.stopCamera();
+            sc.generation++;
+            sc.hideSuggestions?.();
+            await studio.beforeEditorReplace({ demo: Boolean(shift.editor.demo) });
+            Object.assign(studio, { scannerArchivePrefix: uid(), scannerSavedRevision: -1, scannerSignature: null });
+            this._applyShift(shift, schema);
+            if (a.orderRecords.length) await a._runReconciliation?.(false);
+            else this._clearReconciliation('Заказ не загружен');
+
+            if (portable && entries) {
+                await studio.vfs.importTree(entries, folderName, {
+                    registerRollback: undo => { rollbackTree = undo; }
+                });
+            }
+            if ($('gadgetStickyNotesText')) {
+                try {
+                    previousNotes = localStorage.getItem(notesKey);
+                    localStorage.setItem(notesKey, shift.notes);
+                    notesPersisted = true;
+                } catch (error) { this.status(EdgeCaseGuard.environment(error)); }
+            }
+            if (record) await this.store.put(record);
+            a._isDirtySinceSnapshot = true;
+            this.revision++;
+            this.savedRevision = record ? this.revision : this.savedRevision;
+            this.dirty = !record;
+        } catch (error) {
+            const rollbackErrors = [];
+            if (previous) {
+                try {
+                    Object.assign(studio, studioState, { editorSignature: null, scannerSignature: null });
+                    this._applyShift(previous, previousSchema);
+                    const delivery = previous.reconciliationRows || previous.editor.records;
+                    if (previousReport) a._renderReconciliation?.(previousReport, delivery, false);
+                    else this._clearReconciliation('Сверка требует обновления');
+                } catch (failure) { rollbackErrors.push(failure); }
+                finally {
+                    a.currentReconciliation = previousReport;
+                    a._schemaTemplateDraft = previousDraft;
+                    a._isDirtySinceSnapshot = previousDirty;
+                }
+            }
+            try {
+                if (notesPersisted) {
+                    if (previousNotes === null) localStorage.removeItem(notesKey);
+                    else localStorage.setItem(notesKey, previousNotes);
+                }
+            } catch (failure) { rollbackErrors.push(failure); }
+            try { await rollbackTree?.(); }
+            catch (failure) { rollbackErrors.push(failure); }
+            if (rollbackErrors.length)
+                throw new AggregateError([error, ...rollbackErrors], error.message + '. Откат смены завершён с ошибкой: ' + rollbackErrors[0].message);
+            throw error;
+        } finally {
+            studio.suspendSnapshots = false;
+            if (document.body) document.body.inert = inert;
+            this.restoring = false;
+        }
+        studio.scheduleEditor?.();
+        studio.scheduleScanner?.();
+        return true;
     }
     async recover(){if(!this.recovery)return false;const r=this.recovery;await this.restore(await decodeShift(r.blob));await this.store.remove(r.id);this.recovery=null;return true;}
     async dismiss(){if(this.recovery){if(this.peers.has(this.recovery.id))throw Error('Эта контрольная точка принадлежит открытой вкладке');await this.store.remove(this.recovery.id);this.recovery=null;}}

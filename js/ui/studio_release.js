@@ -164,9 +164,9 @@ const appearance={
 function safeAppearance(source){
     return Object.fromEntries(Object.entries(appearance).flatMap(([k,allowed])=>allowed.includes(source?.[k])?[[k,source[k]]]:[]));
 }
-function report(app){
+async function report(app){
     if(!app.orderRecords?.length)throw Error('Сначала загрузите заказ');
-    const r=app._runReconciliation(false);
+    const r=await app._runReconciliation(false);
     if(!r?.discrepancies.length)throw Error('Расхождений нет');
     return r;
 }
@@ -194,7 +194,7 @@ async function cloud(app,kind,details){
     if(kind==='invoice')tables=invoiceTables(app,details);
     else if(kind==='report'){
         if(!app.scannerReconciliationRows&&app.studio.editorDemo)throw Error('Для выгрузки нужна рабочая поставка');
-        const r=report(app),num=app.orderRecords[0].NUMZ;
+        const r=await report(app),num=app.orderRecords[0].NUMZ;
         tables=[{title:'Сверка_и_Отказы',header:['Заказ','Тип','Артикул','Наименование','Заказано','Поставлено','Разница','Описание','Цена заказа'],
             rows:[...r.discrepancies.map(x=>[num,x.badge,x.code,x.name,x.ordered,x.delivered,x.difference,x.message,x.orderPrice]),
                   ...r.otkazRecords.map(x=>[x.NUMZ||num,'Отказ',x.CODEPST,'','','',-x.QNT,x.DATEEXP,x.PRICE])]}];

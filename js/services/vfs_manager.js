@@ -40,11 +40,24 @@ export class VFSManager {
     async get(id){const db=await this.db();return new Promise((resolve,reject)=>{const tx=db.transaction(['nodes','bodies'],'readonly'),n=tx.objectStore('nodes').get(id),b=tx.objectStore('bodies').get(id);tx.oncomplete=()=>resolve(n.result?{...n.result,body:b.result}:null);tx.onabort=tx.onerror=()=>reject(tx.error||Error('Не удалось открыть файл'));});}
     // Consistent read of metadata and bodies, including trash. System nodes are recreated locally.
     async exportTree(){const db=await this.db();return new Promise((resolve,reject)=>{const tx=db.transaction(['nodes','bodies'],'readonly'),n=tx.objectStore('nodes').getAll(),b=tx.objectStore('bodies').getAll(),k=tx.objectStore('bodies').getAllKeys();tx.oncomplete=()=>{const bodies=new Map(k.result.map((key,i)=>[key,b.result[i]]));resolve(n.result.filter(x=>!fixed.has(x.id)).map(x=>({...x,body:bodies.get(x.id)})));};tx.onabort=tx.onerror=()=>reject(tx.error||Error('Не удалось прочитать VFS'));});}
-    async importTree(entries,name){
+    async importTree(entries,name,{registerRollback}={}){
         const source=new Map(entries.map(n=>[n.id,n]));if(source.size!==entries.length)throw Error('Повтор ID VFS');
         for(const n of entries){validName(n.name);if(fixed.has(n.id)||!['file','folder'].includes(n.kind)||n.kind==='file'&&!(n.body instanceof Blob))throw Error('Некорректный архив VFS');let id=n.parent;const seen=new Set([n.id]);while(!fixed.has(id)){if(seen.has(id)||source.get(id)?.kind!=='folder')throw Error('Цикл или отсутствующая папка VFS');seen.add(id);id=source.get(id).parent;}}
         const db=await this.db(),rootId=uid(),ids=new Map([...entries.map(n=>[n.id,uid()]),...SYSTEM_FOLDERS.map(n=>[n.id,n.id==='root'?rootId:uid()])]);
         await new Promise((resolve,reject)=>{const tx=db.transaction(['nodes','bodies'],'readwrite'),nodes=tx.objectStore('nodes'),bodies=tx.objectStore('bodies'),r=nodes.getAll();let failure;r.onsuccess=()=>{try{const m=new Map(r.result.map(n=>[n.id,n])),at=Date.now();nodes.add({id:rootId,parent:'root',name:unique(m,'root',validName(name)),kind:'folder',created:at,modified:at});for(const f of SYSTEM_FOLDERS.filter(f=>f.id!=='root'))nodes.add({id:ids.get(f.id),parent:rootId,name:f.name,kind:'folder',created:at,modified:at});for(const entry of entries){const {body,system,originalParent,...n}=entry;const node={...n,id:ids.get(n.id),parent:ids.get(n.parent),originalParent:ids.get(originalParent)||null};nodes.add(node);if(n.kind==='file')bodies.add(body,node.id);}}catch(e){failure=e;tx.abort();}};tx.oncomplete=()=>resolve();tx.onabort=tx.onerror=()=>reject(failure||tx.error||Error('Не удалось импортировать дерево'));});
+        if (registerRollback) registerRollback(async () => {
+            await new Promise((resolve, reject) => {
+                const tx = db.transaction(['nodes', 'bodies'], 'readwrite');
+                const nodes = tx.objectStore('nodes'), bodies = tx.objectStore('bodies');
+                for (const id of ids.values()) {
+                    nodes.delete(id);
+                    bodies.delete(id);
+                }
+                tx.oncomplete = resolve;
+                tx.onabort = () => reject(tx.error || Error('Не удалось удалить незавершённый импорт VFS'));
+            });
+            for (const fn of this.listeners) try { fn({type:'rollbackImport'}, {id:rootId}); } catch (error) { console.error(error); }
+        });
         for(const fn of this.listeners)try{fn({type:'importTree'},{id:rootId});}catch(e){console.error(e);}return rootId;
     }
     async change(action,body){const db=await this.db();const result=await new Promise((resolve,reject)=>{const tx=db.transaction(['nodes','bodies'],'readwrite'),n=tx.objectStore('nodes'),b=tx.objectStore('bodies'),r=n.getAll();let out,err; r.onsuccess=()=>{try{out=mutateTree(r.result,action);out.changed.forEach(x=>n.put(x));out.deleted.forEach(id=>{n.delete(id);b.delete(id);});if(action.type==='put')b.put(body,action.id);}catch(e){err=e;tx.abort();}};tx.oncomplete=()=>resolve(out.result);tx.onabort=tx.onerror=()=>reject(err||tx.error||Error('Ошибка записи IndexedDB'));});for(const fn of this.listeners)try{fn(action,result);}catch(e){console.error(e);}return result;}

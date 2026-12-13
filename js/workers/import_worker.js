@@ -26,6 +26,7 @@ import { EncodingGuard } from '../engine/text_engine.js';
 import { PipelineSanitizers } from '../engine/pipeline_sanitizers.js';
 import { FormatRegistry } from '../domain/formats/format_registry.js';
 import { MAPPING_1C_TO_SENTINEL } from '../services/universal_importer.js';
+import { ReconcilerService } from '../services/reconciler_service.js';
 import { UpdXmlImporter } from '../services/upd_xml_importer.js';
 
 const XLSX_LOCAL_URL = new URL('../vendor/xlsx.full.min.js', import.meta.url).href;
@@ -326,6 +327,16 @@ function adaptRecordsForDriver(mappedRecords, targetDriver) {
 self.onmessage = async (event) => {
     const { taskId, action, payload } = event.data || {};
 
+    if (action === 'RECONCILE') {
+        try {
+            const result = ReconcilerService.reconcile(payload.order, payload.delivery);
+            self.postMessage({ type: 'done', taskId, result });
+        } catch (error) {
+            self.postMessage({ type: 'error', taskId, message: error.message });
+        }
+        return;
+    }
+
     if (action === 'EXPORT_DBF') {
         try {
             const { fieldsMeta, records, encoding, languageByte } = payload;
@@ -431,6 +442,7 @@ self.onmessage = async (event) => {
                     encoding: 'cp866',
                     records: xmlRes.records,
                     metaHeader: xmlRes.metaHeader,
+                    warnings: xmlRes.warnings,
                     canonicalHeaders: defaultNaklSchema.fields.map(f => f.name),
                     elapsedMs: Math.round(performance.now() - startedAt)
                 }

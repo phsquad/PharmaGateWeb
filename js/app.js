@@ -45,7 +45,7 @@ import { accessFileName, accessText, selectAccessFormat, makeAccessDbf, makeAcce
 import { UniversalImporter } from './services/universal_importer.js';
 import { WebDBFEngine, DBFFieldDescriptor } from './engine/dbf_engine.js';
 import { HistoryManager } from './engine/history_manager.js';
-import { Torg12ExcelGenerator, UpdFns970Generator, updHeaderFields, validateUpdParties } from './services/export_service.js';
+import { Torg12ExcelGenerator, UpdFns970Generator, updHeaderFields, validateUpdHeader } from './services/export_service.js';
 import { ReconcilerService } from './services/reconciler_service.js';
 import { SQLiteWasmService, classifyConsoleSql } from './services/sqlite_wasm_service.js';
 import { SessionCacheManager } from './services/session_cache.js';
@@ -580,7 +580,7 @@ export class PharmaGateWebOS {
         if (winId === 'winInspector') this._renderActionInspector();
         if (winId === 'winReconcile') {
             await this._ensureErpReady();
-            if (this.orderRecords?.length) { try { this._runReconciliation(false); } catch (error) { this._showToast(`❌ Сверка: ${error.message}`); } }
+            if (this.orderRecords?.length && !this.studio?.suspendSnapshots) { try { await this._runReconciliation(false); } catch (error) { this._showToast(`❌ Сверка: ${error.message}`); } }
             if (this.reconcilerGrid) {
                 try { this.reconcilerGrid.redraw(); } catch (_) {}
             }
@@ -1435,7 +1435,7 @@ export class PharmaGateWebOS {
             updExport.disabled = true;
             try {
                 let corrected = this.metaHeader;
-                try { validateUpdParties(corrected); }
+                try { validateUpdHeader(corrected, this.records[0]); }
                 catch (warning) {
                     corrected = await this.editUpdHeader(warning.message);
                     if (!corrected) return;
@@ -1660,6 +1660,7 @@ export class PharmaGateWebOS {
             encoding: ext === 'xml' ? 'cp866' : (ext === 'accdb' || ext === 'mdb' ? 'cp1251' : 'cp866'),
             records: report.mappedRecords,
             metaHeader: report.metaHeader || {},
+            warnings: report.warnings,
             canonicalHeaders: report.canonicalHeaders
         };
     }
@@ -1760,7 +1761,13 @@ export class PharmaGateWebOS {
                     : `${file.name} · (${this.activeEncoding.toUpperCase()})`;
             }
 
-            this._showToast(`✅ '${file.name}' загружен (${this.records.length} строк).`);
+            if (result.warnings?.length) {
+                this.resilience?.report({
+                    count: result.warnings.length,
+                    issues: result.warnings.map(message => ({ field: 'УПД', message }))
+                }, 'Импорт ' + file.name);
+                this._showToast(result.warnings[0]);
+            } else this._showToast(`✅ '${file.name}' загружен (${this.records.length} строк).`);
         } catch (e) {
             console.error(e);
             this._showToast(`❌ Ошибка чтения файла: ${e.message}`);
@@ -1907,33 +1914,47 @@ export class PharmaGateWebOS {
         }
     }
 
-    _exportDbfInWorker(fieldsMeta, records, encoding, languageByte = null) {
+    _runDocumentWorker(action, payload, timeoutMs) {
         return new Promise((resolve, reject) => {
-            const worker = this._getImportWorker();
-            if (!worker) return reject(new Error('FALLBACK'));
-
-            const taskId = `exp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-            const onMsg = event => {
-                const msg = event.data;
-                if (!msg || msg.taskId !== taskId) return;
-                worker.removeEventListener('message', onMsg);
-                worker.removeEventListener('error', onErr);
-                if (msg.type === 'done') resolve(msg.result.buffer);
-                else reject(new Error(msg.message || 'FALLBACK'));
-            };
-            const onErr = () => {
-                worker.removeEventListener('message', onMsg);
-                worker.removeEventListener('error', onErr);
+            let worker;
+            try {
+                worker = new Worker(new URL('./workers/import_worker.js', import.meta.url), { type: 'module' });
+            } catch {
                 reject(new Error('FALLBACK'));
+                return;
+            }
+            const taskId = 'document';
+            const finish = (error, value) => {
+                clearTimeout(timer);
+                worker.removeEventListener('message', onMessage);
+                worker.removeEventListener('error', onError);
+                worker.removeEventListener('messageerror', onError);
+                worker.terminate();
+                if (error) reject(error);
+                else resolve(value);
             };
-            worker.addEventListener('message', onMsg);
-            worker.addEventListener('error', onErr);
-            worker.postMessage({
-                taskId,
-                action: 'EXPORT_DBF',
-                payload: { fieldsMeta, records, encoding, languageByte }
-            });
+            const onMessage = ({ data }) => {
+                if (data?.taskId !== taskId) return;
+                if (data.type === 'done') finish(null, data.result);
+                if (data.type === 'error') finish(new Error(data.message));
+            };
+            const onError = () => finish(new Error('Ошибка обмена данными с фоновым обработчиком'));
+            const timer = setTimeout(() => {
+                finish(Object.assign(new Error('Истекло время фоновой обработки. Попробуйте меньший документ.'), { code: 'WORKER_TIMEOUT' }));
+            }, timeoutMs);
+            worker.addEventListener('message', onMessage);
+            worker.addEventListener('error', onError);
+            worker.addEventListener('messageerror', onError);
+            try { worker.postMessage({ taskId, action, payload }); }
+            catch (error) { finish(error); }
         });
+    }
+
+    async _exportDbfInWorker(fieldsMeta, records, encoding, languageByte = null, timeoutMs = 45000) {
+        const { buffer } = await this._runDocumentWorker(
+            'EXPORT_DBF', { fieldsMeta, records, encoding, languageByte }, timeoutMs
+        );
+        return buffer;
     }
 
     async editUpdHeader(message = 'Введите реквизиты юридических лиц. Укажите адреса, договор и подписанта, если они есть в документе.') {
@@ -1942,12 +1963,12 @@ export class PharmaGateWebOS {
         const editorId=this.studio.editorId;
         const header=this.metaHeader;
         const input=await this.studio.dialogs.ask({
-            title:'Реквизиты для УПД',message,fields:updHeaderFields(header),submit:'Сохранить реквизиты'
+            title:'Реквизиты для УПД',message,fields:updHeaderFields(header, this.records[0]),submit:'Сохранить реквизиты'
         });
         if(!input)return null;
         if(editorId!==this.studio.editorId||header!==this.metaHeader)
             throw Error('Документ изменился. Откройте реквизиты повторно.');
-        const updated={...header,...input,...validateUpdParties(input)};
+        const updated=validateUpdHeader({...header,...input}, this.records[0]);
         this.metaHeader=updated;
         this._isDirtySinceSnapshot=true;
         this.resilience?.vault.mark();
@@ -1988,9 +2009,12 @@ export class PharmaGateWebOS {
         let buf;
         try {
             buf = await this._exportDbfInWorker(fieldsMeta, normalizedRecords, encoding, languageByte);
-        } catch (_) {
-            const fields = fieldsMeta.map(f => new DBFFieldDescriptor(f.name, f.type, f.length, f.decimal));
-            buf = WebDBFEngine.writeDBF(fields, normalizedRecords, encoding, languageByte);
+        } catch (error) {
+            if (error.message !== 'FALLBACK') return this._showToast('Экспорт DBF: ' + error.message);
+            try {
+                const fields = fieldsMeta.map(f => new DBFFieldDescriptor(f.name, f.type, f.length, f.decimal));
+                buf = WebDBFEngine.writeDBF(fields, normalizedRecords, encoding, languageByte);
+            } catch (fallbackError) { return this._showToast('Экспорт DBF: ' + fallbackError.message); }
         }
         const blob = new Blob([buf], { type: 'application/x-dbf' });
         try { await this.studio?.archiveExport(fileName,blob,{type:this.driver.id,rows:normalizedRecords.length,route:this.driver.id==='nakl'?'edi':this.driver.id,status:this.studioBus.getState().editor.audit}); } catch(e) { this._showToast('Архив не записан; сохраните файл вручную: '+e.message); }
@@ -2232,15 +2256,23 @@ export class PharmaGateWebOS {
             document.getElementById(id)?.addEventListener('click', () => { this._erpAccessOffset = Math.max(0, (this._erpAccessOffset || 0) + delta); this._refreshErpTable(document.getElementById('erpSearchInput').value); });
         }
 
+        window.addEventListener('pharmagate-erp-change', () => {
+            this._erpSqlResult = null;
+            this._refreshErpTable(document.getElementById('erpSearchInput')?.value || '');
+            this._showToast('Mini-ERP изменена в другой вкладке. Для актуального просмотра откройте приложение заново. При конфликте запись будет остановлена.');
+        });
         document.getElementById('btnSyncDbWithInvoice')?.addEventListener('click', async () => {
             await this._ensureErpReady();
             if (!this.records || this.records.length === 0) return this._showToast("⚠️ Накладная пуста: откройте файл перед синхронизацией!");
             if(this.studio){if(this.studio.editorDemo){this._showToast('Учебный документ не импортируется в рабочую ERP');return;}if(!await this.studio.prepareTransfer(this.records,'Номенклатура ERP','Обновление карточек номенклатуры по текущей накладной. Не проведение складских остатков.'))return;}
-            const count = SQLiteWasmService.bulkInsertProducts(this.records);
+            let saved;
+            try { saved = await SQLiteWasmService.bulkInsertProducts(this.records); }
+            catch (error) { return this._showToast('Mini-ERP: ' + error.message); }
+            const { count, persisted } = saved;
             this._erpSqlResult = null;
             this._erpAccessId = null; this._erpAccessOffset = 0;
             this._refreshErpTable();
-            this._showToast(`✅ СУБД Mini-ERP пополнена на ${count} номенклатурных позиций!`);
+            this._showToast(`✅ СУБД Mini-ERP пополнена на ${count} номенклатурных позиций${persisted ? '!' : ' (только в памяти).'}`);
         });
 
         document.getElementById('btnExportDbExcel')?.addEventListener('click', async () => {
@@ -2389,19 +2421,19 @@ export class PharmaGateWebOS {
                 try {
                     if(this.studio){await this.studio.routeFile(file,{preferred:"order"});return;}
                     const rep = await UniversalImporter.importFile(file, file.name, null, { order:true });
-                    ReconcilerService.reconcile(rep.mappedRecords, this.scannerReconciliationRows || this.records);
+                    await this._calculateReconciliation(rep.mappedRecords, this.scannerReconciliationRows || this.records);
                     this.orderRecords = rep.mappedRecords;
-                    this._runReconciliation();
+                    await this._runReconciliation();
                 } catch (error) { this._showToast(`❌ Заказ: ${error.message}`); }
                 finally { input.value = ''; }
             }
         });
 
-        document.getElementById('btnRefreshReconcile')?.addEventListener('click', () => { try { this._runReconciliation(false); } catch (error) { this._showToast(`❌ Сверка: ${error.message}`); } });
+        document.getElementById('btnRefreshReconcile')?.addEventListener('click', async () => { try { await this._runReconciliation(false); } catch (error) { this._showToast(`❌ Сверка: ${error.message}`); } });
         document.getElementById('btnSaveOtkazDbf')?.addEventListener('click', async () => {
             try {
                 if (!this.orderRecords?.length) return;
-                const report = this._runReconciliation(false);
+                const report = await this._runReconciliation(false);
                 if (!report?.otkazRecords.length) return this._showToast('Нет недопоставок для выгрузки');
                 const buf = ReconcilerService.saveOtkazDBF(report.otkazRecords);
                 await this.studio?.archiveExport("otkaz.dbf",new Blob([buf],{type:"application/x-dbf"}),{type:"otkaz",route:"otkaz",rows:report.otkazRecords.length});
@@ -2411,7 +2443,7 @@ export class PharmaGateWebOS {
         });
 
         document.getElementById('btnSaveReconcileActExcel')?.addEventListener('click', async () => {
-            try { if (this.orderRecords?.length) this._runReconciliation(false); }
+            try { if (this.orderRecords?.length) await this._runReconciliation(false); }
             catch (error) { this._showToast(`❌ Сверка: ${error.message}`); return; }
             if (this.currentReconciliation?.discrepancies?.length > 0) {
                 const wsData = [
@@ -2436,12 +2468,34 @@ export class PharmaGateWebOS {
         });
     }
 
+    _calculateReconciliation(order, delivery) {
+        if (order.length + delivery.length < 4000 || typeof Worker !== 'function')
+            return ReconcilerService.reconcile(order, delivery);
+        return this._runDocumentWorker('RECONCILE', { order, delivery }, 45000);
+    }
+
     _runReconciliation(log = true) {
         if (!this.orderRecords || this.orderRecords.length === 0) return this._showToast("⚠️ Загрузите файл заказа!");
 
         if(this.studio&&this.scannerReconciliationRows){try{this.scannerReconciliationRows=this.scanner.productionRows();}catch(e){this.currentReconciliation=null;this.studio.invalidateReconcile('Сканкод: '+e.message);throw e;}}
         const deliveryRows = this.scannerReconciliationRows || this.records;
-        const rep = ReconcilerService.reconcile(this.orderRecords, deliveryRows);
+        const order = this.orderRecords;
+        const editor = this.records;
+        const useScanner = Boolean(this.scannerReconciliationRows);
+        const versions = this.studioBus?.getState();
+        const calculated = this._calculateReconciliation(order, deliveryRows);
+        const render = report => {
+            const current = this.studioBus?.getState();
+            if (this.orderRecords !== order || this.records !== editor ||
+                Boolean(this.scannerReconciliationRows) !== useScanner ||
+                versions?.[useScanner ? 'scanner' : 'editor'].revision !== current?.[useScanner ? 'scanner' : 'editor'].revision)
+                throw Error('Данные изменились во время сверки. Запустите её повторно.');
+            return this._renderReconciliation(report, deliveryRows, log);
+        };
+        return calculated instanceof Promise ? calculated.then(render) : render(calculated);
+    }
+
+    _renderReconciliation(rep, deliveryRows, log) {
         this.currentReconciliation = rep;
         this.studio?.reconciled(rep);
 
@@ -2483,11 +2537,19 @@ export class PharmaGateWebOS {
             this.reconcilerGrid.setData(rep.discrepancies);
         }
 
-        if (log && rep.otkazRecords.length > 0) {
-            try { SQLiteWasmService.logDefectura(rep.otkazRecords, deliveryRows[0]?.NDOC || "1"); }
-            catch (error) { console.warn('[Сверка] Журнал SQLite:', error); }
-        }
         if (log) this._showToast(`⚖️ Сверка завершена: ${rep.fulfillmentRatePercent}% позиций · ${rep.unitRatePercent}% по количеству, ${rep.discrepancies.length} расхождений`);
+        if (log && rep.otkazRecords.length > 0) {
+            return SQLiteWasmService.logDefectura(rep.otkazRecords, deliveryRows[0]?.NDOC || '1').then(
+                ({ persisted }) => {
+                    if (!persisted) this._showToast('Журнал дефектуры доступен только в памяти.');
+                    return rep;
+                },
+                error => {
+                    this._showToast('Журнал дефектуры: ' + error.message);
+                    return rep;
+                }
+            );
+        }
         return rep;
     }
 
@@ -3186,9 +3248,9 @@ export class PharmaGateWebOS {
                 if (!AccessWasmDriver.isAccessFile(file.name) && activeWin && activeWin.id === 'winReconcile' && /заказ|order/i.test(file.name)) {
                     try {
                         const rep = await UniversalImporter.importFile(file, file.name, null, { order:true });
-                        ReconcilerService.reconcile(rep.mappedRecords, this.scannerReconciliationRows || this.records);
+                        await this._calculateReconciliation(rep.mappedRecords, this.scannerReconciliationRows || this.records);
                         this.orderRecords = rep.mappedRecords;
-                        this._runReconciliation();
+                        await this._runReconciliation();
                         this._showToast(`⚖️ Файл заказа '${file.name}' обработан!`);
                     } catch (err) {
                         this._showToast(`❌ Ошибка загрузки заказа: ${err.message}`);

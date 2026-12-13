@@ -3,14 +3,24 @@
  * Developed by Alexander Talents Agency © 2026.
  */
 import { PharmaMath } from '../engine/pharma_math.js';
+import { decimal } from '../engine/edge_case_guard.js';
 import { DateEngine } from '../engine/date_engine.js';
 import { EncodingGuard } from '../engine/text_engine.js';
 import { WebDBFEngine, DBFFieldDescriptor } from '../engine/dbf_engine.js';
 import { OtkazFormatDriver } from '../domain/formats/otkaz_format.js';
 
 const identity = r => ({ code: EncodingGuard.sanitizeCodepstProtek(r.CODEPST), ean: String(r.EAN13 ?? '').trim(), name: String(r.NAME ?? '').trim().toLowerCase() });
-const qty = r => PharmaMath.cleanDecimal(r.QNT, NaN);
-const price = (r, order) => { const primary = order ? r.PRICE : r.PRICE2; const secondary = order ? r.PRICE2 : r.PRICE; return PharmaMath.cleanDecimal(primary != null && String(primary).trim() !== '' ? primary : secondary, NaN); };
+const qty = r => decimal(r.QNT);
+const price = (r, order) => { const primary = order ? r.PRICE : r.PRICE2; const secondary = order ? r.PRICE2 : r.PRICE; const value = primary != null && String(primary).trim() !== '' ? primary : secondary;
+    return decimal(typeof value === 'string' ? value.replace(/\s*(?:₽|руб\.?)\s*$/i, '') : value); };
+const keyFields = ['code', 'ean', 'name'];
+const constraints = ['code', 'ean'];
+const selector = (field, key, code, ean) => JSON.stringify([field, key, code, ean]);
+const compareText = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+const sortKey = lot => JSON.stringify([
+    lot.keys.code, lot.keys.ean, lot.keys.name, lot.record.NAME, lot.record.SER, lot.record.GDATE,
+    lot.record.DATEMADE, lot.record.FIRM, lot.record.NUMGTD, inn(lot.record)
+]);
 const delta = n => Math.round(n * 1e8) / 1e8;
 
 // A possible substitute is a review hint, never a delivered unit.
@@ -50,46 +60,107 @@ export class ReconcilerService {
         const discrepancies = [], otkazRecords = [];
         const todayIso = new Date().toISOString().split('T')[0];
         let totalOrderedSum = 0, totalDeliveredSum = 0, totalRefusedSum = 0;
-        const indices = {code:new Map(), ean:new Map(), name:new Map()};
-        const lots = naklRecords.map((record, idx) => {
-            const keys = identity(record), q = qty(record), p = price(record, false);
-            totalDeliveredSum += record.SUMSTR != null && String(record.SUMSTR).trim() !== '' ? PharmaMath.cleanDecimal(record.SUMSTR) : q*p;
-            const lot = { record, idx, keys, remaining:q, price:p, lastOrder:null };
-            for (const key of Object.keys(indices)) if (keys[key]) {
-                if (!indices[key].has(keys[key])) indices[key].set(keys[key], []);
-                indices[key].get(keys[key]).push(lot);
-            }
+        const available = { code: new Set(), ean: new Set(), name: new Set() };
+        const lots = naklRecords.map(record => {
+            const lot = { record, keys: identity(record), remaining: delta(qty(record)), price: price(record, false), lastOrder: null };
+            lot.sortKey = sortKey(lot);
+            const lineTotal = decimal(record.SUMSTR);
+            lot.total = Number.isFinite(lineTotal) && lineTotal >= 0
+                ? PharmaMath.roundMoney(lineTotal)
+                : PharmaMath.roundMoney(lot.remaining * lot.price);
             return lot;
-        });
-        const orders = orderRecords.map(record => {
-            const keys = identity(record), q = qty(record), p = price(record,true);
-            const item = {record, keys, ordered:q, delivered:0, price:p, priceChanges:new Map()};
-            totalOrderedSum += q*p;
-            // Strongest available key first. Never fall through just because a matching lot is exhausted.
-            let candidates = [];
-            for (const key of ['code','ean','name']) if (keys[key] && indices[key].has(keys[key])) { candidates = indices[key].get(keys[key]); break; }
-            for (const lot of candidates) {
-                // A fallback name/EAN may not override a conflicting supplied stronger identifier.
-                if (keys.code && lot.keys.code && keys.code !== lot.keys.code) continue;
-                if (keys.ean && lot.keys.ean && keys.ean !== lot.keys.ean) continue;
-                // Remember an association even if this lot is only surplus.
-                if (lot.lastOrder === null) lot.lastOrder = item;
-                const take = Math.min(lot.remaining, Math.max(0, delta(q-item.delivered)));
-                if (take <= 0) continue;
-                lot.remaining = delta(lot.remaining-take);
-                item.delivered = delta(item.delivered+take);
-                lot.lastOrder = item;
-                if (p > 0 && Math.abs(delta(lot.price-p)) > priceTolerance) item.priceChanges.set(lot.price, (item.priceChanges.get(lot.price)||0)+take);
+        }).sort((a, b) => a.price - b.price || compareText(a.sortKey, b.sortKey) ||
+            a.remaining - b.remaining || a.total - b.total);
+
+        // A lot belongs to the unconstrained or exact constraint buckets. Missing lot
+        // identifiers use an empty bucket, which also matches a populated order identifier.
+        const queues = new Map();
+        for (const [rank, lot] of lots.entries()) {
+            lot.rank = rank;
+            totalDeliveredSum += lot.total;
+            for (const field of keyFields) {
+                if (!lot.keys[field]) continue;
+                available[field].add(lot.keys[field]);
+                const variants = constraints.map(key => key === field ? [null] : [null, lot.keys[key]]);
+                for (const code of variants[0]) for (const ean of variants[1]) {
+                    const id = selector(field, lot.keys[field], code, ean);
+                    if (!queues.has(id)) queues.set(id, { lots: [], cursor: 0 });
+                    queues.get(id).lots.push(lot);
+                }
+            }
+        }
+
+        const firstOrders = new Map();
+        const orders = orderRecords.map((record, ordinal) => {
+            const keys = identity(record), q = delta(qty(record)), p = price(record, true);
+            const item = { record, keys, ordered: q, delivered: 0, price: p, ordinal, priceChanges: new Map() };
+            totalOrderedSum += q * p;
+            // Keep the strongest key that occurs in the document even when its lots are exhausted.
+            const field = keyFields.find(key => keys[key] && available[key].has(keys[key]));
+            if (!field) return item;
+            const requested = constraints.map(key => key === field ? null : keys[key] || null);
+            const exact = selector(field, keys[field], ...requested);
+            if (!firstOrders.has(exact)) firstOrders.set(exact, item);
+            const buckets = requested.map(value => value === null ? [null] : [value, '']);
+            const matching = [];
+            for (const code of buckets[0]) for (const ean of buckets[1]) {
+                const queue = queues.get(selector(field, keys[field], code, ean));
+                if (queue) matching.push(queue);
+            }
+            while (delta(q - item.delivered) > 0) {
+                let next;
+                for (const queue of matching) {
+                    const entries = queue.lots;
+                    while (queue.cursor < entries.length && entries[queue.cursor].remaining <= 0) queue.cursor++;
+                    const candidate = entries[queue.cursor];
+                    if (candidate && (!next || candidate.rank < next.rank)) next = candidate;
+                }
+                if (!next) break;
+                const take = Math.min(next.remaining, delta(q - item.delivered));
+                next.remaining = delta(next.remaining - take);
+                item.delivered = delta(item.delivered + take);
+                next.lastOrder = item;
+                if (p > 0 && Math.abs(delta(next.price - p)) > priceTolerance)
+                    item.priceChanges.set(next.price, (item.priceChanges.get(next.price) || 0) + take);
             }
             return item;
         });
-        // Attribute each unallocated unit exactly once, including split deliveries and repeated order lines.
+
+        const ordersByField = { code: new Map(), ean: new Map(), name: new Map() };
+        for (const [id, item] of firstOrders) {
+            const [field, key, code, ean] = JSON.parse(id);
+            if (!ordersByField[field].has(key)) ordersByField[field].set(key, {
+                all: item, code: new Map(), ean: new Map()
+            });
+            const group = ordersByField[field].get(key);
+            if (!group.code.has(code)) group.code.set(code, item);
+            if (!group.ean.has(ean)) group.ean.set(ean, item);
+        }
+        // Surplus follows the last allocation, or the first compatible order if the lot was unused.
         for (const lot of lots) {
             if (lot.remaining <= 0) continue;
+            if (!lot.lastOrder) {
+                for (const field of keyFields) {
+                    const group = ordersByField[field].get(lot.keys[field]);
+                    if (!group) continue;
+                    const code = field !== 'code' ? lot.keys.code : '';
+                    const ean = field !== 'ean' ? lot.keys.ean : '';
+                    const candidates = code && ean
+                        ? [firstOrders.get(selector(field, lot.keys[field], code, ean)),
+                           firstOrders.get(selector(field, lot.keys[field], code, null)),
+                           firstOrders.get(selector(field, lot.keys[field], null, ean)),
+                           firstOrders.get(selector(field, lot.keys[field], null, null))]
+                        : code ? [group.code.get(code), group.code.get(null)]
+                        : ean ? [group.ean.get(ean), group.ean.get(null)] : [group.all];
+                    for (const item of candidates)
+                        if (item && (!lot.lastOrder || item.ordinal < lot.lastOrder.ordinal)) lot.lastOrder = item;
+                }
+            }
             if (lot.lastOrder) {
-                lot.lastOrder.delivered = delta(lot.lastOrder.delivered + lot.remaining);
-                const o = lot.lastOrder;
-                if (o.price > 0 && Math.abs(delta(lot.price-o.price)) > priceTolerance) o.priceChanges.set(lot.price, (o.priceChanges.get(lot.price)||0)+lot.remaining);
+                const item = lot.lastOrder;
+                item.delivered = delta(item.delivered + lot.remaining);
+                if (item.price > 0 && Math.abs(delta(lot.price - item.price)) > priceTolerance)
+                    item.priceChanges.set(lot.price, (item.priceChanges.get(lot.price) || 0) + lot.remaining);
             } else {
                 discrepancies.push({type:'UNORDERED_ITEM',severity:'CRITICAL',badge:'Излишек',code:lot.keys.code,name:String(lot.record.NAME || lot.keys.code),ordered:0,delivered:lot.remaining,difference:lot.remaining,message:'Незаказанный товар в накладной'});
             }

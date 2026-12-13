@@ -47,6 +47,7 @@ export class UniversalImporter {
     static async importFile(fileOrBuffer, fileName = "document.xlsx", targetSchema = null, { order = false } = {}) {
         const schema = targetSchema || getNaklSchema();
         const ext = fileName.split('.').pop().toLowerCase();
+        let warnings;
         let arrayBuffer;
 
         if (fileOrBuffer instanceof Blob) {
@@ -95,6 +96,7 @@ export class UniversalImporter {
             rawHeaders = schema.fields.map(f => f.name);
             rawRecords = xmlRes.records;
             metaHeader = xmlRes.metaHeader || {};
+            warnings = xmlRes.warnings;
             formatInfo = `XML УПД (${xmlRes.encodingInfo || 'UTF-8'})`;
         } else if (AccessWasmDriver.isAccessFile(fileName)) {
             const accRes = await AccessWasmDriver.readAccessDatabase(arrayBuffer);
@@ -174,6 +176,7 @@ export class UniversalImporter {
             mappedRecords,
             encodingInfo: formatInfo,
             metaHeader,
+            warnings,
             ghostsRemoved: ghostsCount
         };
     }
