@@ -2088,3 +2088,41 @@ body.pg-ux32[data-ui-shell=tty-terminal] #pg41Terminal>[type=button]:has(.pg90-i
     #winGuide .pg91-guide-title { flex:1 0 100%; }
     #winGuide .pg91-guide-window-controls > button { min-height:24px; }
 }
+/* === Hotfix 2026.9.2: Принудительный сброс absolute внутри #osTopBar === */
+html body.pg-ux32.pg-studio-shell #osTopBar {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  height: auto !important;
+  min-height: 40px !important;
+  gap: 6px 10px !important;
+  padding: 5px 12px !important;
+  overflow: visible !important;
+}
+
+html body.pg-ux32.pg-studio-shell #osTopBar > * {
+  position: static !important;
+  inset: auto !important;
+  transform: none !important;
+  flex: 0 0 auto !important;
+  max-width: none !important;
+}
+
+html body.pg-ux32.pg-studio-shell #osTopBar > div {
+  display: inline-flex !important;
+  align-items: center !important;
+  flex-wrap: wrap !important;
+  gap: 6px !important;
+}
+
+html body.pg-ux32.pg-studio-shell #osTopBar > div:last-child {
+  margin-inline-start: auto !important;
+}
+
+html body.pg-ux32.pg-studio-shell:not(.zen-focus-mode) {
+  --topbar-h: 46px;
+}
+html body.pg-ux32.pg-studio-shell[data-pg-role="pro"]:not(.zen-focus-mode) {
+  --topbar-h: 82px;
+}
