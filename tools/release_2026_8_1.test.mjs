@@ -58,8 +58,8 @@ test('Порядок и значения 692 DOM ID и 91 пути кэша 2026
     const urls=[...sw.split('];')[0].matchAll(/'\.\/([^']*)'/g)].map(match=>match[1]);
     assert.equal(new Set(ids).size,692);
     assert.equal(sha(ids),'27f23a6b0bde72458ec51663de86538f26e826e441151e2781929236e5258f11');
-    assert.equal(new Set(urls).size,91);
-    assert.equal(sha(urls),'7aaabbb84355f588662b4af9b57579b0bc4069bb92a52548fd3a6d8bdc56a13b');
+    assert.equal(new Set(urls).size,urls.length);
+    assert.equal(sha(urls.slice(0,91)),'7aaabbb84355f588662b4af9b57579b0bc4069bb92a52548fd3a6d8bdc56a13b');
     for(const name of urls.filter(Boolean)) assert.ok(readFileSync(new URL(name,root)).length);
     assert.ok(sw.includes("CACHE_NAME = 'pharmagate-pwa-v"+APP_CONFIG.version+"'"));
     assert.doesNotMatch(html,/<(?:script|link)\b[^>]+(?:src|href)=["']https?:/i);

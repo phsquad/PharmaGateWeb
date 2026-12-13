@@ -464,6 +464,29 @@ export class GridController {
         this._notifyChange({ type: 'ROW_PATCH', index, manualField: field.toUpperCase(), manualValue:raw, before: { ...before }, after: { ...updated } });
     }
 
+    applyContextEdit(indices, fields, label) {
+        const edits = Object.entries(fields).filter(([field]) => this.schema.fields.some(rule => rule.name === field));
+        const updates = [];
+        for (const index of indices) {
+            const previous = this.records[index];
+            if (!previous) continue;
+            let next = { ...previous };
+            for (const [field, value] of edits) {
+                if (Object.is(next[field], value)) continue;
+                next = this.driver.onCellEdit({getField: () => field, getValue: () => value}, { ...next, [field]: value }, this.schema);
+            }
+            const keys = [...new Set([...Object.keys(previous), ...Object.keys(next)])].filter(key => !Object.is(previous[key], next[key]));
+            if (keys.length) updates.push({index, next,
+                oldFields: Object.fromEntries(keys.map(key => [key, previous[key]])),
+                newFields: Object.fromEntries(keys.map(key => [key, next[key]]))
+            });
+        }
+        if (!updates.length) return;
+        for (const {index, next} of updates) this.records[index] = next;
+        this._replaceView();
+        this._notifyChange({type: 'BATCH_DIFF', label, diffs: updates.map(({next, ...diff}) => diff)});
+    }
+
     _notifyChange(patch) {
         // Нельзя переносить замечания старой версии документа на новые индексы.
         this._clearPulse();

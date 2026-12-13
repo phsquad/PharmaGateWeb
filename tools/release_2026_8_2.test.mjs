@@ -325,15 +325,14 @@ test('Express возвращает 404 для отсутствующих ста�
     assert.equal((await fetch(url + '/sw.js')).status, 200);
 });
 
-test('релиз 2026.8.2 сохраняет 692 DOM ID и 91 путь офлайн-кеша', async () => {
+test('Релиз сохраняет 692 DOM ID и не менее 91 пути офлайн-кеша', async () => {
     const html = await readFile(path('index.html'), 'utf8');
     const ids = [...html.matchAll(/\bid=["']([^"']+)["']/g)].map(m => m[1]);
     const sw = await readFile(path('sw.js'), 'utf8');
     const assets = [...sw.split('];', 1)[0].matchAll(/'(\.\/[^']*)'/g)].map(m => m[1]);
     assert.equal(ids.length, 692);
     assert.equal(new Set(ids).size, 692);
-    assert.equal(assets.length, 91);
-    assert.equal(new Set(assets).size, 91);
-    assert.equal(APP_CONFIG.version, '2026.8.2');
-    assert.match(sw, /CACHE_NAME = 'pharmagate-pwa-v2026\.8\.2'/);
+    assert.ok(assets.length >= 91);
+    assert.equal(new Set(assets).size, assets.length);
+    assert.ok(sw.includes("CACHE_NAME = 'pharmagate-pwa-v" + APP_CONFIG.version + "'"));
 });

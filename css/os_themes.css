@@ -513,3 +513,7 @@ html body.pg-ux32.pg-studio-shell[data-pg-ui-inclusive=true] .tabulator-cell[dat
     border-inline-start:3px solid var(--pg81-edge)!important;
 }
 html body.pg-studio-shell[data-pg-ui-inclusive=true] dialog::backdrop { background:#0009; }
+
+/* Shared scanner and workbench ink, with stronger contrast on light themes. */
+body{--pg90-icon:#8bd1c4;--pg90-accent:#70c5b4;--pg90-quest:#efc575}
+body:is([data-theme=light],[data-theme=macos-light],[data-theme=win11-light],[data-theme=solaris],.theme-light){--pg90-icon:#135b52;--pg90-accent:#147568;--pg90-quest:#95550d}

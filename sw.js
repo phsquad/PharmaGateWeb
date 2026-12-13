@@ -5,7 +5,7 @@
  * © 2026 Alexander Talents Agency. All Rights Reserved.
  */
 
-const CACHE_NAME = 'pharmagate-pwa-v2026.8.2';
+const CACHE_NAME = 'pharmagate-pwa-v2026.9.0';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -98,6 +98,22 @@ const ASSETS_TO_CACHE = [
     './js/vendor/sql-wasm.js',
     './js/vendor/sql-wasm.wasm',
     './js/workers/import_worker.js',
+    './js/app_documents.js',
+    './js/app_erp.js',
+    './js/app_reconciliation.js',
+    './js/services/desktop_customization.js',
+    './js/services/desktop_gadgets.js',
+    './js/services/guide_content.js',
+    './js/services/guide_sandbox.js',
+    './js/ui/guide_quests.js',
+    './js/ui/module_popovers.js',
+    './js/ui/scanner_cloud.js',
+    './js/ui/scanner_optics.js',
+    './js/ui/scanner_tab_guard.js',
+    './js/ui/scanner_workspace.js',
+    './js/ui/shell_geometry.js',
+    './js/ui/studio_icons.js',
+    './js/ui/studio_workbench.js',
 ];
 
 // A release is activated only after every declared resource has been fetched.

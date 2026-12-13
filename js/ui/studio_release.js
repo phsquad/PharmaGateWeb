@@ -1,3 +1,4 @@
+import { legalCard, VERSION_RULE } from "./studio_workbench.js";
 import { APP_CONFIG } from '../engine/app_config.js';
 import { googleSheetTarget, summarizeCloudRows42 } from '../services/scanner_catalog.js';
 import { exportPreferences } from '../services/smart_habits_engine.js';
@@ -97,7 +98,8 @@ async function historyPage(app){
     const {RELEASE_CATEGORIES:tags,RELEASE_HISTORY:releases}=history;
     const current=el('section',null,'pg70-release-current');
     current.append(el('h3',APP_CONFIG.version+' · Текущая версия'),
-        el('p','Три роли интерфейса, единые панели действий и инклюзивный режим.'),
+        el('p','Рабочие вкладки Сканкода, контекстные команды, упражнения гида, календарь сроков и контроль закупочных цен.'),
+        el('p',VERSION_RULE), legalCard(),
         button('Открыть Базы и Формы →',()=>{d.close();app.openApp('winDb');app.accessLite?.show();}));
     const filters=el('nav',null,'pg70-history-filters');
     filters.setAttribute('aria-label','Категории релизов');

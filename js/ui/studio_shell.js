@@ -109,11 +109,23 @@ export class StudioShell {
     groupSettings(){
         const root=$('settingsNavTabs');
         const links=[...root.querySelectorAll('[data-tab]')];
+        const groups = [
+            ['Вид и окна',['tabPersonalization','tabDesktop']],
+            ['Рабочие привычки',['tabOptimization','tabShortcuts','tabSounds']],
+            ['Подключение',['tabCloud40']],
+            ['Документы и данные',['tabFlk','tabStorage']],
+            ['Программа',['tabSystem','tabTime']]
+        ];
         const descriptions={tabPersonalization:'Оболочка, DPI и стиль',tabOptimization:'Нагрузка и привычки',tabShortcuts:'Горячие клавиши',tabCloud40:'Облако, Google Таблицы и ТСД',tabFlk:'Аптека, ФЛК и система'};
         const names={tabPersonalization:'Оформление',tabDesktop:'Рабочий стол',tabSounds:'Звуки',tabOptimization:'Производительность',tabShortcuts:'Клавиши',tabCloud40:'Облако и ТСД',tabFlk:'Проверка документов',tabSystem:'Система и ОС',tabStorage:'Данные и сессии',tabTime:'Дата и время'};
         for(const [id,name] of Object.entries(names)){
             const link=links.find(b=>b.dataset.tab===id);
             if(link){link.title=descriptions[id]||name;link.textContent=name;link.setAttribute('aria-current',id==='tabPersonalization'?'page':'false');root.append(link);}
+        }
+        for(const [label,keys] of groups){
+            const section=el('section');section.className='pg90-settings-group';section.setAttribute('aria-label',label);
+            section.append(el('strong',label),...keys.map(key=>links.find(link=>link.dataset.tab===key)).filter(Boolean));
+            root.append(section);
         }
         const habits=$('pg40HabitsEnabled').closest('label'),reset=$('pg40HabitsReset'),note=habits.nextElementSibling;const target=$('pg41HabitPins');target.before(habits);if(note?.tagName==='P')target.before(note);target.before(reset);const level=$('pg40ComplexitySettings').closest('label');$('tabSystem').prepend(level);
     }
@@ -458,10 +470,10 @@ export class StudioShell {
     applyEditorTools(role){
         if(!this.toolOrigins)return;
         const compact=role!=='pro',root=$('pg40PrimaryTools'),extra=$('pg40ToolBody');
-        const primary=new Set(['btnOpenFile','btnAutoRepair','btnOpenCreateWizard','btnSaveDbf']);
+        const primary=new Set(['btnOpenFile','btnAutoRepair','btnSaveDbf']);
         for(const {n,marker} of this.toolOrigins){
             if(!compact)marker.after(n);
-            else if(primary.has(n.id))root.insertBefore(n,$('pg40Reconcile'));
+            else if(primary.has(n.id))root.insertBefore(n,$(n.id==='btnSaveDbf'?'pg40Tools':'pg40Reconcile'));
             else extra.append(n);
         }
         $('pg40Tools').hidden=!compact;

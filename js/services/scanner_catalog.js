@@ -43,7 +43,8 @@ export class ScannerCatalog {
     search(query,{current=[],limit=24}={}){let erp=[];if(String(query).trim().length>=2&&SQLiteWasmService.db){try{erp=SQLiteWasmService.searchProductsPaginated(query,Math.min(limit*3,100),0).records.map(r=>Object.fromEntries(Object.entries(r).map(([k,v])=>[k.toUpperCase(),v])));}catch{/* ERP may be unavailable */}}return searchProducts([[this.rows.filter(r=>!r.registryImport),r=>'Локальная база · '+r.catalogSource],[current,'Открытый документ'],[erp,'Mini-ERP'],[this.rows.filter(r=>r.registryImport),r=>'Локальная база · '+r.catalogSource],[this.seed,RU_BASE_SOURCE]],query,limit);}
     async searchOnline(query,{signal}={}){if(!this.fetcher||String(query).trim().length<3||/^\d+$/.test(query))return [];const all=await Promise.allSettled(this.providers.filter(p=>p.search).map(p=>bounded(async s=>(await p.search(query,this.fetcher,s)).map(product=>({product,source:p.name+' · открытая база'})),6000,signal)));return all.flatMap(r=>r.status==='fulfilled'?r.value:[]).slice(0,24);}
     async clear(){await this.store.clear('catalog');this.rows=[];this.rebuild();this.demo=[];}
-    async lookup(scan,{current=[],online=false,demo=false}={}){
+    async lookup(scan,{current=[],online=false,demo=false,signal}={}){
+        signal?.throwIfAborted();
         const indexed=(this.index.get(scan.key)||[]);const primary=indexed.filter(r=>!r.registryImport);const local=primary.length?primary:indexed;if(demo){const r=lookupRows(this.demo,scan.key);if(r)return {product:r,source:'ДЕМО · учебная база'};return {product:{},source:'ДЕМО · неизвестный товар'};}
         if(local.length>1)return {product:{},source:`Локальная база: неоднозначно (${local.length})`,ambiguous:true};if(local.length)return {product:local[0],source:`Локальная база · ${local[0].catalogSource}`};
         const open=lookupRows(current,scan.key);if(open?.ambiguous)return {product:{},source:`Открытый документ: неоднозначно (${open.count})`,ambiguous:true};if(open)return {product:open,source:'Открытый документ'};
@@ -56,7 +57,8 @@ export class ScannerCatalog {
         const missing=source=>reported?{product:{...reported,NAME:reported.NAME+' (код не подтверждён)'},source:'Код сообщён пользователем · не подтверждён',ambiguous:true}:{product:{},source};
         if(!online||!this.fetcher)return missing('Не найдено локально · веб-поиск выключен');
         const jobs=[...this.providers,...this.gateways].flatMap(p=>(p.variants?codeVariants(scan):[scan.ean||scan.gtin]).map(c=>({p,c})));
-        const found=await Promise.allSettled(jobs.map(({p,c})=>bounded(s=>p.lookup(c,this.fetcher,s),6500)));
+        const found=await Promise.allSettled(jobs.map(({p,c})=>bounded(s=>p.lookup(c,this.fetcher,s),6500,signal)));
+        signal?.throwIfAborted();
         const hits=found.flatMap((r,i)=>r.status==='fulfilled'&&r.value?.NAME?[{product:r.value,source:jobs[i].p.name+' · '+(jobs[i].p.sourceLabel||'открытая база (не подтверждает статус МДЛП)')}]:[]);
         if(hits.length){if(reported)return {product:{...reported,NAME:reported.NAME+' (код не подтверждён)'},source:'Код сообщён пользователем · веб-совпадения не подтверждены',ambiguous:true,alternatives:hits.map(h=>({NAME:h.product.NAME,source:h.source}))};const result=hits[0];const names=new Set(hits.map(h=>h.product.NAME.toLocaleLowerCase('ru').replace(/[^\p{L}\p{N}]+/gu,'')));if(names.size>1)return {product:{},source:'Веб-источники расходятся: '+[...new Set(hits.map(h=>h.source))].join('; '),ambiguous:true,alternatives:hits.map(h=>({NAME:h.product.NAME,source:h.source}))};result.alternatives=hits.slice(1).map(h=>({NAME:h.product.NAME,source:h.source}));try{await this.store.put('cache',code,{at:Date.now(),result});}catch{}return result;}
         return missing(found.some(r=>r.status==='rejected')?'Нет результата; часть источников недоступна':'Не найдено в открытых базах');
@@ -109,9 +111,43 @@ export function agentExportURL(value){
     }return u.href;
 }
 export function agentBridgeURL(value){let u;try{u=new URL(value);}catch{}if(!u||u.origin!=='https://script.google.com'||u.username||u.password||!/^\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(u.pathname))throw Error('Укажите HTTPS URL Apps Script /exec вместо тестового адреса');u.hash='';u.search='';return u.href;}
-export function agentStore(key,value,dbName='pharmagate-agent-2026',extra=null){return new Promise((resolve,reject)=>{
-    const req=indexedDB.open(dbName,1);req.onupgradeneeded=()=>req.result.createObjectStore('state');req.onerror=()=>reject(req.error);req.onsuccess=()=>{const db=req.result;const tx=db.transaction('state',value===undefined?'readonly':'readwrite');const store=tx.objectStore('state');const op=value===undefined?store.get(key):store.put(value,key);if(extra&&value!==undefined)for(const [k,v] of Object.entries(extra))store.put(v,k);tx.oncomplete=()=>{db.close();resolve(op.result);};tx.onabort=tx.onerror=()=>{db.close();reject(tx.error||Error('IndexedDB'));};};
-});}
+export function agentStore(key,value,dbName='pharmagate-agent-2026',extra=null,expectedRevision) {
+    return new Promise((resolve,reject)=>{
+        const req=indexedDB.open(dbName,1);
+        req.onupgradeneeded=()=>req.result.createObjectStore('state');
+        req.onerror=()=>reject(req.error);
+        req.onsuccess=()=>{
+            const db=req.result;
+            const tx=db.transaction('state',value===undefined?'readonly':'readwrite');
+            const store=tx.objectStore('state');
+            let failure,operation;
+            const revisionKey='pg90_draft_revision';
+            if(Array.isArray(key)&&value===undefined)operation=key.map(name=>store.get(name));
+            else if(value===undefined)operation=store.get(key);
+            else {
+                const save=()=>{
+                    operation=store.put(value,key);
+                    for(const [name,v] of Object.entries(extra??{}))store.put(v,name);
+                };
+                if(expectedRevision===undefined)save();
+                else{
+                    const check=store.get(revisionKey);
+                    check.onsuccess=()=>{
+                        if((check.result??0)!==expectedRevision){
+                            failure=Object.assign(Error('Ведомость изменена в другой вкладке. Откройте её заново перед записью.'),{code:'PG_DRAFT_CONFLICT'});
+                            tx.abort();
+                            return;
+                        }
+                        save();
+                        store.put(expectedRevision+1,revisionKey);
+                    };
+                }
+            }
+            tx.oncomplete=()=>{db.close();resolve(Array.isArray(operation)?operation.map(op=>op.result):operation?.result);};
+            tx.onabort=()=>{db.close();reject(failure||tx.error||Error('Не удалось записать ведомость'));};
+        };
+    });
+}
 export async function fetchAgentRegistry(url){
     const response=await fetch(agentExportURL(url),{cache:'no-store',signal:AbortSignal.timeout(25000)});if(!response.ok)throw Error('HTTP '+response.status);if(/text\/html/i.test(response.headers?.get?.('content-type')||''))throw Error('Получена HTML-страница вместо CSV/XLSX. Проверьте доступ к таблице и ссылку экспорта.');const buffer=await response.arrayBuffer();if(buffer.byteLength>25*1024*1024)throw Error('Реестр больше 25 МБ');
     const bytes=new Uint8Array(buffer);let matrix;

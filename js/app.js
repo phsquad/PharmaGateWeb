@@ -1,3 +1,11 @@
+import { ShellGeometry } from './ui/shell_geometry.js';
+import { mountScannerWorkspace } from './ui/scanner_workspace.js';
+import { mountModulePopovers } from './ui/module_popovers.js';
+import { mountWorkbench } from './ui/studio_workbench.js';
+import { observeStudioIcons } from './ui/studio_icons.js';
+import { documentActions } from "./app_documents.js";
+import { erpActions } from "./app_erp.js";
+import { reconcileActions } from "./app_reconciliation.js";
 import {SmartHabitsEngine,readRole,legacyRole,readInclusive,readShell} from './services/smart_habits_engine.js';
 import { DemoTourService } from './services/demo_tour_service.js';
 import { WindowEngine } from './engine/window_engine.js';
@@ -217,6 +225,11 @@ export class PharmaGateWebOS {
         this.webos5.init();
         this.studio = new StudioShell(this);
         this.studio.init();
+        this.geometry90 = new ShellGeometry(this);
+        this.scanner.workspace90 = mountScannerWorkspace(this);
+        mountModulePopovers(this);
+        mountWorkbench(this);
+        observeStudioIcons();
         this.accessLite = new AccessLite(this);
         this.release = installRelease(this);
         this.desktopUX?.schedule();
@@ -526,7 +539,7 @@ export class PharmaGateWebOS {
             win.classList.add('minimized');
             this.resilience?.vault.mark();
             win.classList.remove('active-window');
-            if (winId === 'winScanner') { this.scanner?.stopCamera(); this.studio?.flushScanner().catch(e=>this.studio.storageError(e)); }
+            if (winId === 'winScanner') { this.scanner?.suspendScanner(); this.studio?.flushScanner().catch(e=>this.studio.storageError(e)); }
             if (winId === 'winEditor') this.studio?.flushEditor().catch(e=>this.studio.storageError(e));
             const front = [...document.querySelectorAll('.os-window:not(.minimized)')].sort((a,b)=>(Number(b.style.zIndex)||0)-(Number(a.style.zIndex)||0))[0];
             if (front) this.focusWindow(front.id);else this.desktopUX?.updateMobileFocus('');
@@ -1482,556 +1495,37 @@ export class PharmaGateWebOS {
     // 4.3. АСИНХРОННЫЙ ИМПОРТ И ЭКСПОРТ (WEB WORKER PIPELINE)
     // =========================================================================
 
-    _getImportWorker() {
-        if (!this.importWorker && typeof Worker !== 'undefined') {
-            try {
-                this.importWorker = new Worker('./js/workers/import_worker.js', { type: 'module' });
-            } catch (error) {
-                console.warn('[PharmaGate] Ошибка создания модуля Worker импорта:', error);
-            }
-        }
-        return this.importWorker;
-    }
+    _getImportWorker() { return documentActions._getImportWorker.apply(this, arguments); }
 
-    async _parseFileInWorker(file) {
-        const worker = this._getImportWorker();
-        if (!worker) throw new Error('FALLBACK');
+    async _parseFileInWorker(file) { return documentActions._parseFileInWorker.apply(this, arguments); }
 
-        const taskId = `imp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        const buffer = await file.arrayBuffer();
-
-        const progressToast = document.createElement('div');
-        progressToast.className = 'fixed bottom-16 right-8 z-50 bg-[#0e1422] text-white border border-blue-500/60 px-4 py-3 rounded-xl shadow-2xl text-xs font-semibold w-72 space-y-1.5';
-
-        const header = document.createElement('div');
-        header.className = 'flex justify-between items-center';
-        const title = document.createElement('span');
-        title.className = 'truncate pr-2';
-        title.textContent = `⏳ Импорт: ${file.name}`;
-        const percent = document.createElement('span');
-        percent.className = 'font-mono text-blue-400';
-        percent.id = `impPct_${taskId}`;
-        percent.textContent = '10%';
-        header.append(title, percent);
-
-        const track = document.createElement('div');
-        track.className = 'w-full h-1.5 bg-slate-800 rounded-full overflow-hidden';
-        const bar = document.createElement('div');
-        bar.className = 'h-full bg-blue-500 transition-all duration-150';
-        bar.id = `impBar_${taskId}`;
-        bar.style.width = '10%';
-        track.appendChild(bar);
-
-        const stage = document.createElement('div');
-        stage.className = 'text-[10px] text-slate-400 truncate';
-        stage.id = `impStage_${taskId}`;
-        stage.textContent = 'Подготовка потока...';
-        progressToast.append(header, track, stage);
-        document.body.appendChild(progressToast);
-
-        return new Promise((resolve, reject) => {
-            const cleanup = () => {
-                worker.removeEventListener('message', onMessage);
-                worker.removeEventListener('error', onError);
-                worker.removeEventListener('messageerror', onMessageError);
-                setTimeout(() => progressToast.remove(), 250);
-            };
-
-            const onMessage = event => {
-                const message = event.data;
-                if (!message || message.taskId !== taskId) return;
-
-                if (message.type === 'progress') {
-                    const pct = document.getElementById(`impPct_${taskId}`);
-                    const progressBar = document.getElementById(`impBar_${taskId}`);
-                    const stageText = document.getElementById(`impStage_${taskId}`);
-                    if (pct) pct.textContent = `${message.percent}%`;
-                    if (progressBar) progressBar.style.width = `${message.percent}%`;
-                    if (stageText) stageText.textContent = message.stage;
-                } else if (message.type === 'done') {
-                    cleanup();
-                    resolve(message.result);
-                } else if (message.type === 'needs_mapping') {
-                    cleanup();
-                    resolve({ needsMapping: true, ...message.result });
-                } else if (message.type === 'fallback') {
-                    cleanup();
-                    reject(new Error('FALLBACK'));
-                } else if (message.type === 'error') {
-                    cleanup();
-                    reject(new Error(message.message || 'Ошибка парсинга в Worker'));
-                }
-            };
-
-            const resetWorker = event => {
-                console.warn('[PharmaGate] Ошибка потока Worker импорта, откат на основной поток:', event?.message || event);
-                cleanup();
-                worker.terminate();
-                if (this.importWorker === worker) this.importWorker = null;
-                reject(new Error('FALLBACK'));
-            };
-            const onError = resetWorker;
-            const onMessageError = resetWorker;
-
-            worker.addEventListener('message', onMessage);
-            worker.addEventListener('error', onError);
-            worker.addEventListener('messageerror', onMessageError);
-
-            const naklSchema = FormatRegistry.getById('nakl').getSchema();
-            const learnedSynonyms = {}; // legacy global synonyms are no longer applied across suppliers
-            const brainMappings=this.resilience?.brain.data.mappings||[];
-            const brainScope=this.resilience?.scope("editor",file.name);
-            try {
-                worker.postMessage({
-                    taskId,
-                    action: 'IMPORT_FILE',
-                    payload: {
-                        buffer,
-                        fileName: file.name,
-                        defaultNaklSchema: { fields: naklSchema.fields },
-                        learnedSynonyms, brainMappings, brainScope
-                    }
-                }, [buffer]);
-            } catch (error) {
-                console.warn('[PharmaGate] Ошибка передачи буфера Worker импорта:', error);
-                cleanup();
-                reject(new Error('FALLBACK'));
-            }
-        });
-    }
-
-    async _importFileFallback(file) {
-        const naklSchema = FormatRegistry.getById('nakl').getSchema();
-        const ext = (file.name || '').split('.').pop().toLowerCase();
-
-        if (/\.dbf$/i.test(file.name || '')) {
-            const buffer = await file.arrayBuffer();
-            let parsed = WebDBFEngine.readDBF(buffer);
-            const detectedDriver = FormatRegistry.detectByFields(parsed.fields);
-
-            if (detectedDriver.id !== 'nakl') {
-                const encoding = (parsed.languageByte === 0x00 || parsed.languageByte === undefined)
-                    ? detectedDriver.defaultEncoding
-                    : parsed.activeEncoding;
-                if (encoding === 'cp866' && parsed.activeEncoding !== 'cp866') {
-                    try { parsed = WebDBFEngine.readDBF(buffer, 'cp866'); } catch (_) {}
-                }
-
-                const schema = detectedDriver.getSchema(parsed.fields);
-                return {
-                    driverId: detectedDriver.id,
-                    customSchemaFields: parsed.fields.map(field => ({
-                        name: field.name,
-                        type: field.type,
-                        length: field.length,
-                        decimal: field.decimal
-                    })),
-                    encoding,
-                    records: parsed.records.map(record => detectedDriver.normalizeRecord(record, schema)),
-                    metaHeader: {},
-                    canonicalHeaders: schema.fields.map(field => field.name)
-                };
-            }
-
-            const report = await UniversalImporter.importFile(buffer, file.name, naklSchema);
-            const analysis = FormatRegistry.scoreFormat?.(parsed.fields.map(f => f.name), file.name, report.mappedRecords);
-
-            return {
-                driverId: 'nakl',
-                suggestedDriverId: analysis?.driverId !== 'nakl' ? analysis?.driverId : null,
-                suggestionReason: analysis?.driverId !== 'nakl' ? analysis?.reason : '',
-                encoding: parsed.activeEncoding,
-                records: report.mappedRecords,
-                metaHeader: report.metaHeader || {},
-                canonicalHeaders: report.canonicalHeaders
-            };
-        }
-
-        const report = await UniversalImporter.importFile(file, file.name, naklSchema);
-        const allowed=naklSchema.fields.map(f=>f.name);
-        const known=this.resilience?.brain.suggest(report.rawHeaders,this.resilience.scope('editor',file.name),allowed);
-        if(known||(['xlsx','xls','csv','tsv','txt'].includes(ext)&&!report.mappedRecords.some(r=>String(r.NAME??'').trim())))return {needsMapping:true,rawHeaders:report.rawHeaders,rawRecords:report.rawRecords,metaHeader:report.metaHeader};
-        const analysis = FormatRegistry.scoreFormat?.(report.rawHeaders || [], file.name, report.mappedRecords);
-
-        return {
-            driverId: 'nakl',
-            suggestedDriverId: analysis?.driverId !== 'nakl' ? analysis?.driverId : null,
-            suggestionReason: analysis?.driverId !== 'nakl' ? analysis?.reason : '',
-            encoding: ext === 'xml' ? 'cp866' : (ext === 'accdb' || ext === 'mdb' ? 'cp1251' : 'cp866'),
-            records: report.mappedRecords,
-            metaHeader: report.metaHeader || {},
-            warnings: report.warnings,
-            canonicalHeaders: report.canonicalHeaders
-        };
-    }
+    async _importFileFallback(file) { return documentActions._importFileFallback.apply(this, arguments); }
 
     /**
      * Универсальная загрузка любого файла (DBF, Excel, XML, JSON, CSV)
      * с авто-определением драйвера формата и показом подсказки при сомнениях
      * @param {File|Blob} file 
      */
-    async loadFile(file, options = {}) {
-        try { EdgeCaseGuard.file(file); } catch(e) { this._showToast(e.message); return; }
-        if(this.studio && !options.direct) { try { return await this.studio.routeFile(file); } catch(e) { this._showToast('Импорт: '+e.message); return; } }
-        if (this._accessBusy) { this._showToast('Операция Access ещё выполняется.'); return; }
-        if (AccessWasmDriver.isAccessFile(file?.name)) {
-            try { await this._openAccessExplorer(file); }
-            catch (e) { console.error(e); this._showToast(`❌ Access: ${e.message}`); }
-            return;
-        }
-        this._closeAccessExplorer();
-        try {
-            let result;
-            try {
-                result = await this._parseFileInWorker(file);
-            } catch (workerError) {
-                if (workerError.message !== 'FALLBACK') throw workerError;
-                result = await this._importFileFallback(file);
-            }
-
-            if (result.needsMapping) {
-                const naklSchema = FormatRegistry.getById('nakl').getSchema();
-                const mapped = await ColumnMapperModal.open({
-                    rawHeaders: result.rawHeaders,
-                    rawRecords: result.rawRecords,
-                    schema: naklSchema,
-                    fileName: file.name, brain: this.resilience?.brain, scope: this.resilience?.scope("editor",file.name)
-                });
-                if (!mapped) {
-                    this._showToast('Импорт отменён пользователем.');
-                    return;
-                }
-                result = {
-                    driverId: 'nakl',
-                    encoding: 'cp866',
-                    records: mapped,
-                    metaHeader: result.metaHeader || {},
-                    canonicalHeaders: naklSchema.fields.map(field => field.name)
-                };
-            }
-
-            if (!result.records?.length) throw Error("Таблица не содержит строк");
-            const guardReport=EdgeCaseGuard.audit(result.records,{schema:FormatRegistry.getById(result.driverId).getSchema(result.customSchemaFields||null)});
-            this.resilience?.report(guardReport,"Импорт "+file.name);
-            if(guardReport.count) this._showToast(`Защитная проверка: ${guardReport.count} замечаний. Подробности в Память и Сессии.`);
-            await this.studio?.beforeEditorReplace();
-            this.history.clear();
-            this._updateUndoCounter?.();
-
-            const targetDriver = FormatRegistry.getById(result.driverId);
-            const customSchema = result.customSchemaFields
-                ? targetDriver.getSchema(result.customSchemaFields)
-                : null;
-
-            this.records = result.records || [];
-            this._isDirtySinceSnapshot = true;
-            this.metaHeader = result.metaHeader || {};
-            this.activeFileName = file.name;
-            this.setFormatDriver(targetDriver, customSchema);
-            this.activeEncoding = result.encoding || targetDriver.defaultEncoding;
-
-            if (targetDriver.id === 'nakl') {
-                const detected = ProfileManager.detectBestProfile(
-                    result.canonicalHeaders || [],
-                    this.records,
-                    this.metaHeader
-                );
-                if (detected) {
-                    this.activeProfileKey = detected;
-                    const sel = document.getElementById('profileSelect');
-                    if (sel) sel.value = detected;
-                }
-            }
-
-            if(options.requestedFormat && options.requestedFormat!==this.driver.id) this.switchFormatMode(options.requestedFormat);
-            this._revalidateDocument(true);
-            if(options.archivedId && this.studio) await this.studio.vfs.metadata(options.archivedId,{rows:this.records.length,type:this.driver.id,route:this.driver.id==='nakl'?'edi':this.driver.id,network:this.activeProfileKey,status:this.issues.length?'issues':this.driver.enableFlk?'valid':'not-applicable',validationScope:'imported-document'});
-
-            // Обработка подсказки полуавтомата
-            if (result.suggestedDriverId && result.suggestedDriverId !== targetDriver.id) {
-                this._showFormatHint(result.suggestedDriverId, result.suggestionReason || '');
-            } else {
-                this._hideFormatHint();
-            }
-
-            const badge = document.getElementById('winEditorFileBadge');
-            if (badge) {
-                badge.innerText = targetDriver.id === 'nakl'
-                    ? file.name
-                    : `${file.name} · (${this.activeEncoding.toUpperCase()})`;
-            }
-
-            if (result.warnings?.length) {
-                this.resilience?.report({
-                    count: result.warnings.length,
-                    issues: result.warnings.map(message => ({ field: 'УПД', message }))
-                }, 'Импорт ' + file.name);
-                this._showToast(result.warnings[0]);
-            } else this._showToast(`✅ '${file.name}' загружен (${this.records.length} строк).`);
-        } catch (e) {
-            console.error(e);
-            this._showToast(`❌ Ошибка чтения файла: ${e.message}`);
-        }
-    }
+    async loadFile(file, options = {}) { return documentActions.loadFile.apply(this, arguments); }
 
     // Access operations run in an isolated JS worker; no backend or WASM reader.
-    _runAccessWorker(action, buffer, tableName = null) {
-        return new Promise((resolve, reject) => {
-            let worker;
-            try { worker = new Worker(new URL('./workers/access_worker.js', import.meta.url), { type: 'module' }); }
-            catch (error) { reject(new Error('Браузер не поддерживает локальные ES-модули Worker.', { cause: error })); return; }
-            let finished = false;
-            const finish = (error, value) => {
-                if (finished) return;
-                finished = true; clearTimeout(timer); worker.terminate();
-                if (error) reject(error); else resolve(value);
-            };
-            const timer = setTimeout(() => finish(new Error('Превышено время чтения Access (120 с). Возможно, база слишком велика или повреждена.')), 120000);
-            worker.onmessage = ({ data }) => data?.ok ? finish(null, data.value) : finish(new AccessDatabaseError(data?.code || 'READ', data?.message || 'Ошибка чтения Access'));
-            worker.onerror = () => finish(new Error('Не удалось запустить локальный Access Worker. Проверьте установку модуля.'));
-            worker.onmessageerror = () => finish(new Error('Ошибка передачи результата Access.'));
-            // Do not transfer the session buffer: all four actions need the original bytes.
-            try { worker.postMessage({ action, buffer, tableName }); }
-            catch (error) { finish(error); }
-        });
-    }
+    _runAccessWorker(action, buffer, tableName = null) { return documentActions._runAccessWorker.apply(this, arguments); }
 
-    _closeAccessExplorer() {
-        const modal = document.getElementById('accessExplorerModal');
-        if (modal?.open) modal.close();
-        this._accessSession = null;
-        document.getElementById('accessExplorerTables')?.replaceChildren();
-    }
+    _closeAccessExplorer() { return documentActions._closeAccessExplorer.apply(this, arguments); }
 
-    async _openAccessExplorer(file) {
-        if (this._accessBusy) return;
-        this._closeAccessExplorer();
-        const modal = document.getElementById('accessExplorerModal');
-        const list = document.getElementById('accessExplorerTables');
-        const status = document.getElementById('accessExplorerStatus');
-        const close = document.getElementById('accessExplorerClose');
-        if (!modal || !list || !status || !close) throw new Error('Не установлена разметка Access Explorer.');
-        this._accessBusy = true; close.disabled = true;
-        document.getElementById('accessExplorerFile').textContent = file.name;
-        status.textContent = 'Чтение каталога и подсчёт записей…';
-        close.onclick = () => { if (!this._accessBusy) this._closeAccessExplorer(); };
-        modal.oncancel = event => { event.preventDefault(); if (!this._accessBusy) this._closeAccessExplorer(); };
-        try {
-            modal.showModal();
-            const buffer = await file.arrayBuffer();
-            const info = await this._runAccessWorker('inspect', buffer);
-            this._accessSession = { buffer, fileName: file.name, info };
-            status.textContent = `${info.format} · ${info.tables.length} локальных таблиц${info.linkedTables?.length ? ` · ${info.linkedTables.length} связанных таблиц пропущено (данные вне файла)` : ''}`;
-            if (!info.tables.length) status.textContent += ' · Пользовательских таблиц нет.';
-            for (const table of info.tables) {
-                const card = document.createElement('article'); card.className = 'access-explorer-table';
-                const title = document.createElement('h3'); title.textContent = table.name;
-                const count = document.createElement('p'); count.textContent = table.rowCount == null ? 'Число строк неизвестно' : `${table.rowCount.toLocaleString('ru-RU')} строк · ${table.columns.length} полей`;
-                const details = document.createElement('details');
-                const summary = document.createElement('summary'); summary.textContent = 'Схема колонок';
-                const schema = document.createElement('div'); schema.className = 'access-explorer-schema';
-                schema.textContent = table.columns.map(c => `${c.name} — ${c.type}${c.size ? ` (${c.size})` : ''}`).join('\n');
-                details.append(summary, schema); card.append(title, count, details);
-                if (table.error) { const error = document.createElement('p'); error.textContent = table.error; card.append(error); }
-                const actions = document.createElement('div'); actions.className = 'access-explorer-actions';
-                for (const [action, label] of [['lite','Открыть в Базах и Формах'], ['edi','Открыть в EDI-редакторе'], ['sqlite','Загрузить в SQLite Mini-ERP'], ['dbf','Экспорт в DBF'], ['xlsx','Экспорт в XLSX']]) {
-                    const button = document.createElement('button'); button.type = 'button'; button.textContent = label;
-                    if(action==='sqlite'||action==='dbf')button.dataset.uiMin='pro';
-                    button.disabled = Boolean(table.error || !table.columns.length); button.dataset.unavailable = button.disabled ? '1' : '0';
-                    button.onclick = () => this._accessTableAction(table, action); actions.append(button);
-                }
-                card.append(actions); list.append(card);
-            }
-        } catch (error) { status.textContent = error.message; throw error; }
-        finally { this._accessBusy = false; close.disabled = false; }
-    }
+    async _openAccessExplorer(file) { return documentActions._openAccessExplorer.apply(this, arguments); }
 
-    async _accessTableAction(table, action) {
-        const session = this._accessSession;
-        if (!session || this._accessBusy || table.error || !session.info.tables.includes(table)) return;
-        const modal = document.getElementById('accessExplorerModal');
-        const status = document.getElementById('accessExplorerStatus');
-        const buttons = Array.from(modal.querySelectorAll('button'));
-        this._accessBusy = true; buttons.forEach(b => b.disabled = true);
-        status.textContent = `Чтение таблицы «${table.name}»…`;
-        let completed = false;
-        try {
-            const records = await this._runAccessWorker('read', session.buffer, table.name);
-            if (records.length !== table.rowCount) throw new Error('Число записей не совпало с результатом инспекции. Импорт остановлен.');
-            const stem = `${accessFileName(session.fileName.replace(/\.(mdb|accdb)$/i, ''))}_${accessFileName(table.name)}`;
-            if (action === 'lite') {
-                const workspace = this.accessLite;
-                if (!workspace) throw Error('Базы и Формы ещё загружаются.');
-                await workspace.importAccessTable(session.fileName, table, records);
-                this.openApp('winDb');
-                completed = true;
-            } else if (action === 'edi') {
-                const driver = selectAccessFormat(table, records, session.fileName);
-                const schema = driver.getSchema();
-                // A native dialog is in the top layer; hide it before displaying the existing mapper.
-                modal.close();
-                const mapped = await ColumnMapperModal.open({ rawHeaders: table.columns.map(c => c.name), rawRecords: records.map(row => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v instanceof Uint8Array || typeof v === 'bigint' ? accessText(v) : v]))), schema, fileName: `${session.fileName} / ${table.name}`, preserveMissing: true });
-                if (!mapped) { status.textContent = 'Импорт отменён. Исходный документ не изменён.'; return; }
-                await this.studio?.beforeEditorReplace();
-                this.history.clear(); this._updateUndoCounter?.();
-                this.records = mapped.map(r => driver.normalizeRecord(r, schema)); this.metaHeader = {};
-                this._isDirtySinceSnapshot = true; this.activeFileName = `${stem}.dbf`;
-                if (driver.id === 'nakl') {
-                    const detected = ProfileManager.detectBestProfile(schema.fields.map(f => f.name), this.records, this.metaHeader);
-                    if (detected) { this.activeProfileKey = detected; const select = document.getElementById('profileSelect'); if (select) select.value = detected; }
-                }
-                this.setFormatDriver(driver, schema); this.activeEncoding = 'cp1251';
-                this._hideFormatHint();
-                const badge = document.getElementById('winEditorFileBadge'); if (badge) badge.textContent = `${session.fileName} / ${table.name}`;
-                this.openApp('winEditor'); this._revalidateDocument(true);
-                this._showToast(`✅ Access → EDI: ${mapped.length} строк (${driver.title}).`); completed = true;
-            } else if (action === 'sqlite') {
-                const result = await SQLiteWasmService.importAccessTable(session.fileName, table, records);
-                this._erpSqlResult = null; this._erpAccessId = result.id; this._erpAccessOffset = 0;
-                const search = document.getElementById('erpSearchInput'); if (search) search.value = '';
-                this.accessLite?.showLegacy();
-                this.openApp('winDb');
-                this._showToast(`✅ SQLite: ${result.rowCount} строк.${result.persisted ? '' : ' ⚠️ Снимок IndexedDB не сохранён.'}`); completed = true;
-            } else if (action === 'dbf') {
-                const { buffer, aliases } = makeAccessDbf(table.columns, records);
-                await this.studio?.archiveExport(`${stem}.dbf`,new Blob([buffer],{type:'application/x-dbf'}),{type:'database',rows:records.length});
-                WebDBFEngine.downloadAsFile(buffer, `${stem}.dbf`);
-                const renamed = aliases.filter(a => a.source !== a.dbf);
-                status.textContent = `DBF CP1251: ${records.length} строк. ${renamed.length ? 'Имена полей: ' + renamed.map(a => `${a.source} → ${a.dbf}`).join('; ') + '. ' : ''}NULL и пустые текстовые значения неразличимы в DBF.`;
-            } else if (action === 'xlsx') {
-                const workbook = makeAccessWorkbook(window.XLSX, table.name, table.columns, records);
-                await this.studio?.archiveWorkbook(workbook,`${stem}.xlsx`,{type:'database',rows:records.length});
-                window.XLSX.writeFile(workbook, `${stem}.xlsx`); status.textContent = `XLSX: ${records.length} строк.`;
-            } else throw new Error('Неизвестное действие Access');
-        } catch (error) { console.error(error); status.textContent = error.message; this._showToast(`❌ Access: ${error.message}`); }
-        finally {
-            this._accessBusy = false;
-            if (completed) this._closeAccessExplorer();
-            else {
-                buttons.forEach(b => b.disabled = b.dataset.unavailable === '1');
-                if (!modal.open && this._accessSession === session) modal.showModal();
-            }
-        }
-    }
+    async _accessTableAction(table, action) { return documentActions._accessTableAction.apply(this, arguments); }
 
-    _runDocumentWorker(action, payload, timeoutMs) {
-        return new Promise((resolve, reject) => {
-            let worker;
-            try {
-                worker = new Worker(new URL('./workers/import_worker.js', import.meta.url), { type: 'module' });
-            } catch {
-                reject(new Error('FALLBACK'));
-                return;
-            }
-            const taskId = 'document';
-            const finish = (error, value) => {
-                clearTimeout(timer);
-                worker.removeEventListener('message', onMessage);
-                worker.removeEventListener('error', onError);
-                worker.removeEventListener('messageerror', onError);
-                worker.terminate();
-                if (error) reject(error);
-                else resolve(value);
-            };
-            const onMessage = ({ data }) => {
-                if (data?.taskId !== taskId) return;
-                if (data.type === 'done') finish(null, data.result);
-                if (data.type === 'error') finish(new Error(data.message));
-            };
-            const onError = () => finish(new Error('Ошибка обмена данными с фоновым обработчиком'));
-            const timer = setTimeout(() => {
-                finish(Object.assign(new Error('Истекло время фоновой обработки. Попробуйте меньший документ.'), { code: 'WORKER_TIMEOUT' }));
-            }, timeoutMs);
-            worker.addEventListener('message', onMessage);
-            worker.addEventListener('error', onError);
-            worker.addEventListener('messageerror', onError);
-            try { worker.postMessage({ taskId, action, payload }); }
-            catch (error) { finish(error); }
-        });
-    }
+    _runDocumentWorker(action, payload, timeoutMs) { return documentActions._runDocumentWorker.apply(this, arguments); }
 
-    async _exportDbfInWorker(fieldsMeta, records, encoding, languageByte = null, timeoutMs = 45000) {
-        const { buffer } = await this._runDocumentWorker(
-            'EXPORT_DBF', { fieldsMeta, records, encoding, languageByte }, timeoutMs
-        );
-        return buffer;
-    }
+    async _exportDbfInWorker(fieldsMeta, records, encoding, languageByte = null, timeoutMs = 45000) { return documentActions._exportDbfInWorker.apply(this, arguments); }
 
-    async editUpdHeader(message = 'Введите реквизиты юридических лиц. Укажите адреса, договор и подписанта, если они есть в документе.') {
-        if(this.driver.id!=='nakl'||this.studio?.editorDemo||!this.records.length)
-            throw Error('Откройте рабочую накладную.');
-        const editorId=this.studio.editorId;
-        const header=this.metaHeader;
-        const input=await this.studio.dialogs.ask({
-            title:'Реквизиты для УПД',message,fields:updHeaderFields(header, this.records[0]),submit:'Сохранить реквизиты'
-        });
-        if(!input)return null;
-        if(editorId!==this.studio.editorId||header!==this.metaHeader)
-            throw Error('Документ изменился. Откройте реквизиты повторно.');
-        const updated=validateUpdHeader({...header,...input}, this.records[0]);
-        this.metaHeader=updated;
-        this._isDirtySinceSnapshot=true;
-        this.resilience?.vault.mark();
-        await this.studio.flushEditor({force:true});
-        if(editorId!==this.studio.editorId||updated!==this.metaHeader)
-            throw Error('Документ изменился. Откройте экспорт УПД повторно.');
-        return updated;
-    }
+    async editUpdHeader(message = 'Введите реквизиты юридических лиц. Укажите адреса, договор и подписанта, если они есть в документе.') { return documentActions.editUpdHeader.apply(this, arguments); }
 
-    async saveDocumentFile() {
-        const prof = ProfileManager.getProfile(this.activeProfileKey);
-        const hasNetworkExportSchema = Boolean(prof.dbfFields);
-        const encoding = hasNetworkExportSchema
-            ? prof.targetEncoding
-            : this.crossPlatform?.activeEncoding || this.driver.defaultEncoding || prof.targetEncoding || 'cp866';
-        const sourceFileName = this.activeFileName || this.driver.defaultFileName;
-        const defaultFileName = /\.dbf$/i.test(sourceFileName)
-            ? sourceFileName
-            : `${sourceFileName.replace(/\.[^.]*$/, '')}.dbf`;
-        const fileName = ProfileManager.getOutputFileName(this.activeProfileKey, defaultFileName, this.records);
+    async saveDocumentFile() { return documentActions.saveDocumentFile.apply(this, arguments); }
 
-        const normalizedRecords = ProfileManager.serializeRecords(
-            this.activeProfileKey,
-            this.driver.serializeForDbf(this.records, this.schema)
-        );
-        const fieldsMeta = ProfileManager.getDbfFields(this.activeProfileKey, this.schema);
-        const languageByte = hasNetworkExportSchema ? prof.langByte : null;
-        const preflight=EdgeCaseGuard.dbf(fieldsMeta,normalizedRecords,{encode:encoding.includes('866')?s=>WebDBFEngine.encodeCP866(s):s=>WebDBFEngine.encodeCP1251(s),decode:encoding.includes('866')?b=>WebDBFEngine.decodeCP866(b):b=>new TextDecoder('windows-1251').decode(b)});
-        const issues=[...preflight.errors,...preflight.warnings];
-        if(issues.length)this.resilience?.report({count:issues.length,issues},'Экспорт DBF');
-        if(preflight.errors.length){this._showToast('DBF заблокирован: '+preflight.errors[0].message);return;}
-        if(preflight.warnings.length&&!await this.studio.dialogs.confirm(`${preflight.warnings.length} или более замечаний (длина, кодировка или реквизиты). Проверьте отчёт в Память и Сессии. Исходный документ не меняется. Продолжить?`,'Предупреждение DBF'))return;
-
-        if (normalizedRecords.length > 3000) {
-            this._showToast(`⏳ Сборка DBF (${normalizedRecords.length} строк) в фоне...`);
-        }
-
-        let buf;
-        try {
-            buf = await this._exportDbfInWorker(fieldsMeta, normalizedRecords, encoding, languageByte);
-        } catch (error) {
-            if (error.message !== 'FALLBACK') return this._showToast('Экспорт DBF: ' + error.message);
-            try {
-                const fields = fieldsMeta.map(f => new DBFFieldDescriptor(f.name, f.type, f.length, f.decimal));
-                buf = WebDBFEngine.writeDBF(fields, normalizedRecords, encoding, languageByte);
-            } catch (fallbackError) { return this._showToast('Экспорт DBF: ' + fallbackError.message); }
-        }
-        const blob = new Blob([buf], { type: 'application/x-dbf' });
-        try { await this.studio?.archiveExport(fileName,blob,{type:this.driver.id,rows:normalizedRecords.length,route:this.driver.id==='nakl'?'edi':this.driver.id,status:this.studioBus.getState().editor.audit}); } catch(e) { this._showToast('Архив не записан; сохраните файл вручную: '+e.message); }
-
-        if (this.crossPlatform) {
-            const saved = await this.crossPlatform.saveNativeFileDialog(fileName, blob);
-            if (!saved) return;
-        } else {
-            WebDBFEngine.downloadAsFile(buf, fileName);
-        }
-        this._isDirtySinceSnapshot = false;
-        this._showToast(`💾 Файл DBF '${fileName}' сохранен (${encoding.toUpperCase()})!`);
-    }
-
-    downloadDbf() {
-        this.saveDocumentFile();
-    }
+    downloadDbf() { return documentActions.downloadDbf.apply(this, arguments); }
 
     _updateSelectionStatus(selectedRows) {
         const count = selectedRows ? selectedRows.length : 0;
@@ -2232,326 +1726,29 @@ export class PharmaGateWebOS {
     // 6. СУБД MINI-ERP (SQLITE WASM EXPLORER)
     // =========================================================================
 
-    async _ensureErpReady() {
-        if (this._erpInitialized && SQLiteWasmService.isInitialized) return;
-        try {
-            await SQLiteWasmService.initDatabase();
-            this._erpInitialized = true;
-        } catch (err) {
-            this._erpInitialized = false;
-            console.warn("[SQLite ERP] Ошибка ленивой инициализации:", err);
-        }
-    }
+    async _ensureErpReady() { return erpActions._ensureErpReady.apply(this, arguments); }
 
-    async _initErpDatabase(lazy = true) {
-        document.getElementById('btnExecuteErpSql')?.addEventListener('click', () => this._executeErpSql());
-        document.getElementById('btnExitErpSql')?.addEventListener('click', () => {
-            this._erpSqlResult = null;
-            this._refreshErpTable(document.getElementById('erpSearchInput')?.value || '');
-        });
-        document.getElementById('erpSqlPanel')?.addEventListener('toggle', () => { try { this.erpGrid?.redraw(); } catch (_) {} });
-        document.getElementById('erpSearchInput')?.addEventListener('input', e => { this._erpSqlResult = null; this._erpAccessOffset = 0; this._refreshErpTable(e.target.value); });
-        document.getElementById('erpAccessTableSelect')?.addEventListener('change', e => { this._erpSqlResult = null; this._erpAccessId = Number(e.target.value) || null; this._erpAccessOffset = 0; this._refreshErpTable(document.getElementById('erpSearchInput').value); });
-        for (const [id, delta] of [['erpAccessPrev', -250], ['erpAccessNext', 250]]) {
-            document.getElementById(id)?.addEventListener('click', () => { this._erpAccessOffset = Math.max(0, (this._erpAccessOffset || 0) + delta); this._refreshErpTable(document.getElementById('erpSearchInput').value); });
-        }
+    async _initErpDatabase(lazy = true) { return erpActions._initErpDatabase.apply(this, arguments); }
 
-        window.addEventListener('pharmagate-erp-change', () => {
-            this._erpSqlResult = null;
-            this._refreshErpTable(document.getElementById('erpSearchInput')?.value || '');
-            this._showToast('Mini-ERP изменена в другой вкладке. Для актуального просмотра откройте приложение заново. При конфликте запись будет остановлена.');
-        });
-        document.getElementById('btnSyncDbWithInvoice')?.addEventListener('click', async () => {
-            await this._ensureErpReady();
-            if (!this.records || this.records.length === 0) return this._showToast("⚠️ Накладная пуста: откройте файл перед синхронизацией!");
-            if(this.studio){if(this.studio.editorDemo){this._showToast('Учебный документ не импортируется в рабочую ERP');return;}if(!await this.studio.prepareTransfer(this.records,'Номенклатура ERP','Обновление карточек номенклатуры по текущей накладной. Не проведение складских остатков.'))return;}
-            let saved;
-            try { saved = await SQLiteWasmService.bulkInsertProducts(this.records); }
-            catch (error) { return this._showToast('Mini-ERP: ' + error.message); }
-            const { count, persisted } = saved;
-            this._erpSqlResult = null;
-            this._erpAccessId = null; this._erpAccessOffset = 0;
-            this._refreshErpTable();
-            this._showToast(`✅ СУБД Mini-ERP пополнена на ${count} номенклатурных позиций${persisted ? '!' : ' (только в памяти).'}`);
-        });
+    async _executeErpSql() { return erpActions._executeErpSql.apply(this, arguments); }
 
-        document.getElementById('btnExportDbExcel')?.addEventListener('click', async () => {
-            await this._ensureErpReady();
-            if (this._erpSqlResult) {
-                try {
-                    const result = this._erpSqlResult;
-                    const ws = window.XLSX.utils.aoa_to_sheet([result.columns, ...result.rows.map(row => row.map(accessText))]);
-                    const wb = window.XLSX.utils.book_new(); window.XLSX.utils.book_append_sheet(wb, ws, 'SQL'); await this.studio?.archiveWorkbook(wb,'MiniERP_SQL.xlsx',{type:'database',rows:result.rows.length}); window.XLSX.writeFile(wb, 'MiniERP_SQL.xlsx');
-                } catch (error) { this._showToast(`❌ ${error.message}`); }
-                return;
-            }
-            if (this._erpAccessId) {
-                try {
-                    const rows = []; let offset = 0; let page;
-                    do { page = SQLiteWasmService.readImportedAccessTable(this._erpAccessId, { limit: 10000, offset }); rows.push(...page.records); offset += page.records.length; } while (offset < page.totalCount && page.records.length);
-                    const wb = makeAccessWorkbook(window.XLSX, page.table.name, page.table.columns, rows);
-                    await this.studio?.archiveWorkbook(wb,`${accessFileName(page.table.name)}.xlsx`,{type:'database',rows:rows.length});
-                    window.XLSX.writeFile(wb, `${accessFileName(page.table.name)}.xlsx`);
-                } catch (error) { this._showToast(`❌ ${error.message}`); }
-                return;
-            }
-            const { records } = SQLiteWasmService.searchProductsPaginated("", 5000);
-            if (!records || records.length === 0) return this._showToast("⚠️ Справочник номенклатуры пуст!");
-            const ws = window.XLSX.utils.json_to_sheet(records);
-            const wb = window.XLSX.utils.book_new();
-            window.XLSX.utils.book_append_sheet(wb, ws, "Номенклатура");
-            try { await this.studio?.archiveWorkbook(wb,"MiniERP_Номенклатура.xlsx",{type:"database",rows:records.length}); } catch(e) { this._showToast(e.message); }
-            window.XLSX.writeFile(wb, "MiniERP_Номенклатура.xlsx");
-            this._showToast("📄 Справочник номенклатуры экспортирован в Excel!");
-        });
-    }
+    _renderErpSqlResult() { return erpActions._renderErpSqlResult.apply(this, arguments); }
 
-    async _executeErpSql() {
-        const input = document.getElementById('erpSqlInput');
-        const status = document.getElementById('erpSqlStatus');
-        const button = document.getElementById('btnExecuteErpSql');
-        if (!input || this._erpSqlBusy || this.studio?.role && this.studio.role!=='pro') return;
-        this._erpSqlBusy = true; if (button) button.disabled = true;
-        try {
-            const { sql, readOnly } = classifyConsoleSql(input.value);
-            if (!readOnly && !(this.studio ? await this.studio.dialogs.confirm('SQL изменит локальную БД. Ctrl+Z редактора не отменяет SQL.\n\n'+sql,'SQL · изменение базы') : confirm('Внимание: SQL изменит локальную БД. Продолжить?'))) {
-                if (status) status.textContent = 'Отменено. База не изменена.'; return;
-            }
-            await this._ensureErpReady();
-            const result = await SQLiteWasmService.executeConsoleSql(sql, {confirmed:!readOnly});
-            this.webos5?.notify(readOnly ? `SQL: получено ${result.rows.length} строк` : `SQL: изменено ${result.changed} строк`);
-            this._erpSqlResult = result.readOnly ? result : null;
-            this._erpAccessOffset = 0;
-            this._refreshErpTable();
-            if (status) status.textContent = result.readOnly ? `Получено ${result.rows.length}${result.truncated ? '+' : ''} строк${result.truncated ? ' (показаны первые 10000)' : ''}` : `SQL выполнен. Изменено строк: ${result.changed}${result.persisted ? '' : ' · снимок IndexedDB не сохранён!'}`;
-        } catch (error) { if (status) status.textContent = `Ошибка: ${error.message}`; this._showToast(`❌ SQL: ${error.message}`); }
-        finally { this._erpSqlBusy = false; if (button) button.disabled = false; }
-    }
+    _initErpTableIfNeeded() { return erpActions._initErpTableIfNeeded.apply(this, arguments); }
 
-    _renderErpSqlResult() {
-        const result = this._erpSqlResult;
-        if (!result || !this.erpGrid || !this._erpGridBuilt) return;
-        const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-        this.erpGrid.setColumns(result.columns.map((name,i) => ({title:escape(name),field:`c${i}`,formatter:'plaintext',width:160})));
-        this._erpGridTable = 'sql';
-        this.erpGrid.setData(result.rows.map(row => Object.fromEntries(row.map((v,i) => [`c${i}`, v === null ? 'NULL' : accessText(v)]))));
-        const badge = document.getElementById('erpRecordsCountBadge'); if (badge) badge.textContent = `SQL · ${result.rows.length}${result.truncated ? '+' : ''} строк`;
-        for (const id of ['erpAccessPrev','erpAccessNext']) { const el = document.getElementById(id); if (el) el.hidden = true; }
-    }
-
-    _initErpTableIfNeeded() {
-        if (this.erpGrid || !document.getElementById('erpGridContainer')) return;
-        const cols = [
-            { title: "Артикул", field: "codepst", formatter: "plaintext", width: 110, hozAlign: "center" },
-            { title: "Наименование препарата", field: "name", formatter: "plaintext", width: 280 },
-            { title: "Штрихкод EAN-13", field: "ean13", formatter: "plaintext", width: 130, hozAlign: "center" },
-            { title: "GTIN-14", field: "gtin", formatter: "plaintext", width: 140, hozAlign: "center" },
-            { title: "Производитель", field: "firm", formatter: "plaintext", width: 180 },
-            { title: "Страна", field: "cntr", formatter: "plaintext", width: 110, hozAlign: "center" },
-            { title: "НДС %", field: "nds", formatter: "plaintext", width: 80, hozAlign: "right" },
-            { title: "Реестр ЖНВЛП", field: "regprc", width: 120, hozAlign: "right", formatter: (c) => parseFloat(c.getValue() || 0).toFixed(2) }
-        ];
-        this._erpProductColumns = cols;
-        document.getElementById('erpGridContainer').onclick=e=>{
-            if(e.target.closest('[data-example-erp]'))document.querySelector('#winDb .samples51 button')?.click();
-        };
-        try {
-            this._erpGridBuilt = false;
-            this.erpGrid = new window.Tabulator("#erpGridContainer", {
-                data: [],
-                columns: cols,
-                layout: "fitDataFill",
-                height: "100%",
-                placeholder: "<div class='erp-empty51'><strong>Здесь появятся товары</strong><button type='button' data-example-erp>Загрузить пример</button></div>" 
-            });
-            this.erpGrid.on('tableBuilt', () => { this._erpGridBuilt = true; this._refreshErpTable(document.getElementById('erpSearchInput')?.value || ''); });
-        } catch (e) {
-            console.warn("[ERP Grid] Init error:", e);
-        }
-    }
-
-    _refreshErpTable(query = "") {
-        if (!SQLiteWasmService.db) return;
-        this._initErpTableIfNeeded();
-        if (!this.erpGrid || !this._erpGridBuilt) return;
-        if (this._erpSqlResult) { this._renderErpSqlResult(); return; }
-        try {
-            const tables = SQLiteWasmService.listAccessTables();
-            const selector = document.getElementById('erpAccessTableSelect');
-            if (!tables.some(t => t.id === this._erpAccessId)) this._erpAccessId = null;
-            if (selector) {
-                const option = (value, label) => { const el = document.createElement('option'); el.value = value; el.textContent = label; return el; };
-                selector.replaceChildren(option('', 'Номенклатура'), ...tables.map(t => option(String(t.id), `${t.name} · ${t.sourceFile}`)));
-                selector.value = this._erpAccessId ? String(this._erpAccessId) : '';
-            }
-            const search = document.getElementById('erpSearchInput');
-            if (search) search.placeholder = this._erpAccessId ? 'Поиск по таблице Access…' : '🔍 Поиск номенклатуры...';
-            const prev = document.getElementById('erpAccessPrev'), next = document.getElementById('erpAccessNext');
-            const badge = document.getElementById('erpRecordsCountBadge');
-            if (prev) prev.hidden = !this._erpAccessId; if (next) next.hidden = !this._erpAccessId;
-            if (this._erpAccessId) {
-                const offset = this._erpAccessOffset || 0;
-                const { table, records, totalCount } = SQLiteWasmService.readImportedAccessTable(this._erpAccessId, { query, offset });
-                if (this._erpGridTable !== table.id) {
-                    this.erpGrid.setColumns(table.columns.map((c, i) => ({ title: c.name.replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])), field: `c${i}`, formatter: 'plaintext', width: 180 })));
-                    this._erpGridTable = table.id;
-                }
-                this.erpGrid.setData(records.map(r => Object.fromEntries(table.columns.map((c, i) => [`c${i}`, accessText(r[c.name])]))));
-                if (badge) badge.textContent = `${totalCount} записей · ${totalCount ? offset + 1 : 0}–${Math.min(offset + records.length, totalCount)}`;
-                if (prev) prev.disabled = offset === 0; if (next) next.disabled = offset + 250 >= totalCount;
-            } else {
-                if (this._erpGridTable != null) { this.erpGrid.setColumns(this._erpProductColumns); this._erpGridTable = null; }
-                const { records, totalCount } = SQLiteWasmService.searchProductsPaginated(query, 250);
-                if (badge) badge.textContent = `${totalCount} записей`;
-                this.erpGrid.setData(records);
-            }
-        } catch (e) { console.warn('[ERP Grid] Access:', e); this._showToast(`❌ SQLite: ${e.message}`); }
-    }
+    _refreshErpTable(query = "") { return erpActions._refreshErpTable.apply(this, arguments); }
 
     // =========================================================================
     // 7. СТУДИЯ КАСКАДНОЙ СВЕРКИ (RECONCILER STUDIO)
     // =========================================================================
 
-    _bindReconciliation() {
-        const input = document.getElementById('orderFileInput');
-        document.getElementById('btnLoadOrderFile')?.addEventListener('click', () => input?.click());
-        input?.addEventListener('change', async (e) => {
-            const file = e.target.files && e.target.files[0];
-            if (file) {
-                try {
-                    if(this.studio){await this.studio.routeFile(file,{preferred:"order"});return;}
-                    const rep = await UniversalImporter.importFile(file, file.name, null, { order:true });
-                    await this._calculateReconciliation(rep.mappedRecords, this.scannerReconciliationRows || this.records);
-                    this.orderRecords = rep.mappedRecords;
-                    await this._runReconciliation();
-                } catch (error) { this._showToast(`❌ Заказ: ${error.message}`); }
-                finally { input.value = ''; }
-            }
-        });
+    _bindReconciliation() { return reconcileActions._bindReconciliation.apply(this, arguments); }
 
-        document.getElementById('btnRefreshReconcile')?.addEventListener('click', async () => { try { await this._runReconciliation(false); } catch (error) { this._showToast(`❌ Сверка: ${error.message}`); } });
-        document.getElementById('btnSaveOtkazDbf')?.addEventListener('click', async () => {
-            try {
-                if (!this.orderRecords?.length) return;
-                const report = await this._runReconciliation(false);
-                if (!report?.otkazRecords.length) return this._showToast('Нет недопоставок для выгрузки');
-                const buf = ReconcilerService.saveOtkazDBF(report.otkazRecords);
-                await this.studio?.archiveExport("otkaz.dbf",new Blob([buf],{type:"application/x-dbf"}),{type:"otkaz",route:"otkaz",rows:report.otkazRecords.length});
-                WebDBFEngine.downloadAsFile(buf, "otkaz.dbf");
-                this._showToast("💾 Файл дефектуры otkaz.dbf успешно скачан!");
-            } catch (error) { this._showToast(`❌ Дефектура: ${error.message}`); }
-        });
+    _calculateReconciliation(order, delivery) { return reconcileActions._calculateReconciliation.apply(this, arguments); }
 
-        document.getElementById('btnSaveReconcileActExcel')?.addEventListener('click', async () => {
-            try { if (this.orderRecords?.length) await this._runReconciliation(false); }
-            catch (error) { this._showToast(`❌ Сверка: ${error.message}`); return; }
-            if (this.currentReconciliation?.discrepancies?.length > 0) {
-                const wsData = [
-                    ["АКТ РАСХОЖДЕНИЙ И ДЕФЕКТУРНАЯ ВЕДОМОСТЬ"],
-                    [`Дата формирования: ${new Date().toLocaleDateString('ru-RU')}`],
-                    [`Закрыто позиций: ${this.currentReconciliation.fulfillmentRatePercent}% · По количеству: ${this.currentReconciliation.unitRatePercent}%`],
-                    [],
-                    ["№", "Статус", "Артикул", "Наименование", "Заказано", "Привезено", "Разница", "Описание инцидента"]
-                ];
+    _runReconciliation(log = true) { return reconcileActions._runReconciliation.apply(this, arguments); }
 
-                this.currentReconciliation.discrepancies.forEach((d, idx) => {
-                    wsData.push([idx + 1, d.badge, d.code, d.name, d.ordered, d.delivered, d.difference, d.message]);
-                });
-
-                const ws = window.XLSX.utils.aoa_to_sheet(wsData);
-                const wb = window.XLSX.utils.book_new();
-                window.XLSX.utils.book_append_sheet(wb, ws, "Акт расхождений");
-                if(this.studio) await this.studio.archiveWorkbook(wb,"Акт_расхождений_поставки.xlsx",{type:"print",rows:this.currentReconciliation.discrepancies.length});
-                window.XLSX.writeFile(wb, "Акт_расхождений_поставки.xlsx");
-                this._showToast("📄 Акт расхождений сохранен в Excel!");
-            }
-        });
-    }
-
-    _calculateReconciliation(order, delivery) {
-        if (order.length + delivery.length < 4000 || typeof Worker !== 'function')
-            return ReconcilerService.reconcile(order, delivery);
-        return this._runDocumentWorker('RECONCILE', { order, delivery }, 45000);
-    }
-
-    _runReconciliation(log = true) {
-        if (!this.orderRecords || this.orderRecords.length === 0) return this._showToast("⚠️ Загрузите файл заказа!");
-
-        if(this.studio&&this.scannerReconciliationRows){try{this.scannerReconciliationRows=this.scanner.productionRows();}catch(e){this.currentReconciliation=null;this.studio.invalidateReconcile('Сканкод: '+e.message);throw e;}}
-        const deliveryRows = this.scannerReconciliationRows || this.records;
-        const order = this.orderRecords;
-        const editor = this.records;
-        const useScanner = Boolean(this.scannerReconciliationRows);
-        const versions = this.studioBus?.getState();
-        const calculated = this._calculateReconciliation(order, deliveryRows);
-        const render = report => {
-            const current = this.studioBus?.getState();
-            if (this.orderRecords !== order || this.records !== editor ||
-                Boolean(this.scannerReconciliationRows) !== useScanner ||
-                versions?.[useScanner ? 'scanner' : 'editor'].revision !== current?.[useScanner ? 'scanner' : 'editor'].revision)
-                throw Error('Данные изменились во время сверки. Запустите её повторно.');
-            return this._renderReconciliation(report, deliveryRows, log);
-        };
-        return calculated instanceof Promise ? calculated.then(render) : render(calculated);
-    }
-
-    _renderReconciliation(rep, deliveryRows, log) {
-        this.currentReconciliation = rep;
-        this.studio?.reconciled(rep);
-
-        const rateEl = document.getElementById('recFulfillmentRate');
-        const refusedEl = document.getElementById('recTotalRefusedSum');
-        if (rateEl) rateEl.innerText = `${rep.fulfillmentRatePercent}%`;
-        const units = document.querySelector('[data-unit-rate]');
-        if (units) units.textContent = rep.orderedUnits ? `${rep.unitRatePercent.toLocaleString('ru-RU')}% (${rep.fulfilledUnits} из ${rep.orderedUnits})` : '—';
-        if (refusedEl) refusedEl.innerText = `${rep.totalRefusedSum.toFixed(2)} ₽`;
-
-        const btnOtkaz = document.getElementById('btnSaveOtkazDbf');
-        const btnAct = document.getElementById('btnSaveReconcileActExcel');
-
-        if (btnOtkaz) btnOtkaz.disabled = rep.otkazRecords.length === 0;
-        if (btnAct) btnAct.disabled = rep.discrepancies.length === 0;
-
-        const cols = [
-            { title: "Статус", field: "badge", width: 240, formatter: c => {
-                const label = c.getValue(); const badge = document.createElement('span'); badge.className = 'm4-badge';
-                badge.dataset.tone = label === 'Недостача' ? 'red' : label === 'Излишек' ? 'blue' : 'yellow';
-                const icon=document.createElement('span');icon.setAttribute('aria-hidden','true');
-                icon.textContent=c.getRow().getData().severity==='CRITICAL'?'⛔ ':'⚠ ';
-                badge.append(icon,label);return badge;
-            } },
-            { title: "Артикул", field: "code", width: 110, hozAlign: "center", formatter: 'plaintext' },
-            { title: "Наименование", field: "name", width: 220, formatter: 'plaintext' },
-            { title: "Заказано", field: "ordered", width: 100, hozAlign: 'right', sorter:'number' },
-            { title: "Привезено", field: "delivered", width: 100, hozAlign: 'right', sorter:'number' },
-            { title: "Разница", field: "difference", width: 100, hozAlign: 'right', sorter:'number', formatter: c => {
-                const value = Number(c.getValue()); const badge = document.createElement('span'); badge.className = 'm4-badge'; badge.dataset.tone = value < 0 ? 'red' : value > 0 ? 'blue' : 'green'; badge.textContent = (value > 0 ? '+' : '') + value; return badge;
-            } },
-            { title: "Описание расхождения", field: "message", width: 450, formatter: 'plaintext' }
-        ];
-
-        if (!this.reconcilerGrid) {
-            this.reconcilerGrid = new window.Tabulator("#reconcilerGridContainer", { data: rep.discrepancies, columns: cols, layout: "fitDataFill", height: "100%" });
-        } else {
-            this.reconcilerGrid.setColumns(cols);
-            this.reconcilerGrid.setData(rep.discrepancies);
-        }
-
-        if (log) this._showToast(`⚖️ Сверка завершена: ${rep.fulfillmentRatePercent}% позиций · ${rep.unitRatePercent}% по количеству, ${rep.discrepancies.length} расхождений`);
-        if (log && rep.otkazRecords.length > 0) {
-            return SQLiteWasmService.logDefectura(rep.otkazRecords, deliveryRows[0]?.NDOC || '1').then(
-                ({ persisted }) => {
-                    if (!persisted) this._showToast('Журнал дефектуры доступен только в памяти.');
-                    return rep;
-                },
-                error => {
-                    this._showToast('Журнал дефектуры: ' + error.message);
-                    return rep;
-                }
-            );
-        }
-        return rep;
-    }
+    _renderReconciliation(rep, deliveryRows, log) { return reconcileActions._renderReconciliation.apply(this, arguments); }
 
     // =========================================================================
     // 8. ИНСПЕКТОР ПРАВОЧНЫХ ДЕЙСТВИЙ (ACTION INSPECTOR DIFF STUDIO)

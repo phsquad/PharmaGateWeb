@@ -1,3 +1,4 @@
+import { reportDialog } from './studio_workbench.js';
 import { assertLiteSize, joinLiteTables, liteCell, liteColumn, LITE_TYPES, makeLiteTable } from '../domain/access_lite_table.js';
 import { accessFileName } from '../services/access_transfer.js';
 import { AccessLiteStore, readLiteErp, readLiteFile } from '../services/access_lite_storage.js';
@@ -33,6 +34,15 @@ function button(text,action){
 const count=value=>value.toLocaleString('ru-RU');
 
 export class AccessLite {
+    previewDocumentRow(record) {
+        const fields = element('dl', null, 'pg90-record-card');
+        for (const [field, value] of Object.entries(record)) {
+            if (field.startsWith('_') || value == null || typeof value === 'object') continue;
+            fields.append(element('dt', field), element('dd', String(value)));
+        }
+        return reportDialog('Карточка Access Lite', fields);
+    }
+
     constructor(app,{store=new AccessLiteStore()}={}){
         this.app=app;
         this.store=store;
