@@ -5,7 +5,7 @@
  * © 2026 Alexander Talents Agency. All Rights Reserved.
  */
 
-const CACHE_NAME = 'pharmagate-pwa-v2026.9.11';
+const CACHE_NAME = 'pharmagate-pwa-v2026.9.12';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',

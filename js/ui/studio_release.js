@@ -98,7 +98,7 @@ async function historyPage(app){
     const {RELEASE_CATEGORIES:tags,RELEASE_HISTORY:releases}=history;
     const current=el('section',null,'pg70-release-current');
     current.append(el('h3',APP_CONFIG.version+' · Текущая версия'),
-        el('p','Рабочие вкладки Сканкода, контекстные команды, упражнения гида, календарь сроков и контроль закупочных цен.'),
+        el('p',releases.find(release=>release.version===APP_CONFIG.version)?.summary||'Обновления по версиям и рабочим разделам.'),
         el('p',VERSION_RULE), legalCard(),
         button('Открыть Базы и Формы →',()=>{d.close();app.openApp('winDb');app.accessLite?.show();}));
     const filters=el('nav',null,'pg70-history-filters');
@@ -107,7 +107,7 @@ async function historyPage(app){
     const label=el('label','Поиск по истории релизов');
     const search=el('input');
     search.type='search';
-    search.placeholder='НДС, УПД, ТСД, Google, ФЛК, DBF';
+    search.placeholder='Версия, сверка, ведомость, рабочая копия…';
     label.append(search);
     let selected=-1;
     const normalize=text=>text.toLocaleLowerCase('ru').replaceAll('ё','е');
@@ -115,16 +115,18 @@ async function historyPage(app){
         const {version,date,dateSource,category,title,summary,notes,destination,source}=release;
         const item=el('article');
         const dateLabels={version:'Дата версии',notes:'Дата в заметках',archive:'Дата файла в архиве'};
-        const time=el('time',date.split('-').reverse().join('.'));
-        time.dateTime=date;
-        time.title=dateLabels[dateSource];
+        const time=date?el('time',date.split('-').reverse().join('.')):null;
+        if(time)time.dateTime=date;
+        if(time)time.title=dateLabels[dateSource]||'';
         const meta=el('small');
-        meta.append(time,' · '+tags[category],dateSource==='archive'?' · дата файла':'');
+        if(time)meta.append(time,' · ');
+        meta.append(tags[category],dateSource==='archive'?' · дата файла':'');
         const details=el('details');
         details.append(el('summary','Полный список изменений'));
         details.addEventListener('toggle',()=>{
             if(!details.open||details.childElementCount>1)return;
-            details.append(el('p',source,'pg70-notes-source'),formatReleaseNotes(notes));
+            if(source)details.append(el('p',source,'pg70-notes-source'));
+            details.append(formatReleaseNotes(notes));
         });
         item.append(el('strong',version),meta,el('h3',title),el('p',summary),details,
             button(destination.label+' →',()=>{
@@ -133,14 +135,15 @@ async function historyPage(app){
                 if(destination.tab)app.openSettingsTab(destination.tab);
             }));
         feed.append(item);
-        return {item,category,text:normalize([version,date,tags[category],title,summary,notes].join(' '))};
+        return {item,version,category,text:normalize([version,date,tags[category],title,summary,notes].join(' '))};
     });
     function update(){
         const words=normalize(search.value.trim()).split(/\s+/).filter(Boolean);
         [...filters.children].forEach((b,k)=>b.setAttribute('aria-pressed',String(k===selected+1)));
         let visible=0;
-        for(const {item,category,text} of items){
-            item.hidden=(selected>=0&&category!==selected)||!words.every(word=>text.includes(word));
+        const exactVersion=words.length===1&&items.some(item=>item.version===words[0]);
+        for(const {item,version,category,text} of items){
+            item.hidden=(selected>=0&&category!==selected)||(exactVersion?version!==words[0]:!words.every(word=>text.includes(word)));
             if(!item.hidden)visible++;
         }
         status.textContent=visible?`Показано ${visible} из ${items.length}`:'Совпадений нет. Измените запрос или категорию.';
