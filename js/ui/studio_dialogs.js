@@ -28,5 +28,5 @@ export class SmartFileClassifierDialog {
 }
 export class CrossModuleSyncDialog {
     constructor(dialogs){this.dialogs=dialogs;}
-    async preview(rows,target,{message='Проверьте данные и количество. Перенос выполняется только после подтверждения.'}={}){return (await this.dialogs.ask({title:`Синхронизация → ${target}`,message:`${rows.length} строк. ${message}`,rows,submit:'Подтвердить перенос'}))!==null;}
+    async preview(rows,target,{message='Проверьте данные и количество. Перенос выполняется только после подтверждения.',title=`Синхронизация → ${target}`,submit='Подтвердить перенос'}={}){return (await this.dialogs.ask({title,message:`Строк: ${rows.length}.\n${message}`,rows,submit}))!==null;}
 }

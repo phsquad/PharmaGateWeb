@@ -743,7 +743,24 @@ export class StudioShell {
     async beforeEditorReplace({demo=false,id=uid()}={}){await this.flushEditor({force:true});this.app.scannerReconciliationRows=null;document.getElementById('m5ReconcileSource').hidden=true;this.editorId=id;this.editorDemo=demo;this.editorTouched=true;this.editorSavedRevision=-1;this.editorSavedAudit=null;this.editorSignature=null;}
     async newInvoice(){if(!await this.dialogs.confirm('Текущий рабочий документ будет сохранён в Файлах студии. Открыть новую пустую накладную?','Новая накладная'))return;await this.beforeEditorReplace();this.app.history.clear();this.app.records=[];this.app.metaHeader={};this.app.activeFileName='Новая накладная.dbf';this.app.scannerReconciliationRows=null;this.app.setFormatDriver('nakl');this.app.openApp('winEditor');await this.flushEditor({force:true});}
     async prepareTransfer(rows,target,message){return this.syncDialog.preview(rows,target,{message});}
-    async prepareScannerToEditor(rows){if(this.editorDemo){if(!await this.prepareTransfer(rows,'Накладная','Сейчас открыт учебный документ. Он будет заменён новой пустой накладной, затем добавлены реальные строки. Недостающие реквизиты необходимо заполнить.'))return false;await this.beforeEditorReplace();this.app.history.clear();this.app.records=[];this.app.metaHeader={};this.app.activeFileName='Приёмка Сканкод.dbf';this.app.setFormatDriver('nakl');return true;}return this.prepareTransfer(rows,'Накладная','Строки будут добавлены в текущую накладную. КИЗ/SGTIN не входят в стандартную схему NAKL; сохранены в снимке студии. Проверьте ФЛК.');}
+    async prepareScannerToEditor(rows){
+        const {editor}=this.bus.getState(),sample=this.editorDemo;
+        const target=sample?'Новая накладная «Приёмка Сканкод»':editor.name||'Текущая накладная';
+        const units=rows.reduce((sum,row)=>sum+Number(row.QNT||0),0);
+        const details=sample?'Будет открыта новая рабочая накладная. Реквизиты можно заполнить в редакторе.':'Позиции будут добавлены к текущим строкам.';
+        const message=`${target}\nЕдиниц к добавлению: ${units.toLocaleString('ru-RU')}. ${details} Коды маркировки сохранятся в рабочей копии.`;
+        if(!await this.syncDialog.preview(rows,'Накладная',{title:'Добавить позиции в накладную?',message,submit:'Добавить позиции'}))return false;
+        if(this.bus.getState().editor.revision!==editor.revision)throw Error('Накладная изменилась. Проверьте документ и повторите добавление.');
+        if(sample){
+            await this.beforeEditorReplace();
+            this.app.history.clear();
+            this.app.records=[];
+            this.app.metaHeader={};
+            this.app.activeFileName='Приёмка Сканкод.dbf';
+            this.app.setFormatDriver('nakl');
+        }
+        return true;
+    }
     async toWizard(){const sc=this.app.scanner,last=sc.last;if(!last?.product?.NAME||last.ambiguous||String(last.source).startsWith('ДЕМО'))throw Error('Сначала отсканируйте известный рабочий товар');if(!await this.prepareTransfer([{...last.product,GTIN:last.scan.gtin,EAN13:last.scan.ean,QNT:1}],'Мастер 2.0','Поля мастера будут заполнены из карточки. Накладная пока не изменится.'))return;this.app.openApp('winWizard');const p=last.product,s=last.scan;const input=$('wizardScannerInput');input.value=s.raw||s.ean||'';const parsed=this.app._renderWizardScan();if(parsed.kind==='invalid'){input.value='';this.app._renderWizardScan();}for(const [id,v] of Object.entries({wzName:p.NAME,wzEan13:s.ean||p.EAN13,wzCodepst:p.CODEPST,wzSer:s.batch||p.SER,wzGdate:s.expiry||p.GDATE,wzQnt:1,wzMarkup:0,wzPrice1:p.PRICE1,wzRegprc:p.REGPRC,wzNds:p.NDS})){$(id).value=v==null?'':String(v);}this.app._updateWizardPrice();}
     lookupEan(ean){const sc=this.app.scanner;if(sc){const key='g:0'+ean,local=sc.catalog.index.get(key)||[];const primary=local.filter(p=>!p.registryImport),hits=primary.length?primary:local;if(hits.length===1)return Object.fromEntries(Object.entries(hits[0]).map(([k,v])=>[k.toLowerCase(),v]));if(hits.length>1)return null;const erp=SQLiteWasmService.lookupByEan13(ean);if(erp)return erp;const base=sc.catalog.seedIndex.get(key);if(base)return Object.fromEntries(Object.entries(base).map(([k,v])=>[k.toLowerCase(),v]));}return SQLiteWasmService.lookupByEan13(ean);}
     async saveEditorErp(){const a=this.app,s=this.bus.getState().editor;if(s.demo||s.format!=='nakl'||s.audit!=='valid'||!a.records.length)throw Error('Для сохранения EDI требуется рабочая накладная без замечаний ФЛК.');const rows=ownRows(a.records).map(r=>({...r,QNT:amount(r.QNT)}));if(!await this.prepareTransfer(rows,'Mini-ERP','Накладная появится в учёте. Остатки сохранят текущие значения.'))return;const revision=s.revision;if(this.bus.getState().editor.revision!==revision)throw Error('Документ изменился. Повторите операцию.');await a._ensureErpReady();const result=await SQLiteWasmService.saveScannerDocument('edi-'+this.editorId,rows);this.bus.publish('erp.saved',{source:'editor',sourceRevision:revision,persisted:result.persisted});a._showToast(`ERP: ${result.count} строк · ${result.persisted?'сохранено':'только в памяти'}`);}

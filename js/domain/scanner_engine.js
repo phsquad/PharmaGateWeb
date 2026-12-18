@@ -73,7 +73,17 @@ const text=v=>v==null?'':String(v).trim();
 const numeric=v=>{if(v==null||text(v)==='')return null;const n=Number(text(v).replace(/[\s\u00a0]/g,'').replace(',','.'));return Number.isFinite(n)?n:null;};
 export function mapProduct(row,mapping={}) { const out={}; for(const [k,v] of Object.entries(row||{})) {const field=mapping[k]; if(!Object.hasOwn(FIELDS,field)||v==null||v==='')continue; if(out[field]!=null&&out[field]!=='')continue; out[field]=field==='NDS'?(Number.isFinite(vatRate(v))?vatRate(v):null):['PRICE1','PRICE2','REGPRC','STOCK'].includes(field)?(Number.isFinite(decimal(v))?decimal(v):null):field==='GDATE'?(expiryDate(v)||String(v)):text(v); } return out; }
 export function productKeys(row) { return [...new Set([...([row.EAN13,row.GTIN].flatMap(v=>String(v??'').split(/[;,\n]/)).map(v=>barcodeKey(v)).filter(k=>k.startsWith('g:'))),...(row.BARCODE?[`c:${row.BARCODE}`]:[])].filter(Boolean))]; }
-export function lookupRows(rows,key) { const hits=rows.filter(r=>productKeys(r).includes(key)); if(!hits.length)return null; if(hits.length>1)return {ambiguous:true,count:hits.length}; return hits[0]; }
+export function lookupRows(rows,key,{allowIdenticalProducts=false}={}) {
+    const hits=rows.filter(row=>productKeys(row).includes(key));
+    if(!hits.length)return null;
+    if(hits.length===1)return hits[0];
+    if(allowIdenticalProducts){
+        const fields=Object.keys(FIELDS);
+        const first=hits[0];
+        if(hits.every(row=>fields.every(field=>Object.is(row[field],first[field]))))return first;
+    }
+    return {ambiguous:true,count:hits.length};
+}
 export function retailEstimate(p,region) { const reg=numeric(p?.REGPRC),vat=numeric(p?.NDS),producer=numeric(p?.PRICE1); if(!(reg>0))return {label:'ЖНВЛП: статус неизвестен (нет реестровой цены)'}; const verified=JnvlpRegulatoryEngine.calculatePriceCeiling(reg,region,'retail',producer); const conf=JnvlpRegulatoryEngine.resolveRegion(region); const pct=conf?.retail?.[`tier${JnvlpRegulatoryEngine.getPriceTier(reg)}`]; if(!Number.isFinite(pct)||vat==null||vat<0||vat>100)return {label:'ЖНВЛП: цена из базы; укажите регион и НДС'}; const net=verified.isSupported?verified.maxPriceNoVat:PharmaMath.roundMoney((producer>0?Math.min(producer,reg):reg)+PharmaMath.roundMoney(reg*pct/100)); const gross=PharmaMath.roundMoney(net*(1+vat/100)); return {gross,verified:verified.isSupported,label:`${verified.isSupported?'Расчёт по подтверждённой модели':'ОЦЕНКА, ставки не подтверждены'}: ${gross.toFixed(2)} ₽ с НДС ${vat}% (${conf.name})`}; }
 export function addScan(lines,scan,product,source) { const serial=scan.sgtin; if(serial&&lines.some(l=>l.scan.sgtin===serial))return false; const existing=!serial&&lines.find(l=>!l.transferred&&!l.scan.sgtin&&l.scan.key===scan.key&&l.source===source&&l.scan.batch===scan.batch&&l.scan.expiry===scan.expiry); if(existing)existing.quantity++;else lines.push({scan,product:product||{},source,quantity:1});return true; }
 export function invoiceRows(lines) { return lines.map(({scan,product:p,quantity,source})=>{const price=numeric(p.PRICE2),nds=numeric(p.NDS); const r={...p,NAME:p.NAME||'',CODEPST:p.CODEPST||'',EAN13:scan.ean?.length===13?scan.ean:(String(p.EAN13||'').length===13?p.EAN13:''),GTIN:scan.gtin||p.GTIN||'',QNT:quantity,SER:scan.batch||p.SER||'',GDATE:scan.expiry||p.GDATE||null,MARK:scan.sgtin?1:0,SGTIN:scan.sgtin||'',KIZ:scan.sgtin?`01${scan.gtin}21${scan.serial}`:'',SCANCODE:scan.raw,SCAN_SOURCE:source}; if(price!=null&&nds!=null&&nds>=0&&nds<=100)Object.assign(r,Object.fromEntries(Object.entries(PharmaMath.calculateLine(quantity,price,nds)).map(([k,v])=>[k.toUpperCase(),v]))); return r;}); }
