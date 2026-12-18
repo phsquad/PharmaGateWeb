@@ -21,7 +21,7 @@ export const documentActions = {
         return this.importWorker;
     },
 
-    async _parseFileInWorker(file) {
+    async _parseFileInWorker(file, requestedFormat) {
         const worker = this._getImportWorker();
         if (!worker) throw new Error('FALLBACK');
 
@@ -29,6 +29,7 @@ export const documentActions = {
         const buffer = await file.arrayBuffer();
 
         const progressToast = document.createElement('div');
+        progressToast.setAttribute('role','status');
         progressToast.className = 'fixed bottom-16 right-8 z-50 bg-[#0e1422] text-white border border-blue-500/60 px-4 py-3 rounded-xl shadow-2xl text-xs font-semibold w-72 space-y-1.5';
 
         const header = document.createElement('div');
@@ -53,7 +54,7 @@ export const documentActions = {
         const stage = document.createElement('div');
         stage.className = 'text-[10px] text-slate-400 truncate';
         stage.id = `impStage_${taskId}`;
-        stage.textContent = 'Подготовка потока...';
+        stage.textContent = 'Читаем файл…';
         progressToast.append(header, track, stage);
         document.body.appendChild(progressToast);
 
@@ -117,7 +118,7 @@ export const documentActions = {
                         buffer,
                         fileName: file.name,
                         defaultNaklSchema: { fields: naklSchema.fields },
-                        learnedSynonyms, brainMappings, brainScope
+                        learnedSynonyms, brainMappings, brainScope, requestedFormat
                     }
                 }, [buffer]);
             } catch (error) {
@@ -194,8 +195,8 @@ export const documentActions = {
     },
 
     async loadFile(file, options = {}) {
-        try { EdgeCaseGuard.file(file); } catch(e) { this._showToast(e.message); return; }
-        if(this.studio && !options.direct) { try { return await this.studio.routeFile(file); } catch(e) { this._showToast('Импорт: '+e.message); return; } }
+        try { EdgeCaseGuard.file(file); } catch(e) { this._showToast(e.message==='Пустой файл'?'В файле нет данных. Выберите другой файл.':e.message); return; }
+        if(this.studio && !options.direct) { try { return await this.studio.routeFile(file,{preferred:{nakl:"edi",price:"price",otkaz:"otkaz"}[this.driver?.id||"nakl"]}); } catch(e) { this._showToast('Импорт: '+e.message); return; } }
         if (this._accessBusy) { this._showToast('Операция Access ещё выполняется.'); return; }
         if (AccessWasmDriver.isAccessFile(file?.name)) {
             try { await this._openAccessExplorer(file); }
@@ -206,7 +207,7 @@ export const documentActions = {
         try {
             let result;
             try {
-                result = await this._parseFileInWorker(file);
+                result = await this._parseFileInWorker(file, options.requestedFormat);
             } catch (workerError) {
                 if (workerError.message !== 'FALLBACK') throw workerError;
                 result = await this._importFileFallback(file);
@@ -271,7 +272,7 @@ export const documentActions = {
             if(options.archivedId && this.studio) await this.studio.vfs.metadata(options.archivedId,{rows:this.records.length,type:this.driver.id,route:this.driver.id==='nakl'?'edi':this.driver.id,network:this.activeProfileKey,status:this.issues.length?'issues':this.driver.enableFlk?'valid':'not-applicable',validationScope:'imported-document'});
 
             // Обработка подсказки полуавтомата
-            if (result.suggestedDriverId && result.suggestedDriverId !== targetDriver.id) {
+            if (!options.requestedFormat && result.suggestedDriverId && result.suggestedDriverId !== targetDriver.id) {
                 this._showFormatHint(result.suggestedDriverId, result.suggestionReason || '');
             } else {
                 this._hideFormatHint();

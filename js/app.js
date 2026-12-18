@@ -295,9 +295,23 @@ export class PharmaGateWebOS {
 
     _initServiceWorker() {
         if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+            document.getElementById('pgOfflineState').textContent = 'Подготавливаем работу без сети…';
             navigator.serviceWorker.register('./sw.js')
-                .then(reg => console.log("[PWA] Service Worker активен. Область:", reg.scope))
-                .catch(err => console.warn("[PWA] Регистрация Service Worker отклонена:", err));
+                .then(reg => {
+                    const refresh = () => {
+                        const worker = reg.installing;
+                        const status = document.getElementById('pgOfflineState');
+                        status.textContent = navigator.serviceWorker.controller ? 'Готово к работе без сети' : 'Подготавливаем работу без сети…';
+                        worker?.addEventListener('statechange', () => {
+                            if (worker.state === 'redundant' && !navigator.serviceWorker.controller)
+                                status.textContent = 'Не удалось подготовить работу без сети';
+                        });
+                    };
+                    navigator.serviceWorker.addEventListener('controllerchange', refresh);
+                    reg.addEventListener('updatefound', refresh);
+                    refresh();
+                })
+                .catch(() => { document.getElementById('pgOfflineState').textContent = 'Не удалось подготовить работу без сети'; });
         }
     }
 
@@ -514,6 +528,10 @@ export class PharmaGateWebOS {
             this._updateTaskbar();
             this._redrawWindowContents(winId);
             if (winId === 'winScanner') this.scanner?.focus();
+            else if (!win.contains(document.activeElement) && !document.querySelector('dialog[open]')) {
+                win.tabIndex = -1;
+                win.focus({preventScroll:true});
+            }
         }
     }
 
@@ -541,8 +559,14 @@ export class PharmaGateWebOS {
             win.classList.remove('active-window');
             if (winId === 'winScanner') { this.scanner?.suspendScanner(); this.studio?.flushScanner().catch(e=>this.studio.storageError(e)); }
             if (winId === 'winEditor') this.studio?.flushEditor().catch(e=>this.studio.storageError(e));
+            const restoreFocus = win.contains(document.activeElement);
             const front = [...document.querySelectorAll('.os-window:not(.minimized)')].sort((a,b)=>(Number(b.style.zIndex)||0)-(Number(a.style.zIndex)||0))[0];
             if (front) this.focusWindow(front.id);else this.desktopUX?.updateMobileFocus('');
+            if (restoreFocus && !document.querySelector('dialog[open]')) {
+                const target = front?.getClientRects().length ? front : document.getElementById('pg41ShellHome');
+                if (target === front) target.tabIndex = -1;
+                target?.focus({preventScroll:true});
+            }
             this._updateTaskbar();this.studio?.onWindow41(winId,!minimized);
         }
     }
@@ -1058,7 +1082,7 @@ export class PharmaGateWebOS {
         }
     }
 
-    runAutoRepair() {
+    async runAutoRepair() {
         if (!this.driver?.enableFlk) {
             this._showToast(`ℹ️ Режим «${this.driver?.badgeText || 'Текущий'}» работает без правил ФЛК.`);
             return;
@@ -1068,7 +1092,9 @@ export class PharmaGateWebOS {
             return;
         }
 
-        const oldRecords = this.records.map(record => ({ ...record }));
+        const original = this.records;
+        const revision = this.studioBus.getState().editor.revision;
+        const oldRecords = original.map(record => ({ ...record }));
         const { repairedRecords, fixedCount } = FLKEngine.autoRepairRecords(
             this.schema,
             this.records,
@@ -1081,13 +1107,34 @@ export class PharmaGateWebOS {
             return;
         }
 
+        if (this.studio) {
+            const rows = [];
+            for (const [index, before] of oldRecords.entries()) {
+                const after = repairedRecords[index];
+                for (const field of this.schema.fields) {
+                    const oldValue = String(before[field.name] ?? '—');
+                    const newValue = String(after[field.name] ?? '—');
+                    if (oldValue !== newValue) rows.push({NAME:`${index+1} · ${field.userName||field.name}`,EAN13:oldValue,QNT:newValue});
+                }
+            }
+            const accepted = await this.studio.dialogs.ask({
+                title:'Посмотрите предлагаемые исправления',
+                message:`Изменений в полях: ${rows.length}. После применения их можно отменить через Ctrl+Z.`,
+                rows,columns:['Строка и поле','Было','Станет'],submit:'Применить исправления',danger:true
+            });
+            if (!accepted) return;
+            if (this.records !== original || this.studioBus.getState().editor.revision !== revision) {
+                this._showToast('Накладная изменилась. Откройте предпросмотр заново.');
+                return;
+            }
+        }
         this._saveBatchDiff(oldRecords, repairedRecords, `Авто-Ремонт (${fixedCount})`);
         this.records = repairedRecords;
         this._isDirtySinceSnapshot = true;
         this.mainGrid?.updateData(this.records, this.schema, []);
         this._revalidateDocument(true);
         this.crossPlatform?.playSound?.('success');
-        this._showToast(`✓ Исправлено замечаний: ${fixedCount}.`);
+        this._showToast(`Исправлено замечаний: ${fixedCount}. Отмена — Ctrl+Z.`);
     }
 
     _revalidateDocument(force = false) {
@@ -1497,7 +1544,7 @@ export class PharmaGateWebOS {
 
     _getImportWorker() { return documentActions._getImportWorker.apply(this, arguments); }
 
-    async _parseFileInWorker(file) { return documentActions._parseFileInWorker.apply(this, arguments); }
+    async _parseFileInWorker(file, requestedFormat) { return documentActions._parseFileInWorker.apply(this, arguments); }
 
     async _importFileFallback(file) { return documentActions._importFileFallback.apply(this, arguments); }
 

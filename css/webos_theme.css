@@ -663,9 +663,12 @@ body.pg-studio-shell #desktopQuickWidget { inset:40px 12px auto auto!important; 
 .pg-sync-bar { font-size:11px; padding:6px 10px; } .pg-sync-bar span { flex:1; color:var(--pg-muted); }
 .pg-os-dialog { width:min(600px,calc(100vw - 24px)); max-height:calc(100dvh - 32px); margin:auto; padding:20px; overflow:auto; border:1px solid var(--pg-border); border-radius:16px; background:var(--pg-surface); color:var(--pg-text); box-shadow:0 24px 80px #0007; }
 .pg-os-dialog::backdrop { background:#020617a6; backdrop-filter:blur(4px); } .pg-os-dialog header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
-.pg-os-dialog h2 { font-size:19px; font-weight:650; margin:0 0 12px; } .pg-os-dialog p { white-space:pre-wrap; font-size:13px; line-height:1.5; color:var(--pg-muted); }
+.pg-os-dialog h2 { font-size:19px; font-weight:650; margin:0 0 12px; } .pg-os-dialog p { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; line-height:1.5; color:var(--pg-muted); }
+#pgMissionHub:has(> #pg41Welcome:not([hidden])) > #pg41Tasks { display:none; }
+#pgDocumentSaveState:empty, #pgOfflineState:empty { display:none; }
+#pgDocumentSaveState { font-weight:600; overflow-wrap:anywhere; }
 .pg-os-dialog form { display:flex; flex-direction:column; gap:12px; } .pg-os-dialog form label { display:flex; flex-direction:column; gap:5px; font-size:12px; }
-.pg-os-dialog footer { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; } .pg-os-dialog table { width:100%; font-size:11px; border-collapse:collapse; } .pg-os-dialog td,.pg-os-dialog th { padding:6px; border-bottom:1px solid var(--pg-border); text-align:left; overflow-wrap:anywhere; }
+.pg-os-dialog footer { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:12px; } .pg-os-dialog table { width:100%; font-size:11px; border-collapse:collapse; } .pg-os-dialog td,.pg-os-dialog th { padding:6px; border-bottom:1px solid var(--pg-border); text-align:left; overflow-wrap:anywhere; }
 .pg-file-preview { width:min(1100px,calc(100vw - 24px)); height:calc(100dvh - 40px); } .pg-file-preview iframe { width:100%; height:calc(100% - 45px); background:#fff; border:0; }
 .pg-settings-search { display:flex; flex-direction:column; gap:5px; margin-bottom:14px; color:var(--pg-text); font-size:11px; }
 #pgSettingsResults:not([hidden]) { display:flex; flex-direction:column; gap:5px; } #pgSettingsResults button { text-align:left; overflow-wrap:anywhere; }

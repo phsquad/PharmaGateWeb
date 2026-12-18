@@ -352,7 +352,7 @@ self.onmessage = async (event) => {
     if (action !== 'IMPORT_FILE') return;
 
     const startedAt = performance.now();
-    const { buffer, fileName, defaultNaklSchema, learnedSynonyms = {}, brainMappings=[], brainScope } = payload;
+    const { buffer, fileName, defaultNaklSchema, learnedSynonyms = {}, brainMappings=[], brainScope, requestedFormat } = payload;
 
     try {
         EdgeCaseGuard.file({size:buffer.byteLength});
@@ -522,7 +522,7 @@ self.onmessage = async (event) => {
         let suggestedDriverId = null;
         let suggestionReason = '';
 
-        if (analysis.driverId !== 'nakl' && analysis.confidence >= 80) {
+        if (requestedFormat !== 'nakl' && analysis.driverId !== 'nakl' && analysis.confidence >= 80) {
             finalDriverId = analysis.driverId;
             const targetDriver = FormatRegistry.getById(finalDriverId);
             finalRecords = adaptRecordsForDriver(mappedRecords, targetDriver);

@@ -111,7 +111,7 @@ export function bindPrintForms(app){
         generate();}catch(err){if(dialog.open){fail(err);current=null;revision++;dialog.classList.add('choose51');}else app._showToast?.('Печать: '+err.message);}};
     for(const [id,kind,origin] of [['m7EditorProtocol','protocol','editor'],['m7EditorLabels','labels','editor'],['m7ScannerProtocol','protocol','scanner'],['m7ScannerLabels','labels','scanner'],['m7ReconcileTorg2','torg2','reconcile']])$(id)?.addEventListener('click',()=>open(kind,origin));
     $('m7PrintForm').addEventListener('submit',ev=>{ev.preventDefault();generate();});
-    frame.addEventListener('load',()=>{if(current&&!stale()&&frame.contentDocument?.body?.dataset.m7Revision===String(revision)){$('m7DoPrint').disabled=false;$('m7PrintStatus').textContent='Предпросмотр обновлён. Проверьте реквизиты и цены.';}});
+    frame.addEventListener('load',()=>{if(current&&!stale()&&frame.contentDocument?.body?.dataset.m7Revision===String(revision)){$('m7DoPrint').disabled=false;const count=Array.isArray(current.data)?current.data.length:discrepancyRows(current.data).length;$('m7PrintStatus').textContent=`Предпросмотр готов · строк: ${count}. Проверьте реквизиты и цены.`;}});
     $('m7PrintForm').addEventListener('input',()=>{$('m7DoPrint').disabled=true;revision++;$('m7PrintStatus').textContent='Обновите предпросмотр после изменения реквизитов.';});
     // Print synchronously from a user click; do not print a stale frame.
     $('m7DoPrint').addEventListener('click',()=>{if($('m7DoPrint').disabled)return;try{if(stale())throw Error('Документ изменился. Откройте печатную форму заново.');frame.contentWindow.focus();frame.contentWindow.print();}catch(err){fail(err);}});

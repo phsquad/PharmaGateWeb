@@ -215,7 +215,7 @@ export class ScannerController {
         $('pg39Modes').hidden=!active;
         $('pg39QRMode').setAttribute('aria-pressed',String(!manual));$('pg39ManualMode').setAttribute('aria-pressed',String(manual));
         $('pg39WriteMode').setAttribute('aria-pressed',String(!check));$('pg39CheckMode').setAttribute('aria-pressed',String(check));
-        $('pg39Submit').textContent=active?(check?'Проверить':manual?'Добавить':'Проверить / добавить'):'Проверить';
+        $('pg39Submit').textContent=active?(check?'Проверить номера':'Добавить в черновик'):'Проверить';
         $('pg39ActionHint').textContent=check?'Только проверка на этом устройстве: ведомость не изменяется, отправка и передача сканов на ПК отключены.':this.terminal?.role==='phone'?'ТСД: сканы передаются на ПК; действие определяется режимом приёмника.':'Новые номера попадут в ведомость после проверки по снимку реестра.';
         if(active){$('pg34Push').disabled=$('pg38Send').disabled=Boolean(check||this.agentBusy||this.agentLoginBusy||this.agentPushInFlight);}
         if(manual&&(this.camera?.phase!=='idle'||this.photoBusy))this.stopCamera();
@@ -267,8 +267,9 @@ export class ScannerController {
         if(raw.startsWith('PGT1:')){out.dataset.state='idle';out.textContent='QR-пакет ТСД';return;}
         if(this.terminal?.role==='phone'&&this.agentAction!=='check'){out.dataset.state='idle';out.textContent='ТСД: код будет передан на ПК';return;}
         const p=previewAgentInput(raw);out.dataset.state=notice?.warning||p.error?'error':p.count?'ok':'idle';
+        const plan=this.agentReady&&!notice?.blocked&&!p.error&&p.count
+            ?inspectAgentNumbers(raw,this.agentMap,agentIndex(this.agentRows),{ready:true}):null;
         if(free&&this.agentReady&&this.agentAction==='write'&&!notice?.blocked&&!p.error&&p.count>1&&!this.draftDetached42()){
-            const plan=inspectAgentNumbers(raw,this.agentMap,agentIndex(this.agentRows),{ready:true});
             if(plan.missing.length&&plan.missing.length<plan.numbers.length){
                 free.textContent='Записать только '+plan.missing.length+' свободных номеров';
                 free.hidden=false;
@@ -279,7 +280,8 @@ export class ScannerController {
                 };
             }
         }
-        const valid=p.count?`${p.count} шт. · ${p.numbers.slice(0,20).join(', ')}${p.count>20?' …':''}`:'';
+        const counts=plan?` · в реестре: ${plan.found.length} · в черновике: ${plan.duplicates.length} · свободно: ${plan.missing.length}`:p.count?' · сначала загрузите реестр':'';
+        const valid=p.count?`${p.count} шт.${counts} · ${p.numbers.slice(0,20).join(', ')}${p.count>20?' …':''}`:'';
         out.textContent=notice?.warning?[notice.warning,notice.blocked?'Исправьте список перед отправкой на проверку.':valid].filter(Boolean).join(' · '):p.error?p.error:valid||'Введите номер, список или диапазон (до 200 в диапазоне)';
     }
     rememberAgentRows(rows){
@@ -385,7 +387,47 @@ export class ScannerController {
         this.agentWriteGuard=key;
         this.renderAgent();
     }
-    async sendAgentOnce(){this.assertDraftSource42?.();if(this.agentAction==='check')throw Error('Только проверка: отправка отключена');if(this.agentPushInFlight||this.agentLoginBusy)return;this.agentPushInFlight=true;const source=this.agentSourceKey(),revision=this.agentSourceRevision;$('pg34Push').disabled=$('pg38Send').disabled=true;try{return await this.agentExclusive(async()=>{if(source!==this.agentSourceKey()||revision!==this.agentSourceRevision)throw Error('Источник изменён. Проверьте таблицу и повторите отправку.');const rows=this.agentRows;const qty=rows.reduce((n,r)=>n+agentNumbers(r['Номер']).length,0),sum=rows.reduce((n,r)=>n+agentBonus(r['Бонус']),0),dupes=rows.reduce((n,r)=>n+agentConflicts(r,this.agentMap).length,0);if(!rows.length)throw Error('Ведомость пуста');if(!await this.confirm(`Перед отправкой: ${qty} упаковок · ${sum.toLocaleString('ru-RU')} ₽ (бонус на строку) · ${this.agentReady?dupes:'неизвестно'} дублей в снимке. Серверный реестр будет проверен перед записью. Отправить?`))return;if(source!==this.agentSourceKey()||revision!==this.agentSourceRevision||rows!==this.agentRows)throw Error('Ведомость или источник изменены; повторите отправку.');this.clearUndo41();return this.pushAgentCloud();});}catch(e){this.renderAgent();throw e;}finally{this.agentPushInFlight=false;$('pg34Push').disabled=$('pg38Send').disabled=Boolean(this.agentLoginBusy||this.agentAction==='check');}}
+    async sendAgentOnce(){
+        this.assertDraftSource42?.();
+        if(this.agentAction==='check')throw Error('Только проверка: отправка отключена');
+        if(this.agentPushInFlight||this.agentLoginBusy)return;
+        this.agentPushInFlight=true;
+        const source=this.agentSourceKey(),revision=this.agentSourceRevision;
+        $('pg34Push').disabled=$('pg38Send').disabled=true;
+        try{
+            return await this.agentExclusive(async()=>{
+                if(source!==this.agentSourceKey()||revision!==this.agentSourceRevision)throw Error('Источник изменён. Проверьте таблицу и повторите отправку.');
+                const rows=this.agentRows;
+                if(!rows.length)throw Error('Ведомость пуста');
+                const requireNetwork=()=>{if(!navigator.onLine)throw Error('Нет интернета. Ведомость осталась в черновике.');};
+                requireNetwork();
+                let destination;
+                if(this.agentConnection()==='google'){
+                    const target=googleSheetTarget($('pg34URL').value,$('pg37Sheet').value);
+                    const saved=this.savedSheets42?.find(entry=>entry.id===target.key);
+                    destination=`${saved?.title||'Google Таблица'} · вкладка «${target.sheet}»\nСсылка: ${sheetURL42(target.id)}`;
+                }else{
+                    const bridge=agentBridgeURL($('pg34BridgeURL').value.trim());
+                    destination='Подключение через Apps Script: '+bridge;
+                }
+                const qty=rows.reduce((n,r)=>n+agentNumbers(r['Номер']).length,0);
+                const sum=rows.reduce((n,r)=>n+agentBonus(r['Бонус']),0);
+                const dupes=rows.reduce((n,r)=>n+agentConflicts(r,this.agentMap).length,0);
+                const registry=this.agentReady?`${new Date(this.agentCacheAt).toLocaleString('ru-RU')} · совпадений: ${dupes}`:'ещё не загружен';
+                const message=`${destination}\nСтрок: ${rows.length} · упаковок: ${qty} · бонус: ${sum.toLocaleString('ru-RU')} ₽\nПоследний реестр: ${registry}. Перед записью проверим данные в таблице.`;
+                const dialogs=this.app.studio?.dialogs;
+                if(!await (dialogs?dialogs.confirm(message,'Отправить ведомость в Google Таблицу?','Отправить ведомость'):this.confirm(message)))return;
+                requireNetwork();
+                if(source!==this.agentSourceKey()||revision!==this.agentSourceRevision||rows!==this.agentRows)throw Error('Ведомость или источник изменены. Проверьте данные и повторите отправку.');
+                this.clearUndo41();
+                return this.pushAgentCloud();
+            });
+        }catch(e){this.renderAgent();throw e;}
+        finally{
+            this.agentPushInFlight=false;
+            $('pg34Push').disabled=$('pg38Send').disabled=Boolean(this.agentLoginBusy||this.agentAction==='check');
+        }
+    }
     async scanAgent(value,visit=this.agentVisit(),group=$('pg34Group').checked,action=this.agentAction,expectedSource=null,expectedRevision=this.agentSourceRevision,expectedGeneration=this.generation){
         await this.agentRestore;if(expectedSource!==null&&(this.agentMode!=='agent'||expectedSource!==this.agentSourceKey()||expectedRevision!==this.agentSourceRevision||expectedGeneration!==this.generation))throw Error('Роль или источник изменены; повторите сканирование.');if(this.agentStorageFailed)throw Error('Локальное хранилище не восстановлено');if(this.agentBusy)throw Error('Дождитесь синхронизации');
         // A queued check remains a check, even if the user switches back before processing.
@@ -542,6 +584,6 @@ export class ScannerController {
     productionRows(){if(!this.lines.length)throw Error('Документ сканирования пуст');if(this.lines.some(l=>l.source.startsWith('ДЕМО')))throw Error('Удалите учебные строки перед передачей в рабочий документ');if(this.lines.some(l=>!l.product.NAME))throw Error('Удалите неизвестные позиции или импортируйте каталог и пересканируйте');return invoiceRows(this.lines);}
     async toEditor(){const rows=this.productionRows();if(this.lines.some(l=>l.transferred))throw Error('Часть строк уже передана. Удалите переданные строки или очистите документ, чтобы избежать дублей.');if(this.app.driver?.id!=='nakl')throw Error('Сначала переключите редактор в формат Накладная (NAKL)');if(!(this.app.studio?await this.app.studio.prepareScannerToEditor(rows):confirm(`Добавить ${rows.length} строк в текущую накладную?`)))return;const date=this.app.metaHeader?.DATEDOC||null;for(const r of rows){if(date)r.DATEDOC=date;if(this.app.metaHeader?.NDOC)r.NDOC=this.app.metaHeader.NDOC;if(this.app.metaHeader?.PODRCD)r.PODRCD=this.app.metaHeader.PODRCD;}await this.app.mainGrid.addRows(rows);this.lines.forEach(l=>l.transferred=true);this.renderLines();this.app.openApp('winEditor');this.app._showToast(`Сканкод: добавлено ${rows.length} строк. Проверьте ФЛК.`);}
     async toReconcile(){const rows=this.productionRows();if(!this.app.orderRecords?.length)throw Error('Загрузите файл заказа в окне Сверка');if(this.app.studio&&!await this.app.studio.prepareTransfer(rows,'Сверка','Накладная EDI не изменится. Источником фактической поставки будут сканы.'))return;this.app.scannerReconciliationRows=rows;$('m5ReconcileSource').hidden=false;await this.app.openApp('winReconcile');this.app._showToast('Сканкод: сверка с заказом (накладная не изменена)');}
-    async toErp(){const rows=this.productionRows(),revision=this.app.studioBus?.getState().scanner.revision;if(this.app.studio&&!await this.app.studio.prepareTransfer(rows,'Mini-ERP','Сохранение документа scan_documents, без изменения складских остатков.'))return;await this.app._ensureErpReady();const result=await SQLiteWasmService.saveScannerDocument(this.batchId,rows);this.app.studioBus?.publish('erp.saved',{source:'scanner',sourceRevision:revision,persisted:result.persisted});this.app.openApp('winDb');this.app._showToast(`Сканкод: ${result.count} строк сохранены в scan_documents${result.persisted?'':' (только в текущей сессии!)'}`);}
+    async toErp(){const rows=this.productionRows(),revision=this.app.studioBus?.getState().scanner.revision;if(this.app.studio&&!await this.app.studio.prepareTransfer(rows,'Mini-ERP','Документ сканирования появится в учёте. Остатки сохранят текущие значения.'))return;await this.app._ensureErpReady();const result=await SQLiteWasmService.saveScannerDocument(this.batchId,rows);this.app.studioBus?.publish('erp.saved',{source:'scanner',sourceRevision:revision,persisted:result.persisted});this.app.openApp('winDb');this.app._showToast(`Документ сканирования · строк: ${result.count} · ${result.persisted?'сохранён в учёте':'доступен только в текущей вкладке'}`);}
     async export(format){if(!this.lines.length)throw Error('Нет строк для экспорта');const rows=invoiceRows(this.lines);this.app.resilience?.report(EdgeCaseGuard.audit(rows),'Экспорт Сканкода');if(format==='xlsx'){if(!globalThis.XLSX)throw Error('SheetJS не загружен');const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'PharmaScan');await this.app.studio?.archiveWorkbook(wb,'PharmaScan.xlsx',{type:'scanner',rows:rows.length});XLSX.writeFile(wb,'PharmaScan.xlsx');}else if(format==='dbf'){const buf=makeScannerDBF(rows,$('m5Encoding').value==='cp1251'?'cp1251':'cp866');await this.app.studio?.archiveExport('PharmaScan.dbf',new Blob([buf],{type:'application/x-dbf'}),{type:'scanner',rows:rows.length});WebDBFEngine.downloadAsFile(buf,'PharmaScan.dbf');}else {const blob=new Blob([downloadCSV(rows)],{type:'text/csv;charset=utf-8'});await this.app.studio?.archiveExport('PharmaScan.csv',blob,{type:'scanner',rows:rows.length});const url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download='PharmaScan.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}this.app._showToast('Сканкод: экспорт '+format.toUpperCase());}
 }
