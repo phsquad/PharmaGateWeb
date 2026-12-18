@@ -215,8 +215,8 @@ export class ScannerController {
         $('pg39Modes').hidden=!active;
         $('pg39QRMode').setAttribute('aria-pressed',String(!manual));$('pg39ManualMode').setAttribute('aria-pressed',String(manual));
         $('pg39WriteMode').setAttribute('aria-pressed',String(!check));$('pg39CheckMode').setAttribute('aria-pressed',String(check));
-        $('pg39Submit').textContent=active?(check?'Проверить номера':'Добавить в черновик'):'Проверить';
-        $('pg39ActionHint').textContent=check?'Только проверка на этом устройстве: ведомость не изменяется, отправка и передача сканов на ПК отключены.':this.terminal?.role==='phone'?'ТСД: сканы передаются на ПК; действие определяется режимом приёмника.':'Новые номера попадут в ведомость после проверки по снимку реестра.';
+        $('pg39Submit').textContent=active?(check||manual?'Проверить номера':'Добавить в черновик'):'Проверить';
+        $('pg39ActionHint').textContent=check?'Только проверка на этом устройстве: ведомость не изменяется, отправка и передача сканов на ПК отключены.':this.terminal?.role==='phone'?'ТСД: сканы передаются на ПК; действие определяется режимом приёмника.':manual?'Проверьте номера, затем подтвердите добавление свободных номеров в черновик.':'Новые номера попадут в ведомость после проверки по снимку реестра.';
         if(active){$('pg34Push').disabled=$('pg38Send').disabled=Boolean(check||this.agentBusy||this.agentLoginBusy||this.agentPushInFlight);}
         if(manual&&(this.camera?.phase!=='idle'||this.photoBusy))this.stopCamera();
         if(manual)this.releaseAgentWake();
@@ -228,12 +228,44 @@ export class ScannerController {
         if(this.agentMode==='agent'&&paste?.blocked){this.showAgentResult('unknown','⚠ Проверьте номер',paste.warning);this.focusAgentNumber();return;}
         if(this.agentMode==='agent'||this.terminal?.role==='phone'||value.startsWith('PGT1:')||this.isScan(value)||this.catalog.index.has('c:'+value)){
             this.hideSuggestions();
+            let count=0;
             if(this.agentMode==='agent'&&(this.terminal?.role!=='phone'||this.agentAction==='check')&&!value.startsWith('PGT1:')){
-                try{agentNumbers(value,{maxTotal:1000});}catch(e){this.showAgentResult('unknown','⚠ Проверьте номер',e.message);this.focusAgentNumber();return;}
+                try{count=agentNumbers(value,{maxTotal:1000}).length;}catch(e){this.showAgentResult('unknown','⚠ Проверьте номер',e.message);this.focusAgentNumber();return;}
             }
+            if(this.agentMode==='agent'&&(this.agentInputMode==='manual'||count>1)&&this.agentAction==='write'&&
+                this.terminal?.role!=='phone'&&!value.startsWith('PGT1:'))return this.reviewAgentInput(value);
             input.value='';this.renderAgentPreview();return this.enqueue(value,'',false,false,true);
         }
         return this.suggest(value,true);
+    }
+    async reviewAgentInput(value){
+        if(this.agentReviewOpen)return;
+        this.agentReviewOpen=true;
+        const input=$('m5ScanInput'),mode=this.agentInputMode;
+        try{
+            await this.agentRestore;
+            await this.pending;
+            if(input.value.trim()!==value||this.agentMode!=='agent'||this.agentInputMode!==mode||this.agentAction!=='write')return;
+            const review={registry:this.agentMap,rows:this.agentRows,source:this.agentSourceKey(),revision:this.agentSourceRevision,generation:this.generation};
+            const detached=this.draftDetached42?.();
+            const plan=inspectAgentNumbers(value,review.registry,agentIndex(detached?[]:review.rows),{ready:this.agentReady});
+            if(!plan.missing.length||detached){
+                return await this.enqueue(value,'',false,false,true,{...review,checkOnly:true});
+            }
+            const visit=this.agentVisit(),group=$('pg34Group').checked;
+            const row=makeAgentRow(visit,plan.missing[0]);
+            const visible=plan.missing.slice(0,20).join(', ');
+            const remaining=plan.missing.length>20?` и ещё ${plan.missing.length-20}`:'';
+            const message=`К добавлению: ${plan.missing.length} · в реестре: ${plan.found.length} · в черновике: ${plan.duplicates.length}.\nНомера: ${visible}${remaining}\nВизит: ${row['Агент']} · ${row['ФИО']} · ${row['Препарат']}`;
+            const dialogs=this.app.studio?.dialogs;
+            if(!await (dialogs?dialogs.confirm(message,'Добавить свободные номера в черновик?',`Добавить номера (${plan.missing.length})`):this.confirm(message)))return;
+            if(input.value.trim()!==value||this.agentMode!=='agent'||this.agentInputMode!==mode||this.agentAction!=='write')return;
+            input.value='';this.renderAgentPreview();
+            await this.enqueue(value,'',false,false,true,{...review,visit,group});
+        }catch(error){
+            this.showAgentResult('unknown','Проверьте данные визита или номера',error.message,false);
+            if(!input.value){input.value=value;this.renderAgentPreview();}
+        }finally{this.agentReviewOpen=false;}
     }
     // Handle multiline clipboard data before input[type=text] removes newlines.
     // Never auto-submit, and keep the regular queue / check-only / dedupe path intact.
@@ -242,7 +274,7 @@ export class ScannerController {
         if(this.agentMode!=='agent'||(this.terminal?.role==='phone'&&this.agentAction!=='check')||!raw||!/[\r\n\u2028\u2029]/.test(raw)||raw.trimStart().startsWith('PGT1:'))return false;
         event.preventDefault();
         const input=$('m5ScanInput');let parsed;
-        try{parsed=prepareAgentPaste(raw);}catch(e){this.agentPaste43={value:input.value,warning:e.message,blocked:false};this.renderAgentPreview();return true;}
+        try{parsed=prepareAgentPaste(raw);}catch(e){this.agentPaste43={value:input.value,warning:e.message,blocked:true};this.renderAgentPreview();return true;}
         if(!parsed.value)return true;
         const before=input.value.slice(0,input.selectionStart??input.value.length),after=input.value.slice(input.selectionEnd??input.value.length);
         // A multiline paste represents complete stickers, not digits to concatenate.
@@ -258,8 +290,6 @@ export class ScannerController {
         this.agentPaste43=null;return null;
     }
     renderAgentPreview(){
-        const free=this.freeNumbersButton;
-        if(free)free.hidden=true;
         const out=$('pg39Preview');if(!out)return;
         const notice=this.agentPasteNotice43();
         out.hidden=this.agentMode!=='agent'||(this.agentInputMode!=='manual'&&!notice);if(out.hidden)return;
@@ -267,20 +297,10 @@ export class ScannerController {
         if(raw.startsWith('PGT1:')){out.dataset.state='idle';out.textContent='QR-пакет ТСД';return;}
         if(this.terminal?.role==='phone'&&this.agentAction!=='check'){out.dataset.state='idle';out.textContent='ТСД: код будет передан на ПК';return;}
         const p=previewAgentInput(raw);out.dataset.state=notice?.warning||p.error?'error':p.count?'ok':'idle';
-        const plan=this.agentReady&&!notice?.blocked&&!p.error&&p.count
+        const detached=this.draftDetached42?.();
+        const plan=this.agentReady&&!detached&&!notice?.blocked&&!p.error&&p.count
             ?inspectAgentNumbers(raw,this.agentMap,agentIndex(this.agentRows),{ready:true}):null;
-        if(free&&this.agentReady&&this.agentAction==='write'&&!notice?.blocked&&!p.error&&p.count>1&&!this.draftDetached42()){
-            if(plan.missing.length&&plan.missing.length<plan.numbers.length){
-                free.textContent='Записать только '+plan.missing.length+' свободных номеров';
-                free.hidden=false;
-                free.onclick=()=>{
-                    if(this.agentAction!=='write'||!this.agentReady||$('m5ScanInput').value.trim()!==raw)return;
-                    free.hidden=true;
-                    this.submitScanInput();
-                };
-            }
-        }
-        const counts=plan?` · в реестре: ${plan.found.length} · в черновике: ${plan.duplicates.length} · свободно: ${plan.missing.length}`:p.count?' · сначала загрузите реестр':'';
+        const counts=plan?` · в реестре: ${plan.found.length} · в черновике: ${plan.duplicates.length} · свободно: ${plan.missing.length}`:p.count?(detached?' · черновик относится к другой таблице':' · сначала загрузите реестр'):'';
         const valid=p.count?`${p.count} шт.${counts} · ${p.numbers.slice(0,20).join(', ')}${p.count>20?' …':''}`:'';
         out.textContent=notice?.warning?[notice.warning,notice.blocked?'Исправьте список перед отправкой на проверку.':valid].filter(Boolean).join(' · '):p.error?p.error:valid||'Введите номер, список или диапазон (до 200 в диапазоне)';
     }
@@ -467,7 +487,7 @@ export class ScannerController {
         });
         const count=this.agentRows.reduce((n,r)=>n+agentNumbers(r['Номер']).length,0);$('pg34Count').textContent=`${count} шт. / ${this.agentRows.length} строк`;$('pg38Send').textContent='☁ Отправить ('+count+')';const notice=$('pg38ConflictStatus');notice.hidden=!conflicts&&!this.agentWriteGuard&&!detached;notice.textContent=detached?'⚠ Ведомость принадлежит другому источнику. Восстановите черновик или явно привяжите его перед отправкой.':this.agentWriteGuard?'⚠ Отправка не сверена: сначала обновите прежний реестр.':conflicts?'⚠ Дубли: '+conflicts+' номеров. Уберите их из группы после сверки.':'';
         window.removeEventListener('beforeunload',this.agentBeforeUnload);if(this.agentRows.length||this.agentPushInFlight)window.addEventListener('beforeunload',this.agentBeforeUnload);
-        this.renderAgentSuggestions();this.renderAgentCache();this.app.studio?.updateStatus41?.();this.renderSavedSheets42?.();this.renderCloudViewer42?.();
+        this.renderAgentSuggestions();this.renderAgentPreview();this.renderAgentCache();this.app.studio?.updateStatus41?.();this.renderSavedSheets42?.();this.renderCloudViewer42?.();
     }
     // 2026.4.2 — one directory and one active snapshot across both settings surfaces.
     initSheetManager42() { return cloudActions.initSheetManager42.apply(this, arguments); }
@@ -517,7 +537,7 @@ export class ScannerController {
         $('pg34QRFile').addEventListener('change',async()=>{const f=$('pg34QRFile').files[0];$('pg34QRFile').value='';if(!f)return;try{const result=await this.camera.decodeImage(f);if(!result)throw Error('QR не распознан');await this.receiveTerminalFrame(result.rawValue);}catch(e){this.terminalStatus(e.message);}});
         const teleport=kind=>async()=>{await this.pending;await this.agentRestore;const data=kind==='agent'?structuredClone(this.agentRows):this.lines.filter(l=>!l.source.startsWith('ДЕМО')&&!l.transferred).map(l=>({value:l.scan.raw||l.scan.code||l.scan.ean||l.scan.gtin,format:l.scan.kind==='GS1-128'||l.scan.kind==='Code 128'?'code_128':l.scan.kind==='QR'||l.scan.kind==='GS1 QR'?'qr_code':l.scan.kind==='DataMatrix'||l.scan.kind==='GS1 DataMatrix'?'data_matrix':'',quantity:l.quantity}));if(!data.length)throw Error('Нет строк для передачи');const include=await this.confirm('Добавить к QR-списку настройки и привычки (могут содержать ФИО и комментарии)? Отмена — передать только список.');this.stopCamera();if(!d.open)d.showModal();this.showTerminalFrames(await terminalFrames({kind,rows:data,...(include?{preferences:exportPreferences(this.app.habits)}:{})}));};bind('pg34Teleport',teleport('agent'));bind('pg34ScanTeleport',teleport('scans'));
     }
-    terminalStatus(s){$('pg34TerminalStatus').textContent=s;this.status(s);if(this.agentMode==='agent'){this.renderAgentPreview();const hint=$('pg39ActionHint');if(this.agentAction==='check')hint.textContent='Только проверка на этом устройстве: сканы не передаются на ПК. Ведомость не изменяется.';else hint.textContent=this.terminal?.role==='phone'?'ТСД: сканы передаются на ПК; действие определяется режимом приёмника.':'Новые номера попадут в ведомость после проверки по снимку реестра.';}}
+    terminalStatus(s){$('pg34TerminalStatus').textContent=s;this.status(s);if(this.agentMode==='agent'){this.renderAgentPreview();const hint=$('pg39ActionHint');if(this.agentAction==='check')hint.textContent='Только проверка на этом устройстве: сканы не передаются на ПК. Ведомость не изменяется.';else hint.textContent=this.terminal?.role==='phone'?'ТСД: сканы передаются на ПК; действие определяется режимом приёмника.':manual?'Проверьте номера, затем подтвердите добавление свободных номеров в черновик.':'Новые номера попадут в ведомость после проверки по снимку реестра.';}}
     agentRelayDefault(){try{return agentBridgeURL($('pg34BridgeURL').value);}catch{return '';}}
     terminalActive(){return !document.hidden&&!!document.querySelector('#winScanner.active-window:not(.minimized),#winEditor.active-window:not(.minimized)');}
     resetTerminalUI(){this.scanFeed?.replaceChildren();$('pg34SAS').textContent='';$('pg34Approve').disabled=true;$('pg34QR').hidden=true;$('pg34Next').hidden=true;$('pg34Frame').textContent='';$('pg36CopySession').disabled=true;this.terminalSessionLink=null;}
@@ -571,7 +591,7 @@ export class ScannerController {
         this.stopCamera();
         this.releaseAgentWake();
     }
-    enqueue(value,format='',demo=false,remote=false,manual=false){if(!demo&&String(value).startsWith('PGT1:'))return this.receiveTerminalFrame(value).catch(e=>this.terminalStatus(e.message));if(!demo&&!remote&&this.terminal?.role==='phone'&&!(this.agentMode==='agent'&&this.agentAction==='check')){try{const queued=this.terminal.sendScan(value,format);if(!queued)this.terminalStatus('ТСД не подключён. Код не отправлен; повторите после подключения.');else if(!this.terminal.https)this.terminalStatus('ТСД: код отправлен по WebRTC');}catch(e){this.terminalStatus(e.message);}return Promise.resolve();}if(!demo&&this.agentMode==='agent'){const visit=this.agentVisit(),group=$('pg34Group').checked,action=this.agentAction,source=this.agentSourceKey?.(),revision=this.agentSourceRevision,gen=this.generation;const job=this.pending.then(()=>{if(this.agentMode!=='agent'||source!==this.agentSourceKey?.()||revision!==this.agentSourceRevision||gen!==this.generation)throw Error('Роль или источник изменены; повторите сканирование.');return this.scanAgent(value,visit,group,action,source??null,revision,gen);}).catch(e=>{if(e.code!=='AGENT_REGISTRY_REQUIRED'&&(e.code!=='AGENT_NUMBER_REQUIRED'||! /^https?:\/\//i.test(cleanAgentCode(value))))this.showAgentResult('unknown','⚠ Сканирование не принято',e.message);if(manual&&!$('m5ScanInput').value){$('m5ScanInput').value=value;this.renderAgentPreview();this.focusAgentNumber(false);}if(remote)throw e;});this.pending=job.catch(()=>{});return job;}if(this.busyAction){if(remote)return Promise.reject(Error('Приёмник занят'));return Promise.resolve();}const gen=this.generation;const job=this.pending.then(async()=>{if(gen!==this.generation||(!demo&&this.agentMode==='agent')){if(remote)throw Error('Документ или роль изменились');return;}try{const scan=parseScan(EdgeCaseGuard.scan(value,{format}),format);if(scan.sgtin&&this.lines.some(line=>line.scan.sgtin===scan.sgtin)){const message='Эта упаковка уже есть в списке. Повторный код маркировки пропущен.';if(remote)throw Error(message);this.status(message,true);this.app.crossPlatform?.playSound('error');return;}this.status('Поиск товара…');await this.restorePromise;const current=this.app.records.map(r=>({...r,PRICE2:r.PRICE2??r.PRICE,STOCK:this.app.driver?.id==='price'?r.QNT:r.STOCK}));if(gen!==this.generation)return;const lookup=new AbortController();this.lookupAbort=lookup;let result;try{result=await this.catalog.lookup(scan,{current,online:!demo&&$('m5Online').checked,demo,signal:lookup.signal});}finally{if(this.lookupAbort===lookup)this.lookupAbort=null;}if(gen!==this.generation||(!demo&&this.agentMode==='agent')){if(remote)throw Error('Документ или роль изменились');return;}this.last={scan,...result};this.renderCard();if(result.ambiguous){this.status(result.alternatives?.length?result.source+': '+result.alternatives.map(h=>h.NAME+' ('+h.source+')').join('; ')+' · строка не добавлена':'Неоднозначный или неподтверждённый код: уточните каталог. Строка не добавлена.',true);if(remote)throw Error('Неоднозначный код; строка не добавлена');return;}const added=addScan(this.lines,scan,result.product,result.source);this.renderLines();this.status(added?(result.product?.NAME?`${result.product.NAME} · добавлена 1 ед. в список приёмки.`:'Товар не найден. Код добавлен в список приёмки и требует проверки каталога.'):'Эта упаковка уже есть в списке. Повторный код маркировки пропущен.',!added);this.app.crossPlatform?.playSound(added?'success':'error');this.app.webos5?.notify(added?'Сканирование принято · '+scan.kind:'Повторный код маркировки отклонён');}catch(e){if(gen===this.generation)this.status(e.message,true);if(remote)throw e;}});this.pending=job.catch(()=>{});return job;}
+    enqueue(value,format='',demo=false,remote=false,manual=false,review=null){if(!demo&&String(value).startsWith('PGT1:'))return this.receiveTerminalFrame(value).catch(e=>this.terminalStatus(e.message));if(!demo&&!remote&&this.terminal?.role==='phone'&&!(this.agentMode==='agent'&&this.agentAction==='check')){try{const queued=this.terminal.sendScan(value,format);if(!queued)this.terminalStatus('ТСД не подключён. Код не отправлен; повторите после подключения.');else if(!this.terminal.https)this.terminalStatus('ТСД: код отправлен по WebRTC');}catch(e){this.terminalStatus(e.message);}return Promise.resolve();}if(!demo&&this.agentMode==='agent'){const visit=review?.visit??this.agentVisit(),group=review?.group??$('pg34Group').checked,action=review?.checkOnly?'check':this.agentAction,source=this.agentSourceKey?.(),revision=this.agentSourceRevision,gen=this.generation;const job=this.pending.then(()=>{if(this.agentMode!=='agent'||source!==this.agentSourceKey?.()||revision!==this.agentSourceRevision||gen!==this.generation)throw Error('Роль или источник изменены; повторите сканирование.');if(review&&(!review.checkOnly&&action!=='write'||review.rows!==this.agentRows||review.registry!==this.agentMap||review.source!==source||review.revision!==revision||review.generation!==gen))throw Error('Реестр или черновик изменился. Проверьте номера заново.');return this.scanAgent(value,visit,group,action,source??null,revision,gen);}).catch(e=>{if(e.code!=='AGENT_REGISTRY_REQUIRED'&&(e.code!=='AGENT_NUMBER_REQUIRED'||! /^https?:\/\//i.test(cleanAgentCode(value))))this.showAgentResult('unknown','⚠ Сканирование не принято',e.message);if(manual&&!$('m5ScanInput').value){$('m5ScanInput').value=value;this.renderAgentPreview();this.focusAgentNumber(false);}if(remote)throw e;});this.pending=job.catch(()=>{});return job;}if(this.busyAction){if(remote)return Promise.reject(Error('Приёмник занят'));return Promise.resolve();}const gen=this.generation;const job=this.pending.then(async()=>{if(gen!==this.generation||(!demo&&this.agentMode==='agent')){if(remote)throw Error('Документ или роль изменились');return;}try{const scan=parseScan(EdgeCaseGuard.scan(value,{format}),format);if(scan.sgtin&&this.lines.some(line=>line.scan.sgtin===scan.sgtin)){const message='Эта упаковка уже есть в списке. Повторный код маркировки пропущен.';if(remote)throw Error(message);this.status(message,true);this.app.crossPlatform?.playSound('error');return;}this.status('Поиск товара…');await this.restorePromise;const current=this.app.records.map(r=>({...r,PRICE2:r.PRICE2??r.PRICE,STOCK:this.app.driver?.id==='price'?r.QNT:r.STOCK}));if(gen!==this.generation)return;const lookup=new AbortController();this.lookupAbort=lookup;let result;try{result=await this.catalog.lookup(scan,{current,online:!demo&&$('m5Online').checked,demo,signal:lookup.signal});}finally{if(this.lookupAbort===lookup)this.lookupAbort=null;}if(gen!==this.generation||(!demo&&this.agentMode==='agent')){if(remote)throw Error('Документ или роль изменились');return;}this.last={scan,...result};this.renderCard();if(result.ambiguous){this.status(result.alternatives?.length?result.source+': '+result.alternatives.map(h=>h.NAME+' ('+h.source+')').join('; ')+' · строка не добавлена':'Неоднозначный или неподтверждённый код: уточните каталог. Строка не добавлена.',true);if(remote)throw Error('Неоднозначный код; строка не добавлена');return;}const added=addScan(this.lines,scan,result.product,result.source);this.renderLines();this.status(added?(result.product?.NAME?`${result.product.NAME} · добавлена 1 ед. в список приёмки.`:'Товар не найден. Код добавлен в список приёмки и требует проверки каталога.'):'Эта упаковка уже есть в списке. Повторный код маркировки пропущен.',!added);this.app.crossPlatform?.playSound(added?'success':'error');this.app.webos5?.notify(added?'Сканирование принято · '+scan.kind:'Повторный код маркировки отклонён');}catch(e){if(gen===this.generation)this.status(e.message,true);if(remote)throw e;}});this.pending=job.catch(()=>{});return job;}
     renderCard(){const {scan,product:p,source}=this.last||{scan:{},product:{},source:'Нет сканирования'};$('m5Source').textContent=source;$('m5ProductName').textContent=this.last?(p.NAME||'Неизвестный товар'):'—';const fields={...p,GTIN:scan.gtin||p.GTIN,EAN13:scan.ean||p.EAN13,BARCODE:scan.code||p.BARCODE,SER:scan.batch||p.SER,GDATE:scan.expiry||p.GDATE,SCANTYPE:scan.kind,SGTIN:scan.sgtin,CRYPTO:scan.cryptoTail?`${scan.cryptoKey} / ${scan.cryptoTail}`:''};const dl=$('m5ProductFields');dl.replaceChildren();for(const [k,label] of Object.entries(cardFields)){if(!this.visibleFields.has(k)||k==='NAME')continue;dl.append(el('dt',label),el('dd',display(k==='JNVLP'?(fields[k]===true?'Да (данные источника)':fields[k]===false?'Нет (данные источника)':'Не подтверждено'):fields[k])));}const expiry=expiryStatus(fields.GDATE);$('m5Expiry').textContent=this.last?expiry.label:'';$('m5Expiry').classList.toggle('m5-expiry-critical',expiry.critical);$('m5Ceiling').textContent=this.last?retailEstimate(p,$('m5Region').value).label:'';this.app.studioBus?.scannerCard(this.last);}
     renderLines(){const body=$('m5ScanRows');body.replaceChildren();this.lines.forEach((l,i)=>{const tr=el('tr');const select=el('td'),check=el('input');check.type='checkbox';check.checked=!!l.printSelected;check.setAttribute('aria-label','Выбрать для печати: '+(l.product.NAME||String(i+1)));check.addEventListener('change',()=>{l.printSelected=check.checked;});select.append(check);tr.append(select);const code=l.scan.sgtin||l.scan.ean||l.scan.gtin||l.scan.code||l.scan.raw||'—';const exp=l.scan.expiry||l.product.GDATE;for(const value of [l.product.NAME?`${l.product.NAME} · ${code}`:`Товар не найден · ${code}`,l.quantity,`${l.scan.batch||l.product.SER||'—'} / ${exp||'—'}`,l.source+(l.transferred?' · добавлено в накладную':'')])tr.append(el('td',value));const expiry=expiryStatus(exp);if(expiry.critical){
             tr.children[3].classList.add('m5-expiry-critical');

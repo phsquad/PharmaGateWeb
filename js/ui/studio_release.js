@@ -335,10 +335,6 @@ export function installRelease(app){
         const d=draft('Претензия поставщику',text.join('\n'));
         d.append(button('Подготовить акт ТОРГ-2',()=>{d.close();$('m7ReconcileTorg2').click();}));
     }));
-    const free=button('',()=>{});free.dataset.freeNumbers='';free.hidden=true;
-    free.dataset.uiMin='staff';
-    app.scanner.freeNumbersButton=free;
-    $('pg39Preview').after(free);
     const daily=button('📊 Итог дня',()=>{
         const sc=app.scanner,agent=sc.agentVisit().agent.trim();
         sc.assertDraftSource42();
