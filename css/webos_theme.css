@@ -2153,3 +2153,19 @@ html body.pg-ux32.pg-studio-shell:not(.zen-focus-mode) {
 html body.pg-ux32.pg-studio-shell[data-pg-role="pro"]:not(.zen-focus-mode) {
   --topbar-h: 82px;
 }
+
+.pg-reconcile-context, .pg-reconcile-metrics {
+    display:flex; flex-wrap:wrap; gap:8px 20px; align-items:start;
+    padding:8px 12px; color:var(--pg-text);
+}
+.pg-reconcile-context { flex:none; border-bottom:1px solid var(--pg-border); background:var(--pg-surface); }
+.pg-reconcile-context > div { flex:1 1 190px; min-width:0; }
+.pg-reconcile-context :is(span,strong), .pg-reconcile-metrics :is(dt,dd) { display:block; overflow-wrap:anywhere; }
+.pg-reconcile-context span, .pg-reconcile-metrics dt { color:var(--pg-muted); font-size:12px; }
+.pg-reconcile-context strong, .pg-reconcile-metrics dd { font-size:14px; font-weight:650; }
+.pg-reconcile-context > p { align-self:center; font-size:13px; margin:0; }
+.pg-reconcile-metrics { margin:0; font-variant-numeric:tabular-nums; }
+.pg-reconcile-metrics dd { margin:2px 0 0; }
+.pg-reconcile-outdated { visibility:hidden; }
+.pg-print-sources { overflow-wrap:anywhere; }
+.pg-print-sources[hidden] { display:none; }

@@ -181,13 +181,13 @@ export class ReconcilerService {
             } else if (difference > 0) {
                 discrepancies.push({...base,type:'OVER_DELIVERY',severity:'CRITICAL',badge:'Излишек',message:`Перепоставка: +${difference} шт.`});
             }
-            for (const [actual, count] of item.priceChanges) discrepancies.push({...base,type:'PRICE_MISMATCH',severity:'WARNING',badge:'Цена уплыла',actualPrice:actual,priceDifference:PharmaMath.roundMoney(actual-item.price),message:`Заказ ${item.price.toFixed(2)} → поставка ${actual.toFixed(2)} руб. (${delta(count)} шт.)`});
+            for (const [actual, count] of item.priceChanges) discrepancies.push({...base,type:'PRICE_MISMATCH',severity:'WARNING',badge:'Цена отличается',actualPrice:actual,priceDifference:PharmaMath.roundMoney(actual-item.price),message:`Заказ ${item.price.toFixed(2)} → поставка ${actual.toFixed(2)} руб. (${delta(count)} шт.)`});
         }
         // Unrelated goods and surplus cannot compensate for a missing line.
         const orderedUnits = delta(orders.reduce((sum,item)=>sum+item.ordered,0));
         const fulfilledUnits = delta(orders.reduce((sum,item)=>sum+Math.min(item.ordered,item.delivered),0));
         const unitRatePercent = orderedUnits ? Math.round(10000*fulfilledUnits/orderedUnits)/100 : 0;
-        return { orderedUnits, fulfilledUnits, unitRatePercent, orderedPositions:orderRecords.length, deliveredPositions:naklRecords.length,
+        return { orderedUnits, fulfilledUnits, unitRatePercent, orderedPositions:orderRecords.length, fulfilledPositions:orderRecords.length-underCount, deliveredPositions:naklRecords.length,
             fulfillmentRatePercent:orderRecords.length?Math.round((orderRecords.length-underCount)/orderRecords.length*100):0,
             totalOrderedSum:PharmaMath.roundMoney(totalOrderedSum), totalDeliveredSum:PharmaMath.roundMoney(totalDeliveredSum), totalRefusedSum:PharmaMath.roundMoney(totalRefusedSum), discrepancies, otkazRecords };
     }

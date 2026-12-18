@@ -691,8 +691,34 @@ export class StudioShell {
     auditChanged(issues,pending){if(pending)return;const s=this.bus.getState();if(s.editor.format==='nakl'&&(s.editor.audit!==(issues.length?'issues':'valid')||s.editor.issues!==issues.length))this.bus.audit(issues,s.editor.revision);}
     scannerChanged(){const sc=this.app.scanner;if(!sc)return;const signature=JSON.stringify([sc.batchId,sc.lines.map(({printSelected,...l})=>l)]);if(signature===this.scannerSignature){this.bus.scannerCard(sc.last);return;}this.scannerSignature=signature;this.bus.scannerChanged(sc.lines,sc.batchId,sc.last);}
     catalogChanged(){this.bus.publish('catalog.changed',{count:this.app.scanner?.catalog.rows.length||0});}
-    invalidateReconcile(message){$('recFulfillmentRate').textContent='—';document.querySelector('[data-unit-rate]').textContent='—';
-        const s=this.bus.getState().reconcile;this.bus.publish('reconcile.changed',{source:s.source,sourceRevision:-1,orderRows:this.app.orderRecords.length,discrepancies:0,fulfillment:null});$('pgReconcileState').textContent=message;}
+    reconciliationSources(){
+        const a=this.app;
+        const order=a.orderRecords.length
+            ? (this.orderFile?.records===a.orderRecords?this.orderFile.name:(a.orderRecords[0]?.NUMZ?'Заказ №'+a.orderRecords[0].NUMZ:'Загруженный заказ'))
+            : 'Заказ не загружен';
+        const delivery=a.scannerReconciliationRows?'Список сканирования':a.activeFileName||'Накладная не загружена';
+        return {order,delivery};
+    }
+    renderReconciliationStatus(state,current){
+        const {order,delivery}=this.reconciliationSources(),r=state.reconcile;
+        document.querySelector('[data-reconcile-order]').textContent=order;
+        document.querySelector('[data-reconcile-delivery]').textContent=delivery;
+        const ready=current&&r.source===(this.app.scannerReconciliationRows?'scanner':'editor');
+        $('pgReconcileState').textContent=!this.app.orderRecords.length?'Загрузите заказ, чтобы сравнить поставку.':!ready?'Данные изменились. Пересчитайте сверку.':r.discrepancies?`Расхождений: ${r.discrepancies}`:'Расхождений нет';
+        const metrics=ready?r.metrics:null;
+        const qty=value=>value.toLocaleString('ru-RU',{maximumFractionDigits:4});
+        $('recFulfillmentRate').textContent=metrics?.orderedPositions?`${metrics.fulfilledPositions} из ${metrics.orderedPositions} (${r.fulfillment} %)`:'—';
+        document.querySelector('[data-unit-rate]').textContent=metrics?.orderedUnits?`${qty(metrics.fulfilledUnits)} из ${qty(metrics.orderedUnits)} (${qty(metrics.unitRatePercent)} %)`:'—';
+        $('recTotalRefusedSum').textContent=metrics?metrics.totalRefusedSum.toLocaleString('ru-RU',{style:'currency',currency:'RUB'}):'—';
+        $('reconcilerGridContainer').classList.toggle('pg-reconcile-outdated',!ready);
+        $('m7ReconcileTorg2').disabled=!ready||!r.discrepancies;
+        if(!ready){$('btnSaveOtkazDbf').disabled=true;$('btnSaveReconcileActExcel').disabled=true;}
+    }
+    invalidateReconcile(message){
+        const s=this.bus.getState().reconcile;
+        this.bus.publish('reconcile.changed',{source:s.source,sourceRevision:-1,orderRows:this.app.orderRecords.length,discrepancies:0,fulfillment:null,metrics:null});
+        $('pgReconcileState').textContent=message;
+    }
     reconciled(report){this.bus.reconciled(report,this.app.scannerReconciliationRows?'scanner':'editor',this.app.orderRecords.length);}
     noticeDocumentChange(state){clearTimeout(this.noticeTimer);this.noticeTimer=setTimeout(()=>this.app.webos5?.notify(`Накладная обновлена · ${state.editor.rows} строк · ${state.editor.name}`),900);}
     scheduleReconciliation(){clearTimeout(this.recTimer);if(!this.app.orderRecords?.length)return;this.recTimer=setTimeout(async()=>{try{if(this.app.scannerReconciliationRows){this.app.scannerReconciliationRows=this.app.scanner.productionRows();}if($('winReconcile').classList.contains('minimized'))return;await this.app._runReconciliation(false);}catch(e){this.app.currentReconciliation=null;this.invalidateReconcile('Сверка требует обновления: '+e.message);}},220);}
@@ -700,7 +726,7 @@ export class StudioShell {
         $('pgMissionVat').dataset.demo=String(Boolean(ed.demo));$('pgMissionVat').replaceChildren(...ed.finance.groups.map(g=>{const n=el('div',null,'pg-vat-row');n.append(el('span',g.rate===null?'НДС не указан':g.rate+'%'),el('strong',rub(g.gross)),el('small',g.missing?`${g.missing} без суммы`:`НДС ${rub(g.vat)}`));return n;}));
         $('pgStorageState').textContent=s.storage==='ready'?'Файлы хранятся на этом устройстве':s.storage==='initializing'?'Открытие хранилища…':'Ошибка хранилища: '+s.storage;
         const scanSummary=`Сканкод: ${sc.rows} строк · ${sc.untransferred} не передано · каталог ${sc.catalog} импорт. поз.`;for(const id of ['pgEditorSync','pgWizardSync','pgErpSync','pgReconcileSync'])$(id).textContent=scanSummary+(sc.last?.name?' · '+sc.last.name:'');
-        $('pgReconcileState').textContent=rec.orderRows?`${(this.orderFile?.records===this.app.orderRecords?this.orderFile.name:'Заказ')} ↔ ${this.app.scannerReconciliationRows?'Список сканирования':ed.name||'накладная'} · ${w.reconcileCurrent?`Расхождений: ${rec.discrepancies}`:'Данные изменились. Пересчитайте сверку.'}`:'Заказ не загружен';$('pgErpState').textContent=w.erpCurrent?'Накладная сохранена в учёте':'Текущая накладная ещё не сохранена в учёте';$('pgPrintState').textContent=`Печать: ${ed.protocol} поз. для протокола · ${w.forms.labels?'ценники ✓':'ценники —'} · ${w.forms.protocol?'протокол ✓':'протокол —'} · ${w.forms.act?'ТОРГ-2 ✓':'ТОРГ-2 —'}`;
+        this.renderReconciliationStatus(s,w.reconcileCurrent);$('pgErpState').textContent=w.erpCurrent?'Накладная сохранена в учёте':'Текущая накладная ещё не сохранена в учёте';$('pgPrintState').textContent=`Печать: ${ed.protocol} поз. для протокола · ${w.forms.labels?'ценники ✓':'ценники —'} · ${w.forms.protocol?'протокол ✓':'протокол —'} · ${w.forms.act?'ТОРГ-2 ✓':'ТОРГ-2 —'}`;
         this.renderRecent(s.files);this.syncControls();
     }
     async refreshFiles(){const token=++this.lastFilesRefresh;try{const nodes=await this.vfs.list();if(token!==this.lastFilesRefresh)return;this.nodes=nodes;this.bus.publish('files.changed',{files:nodes.filter(n=>n.kind==='file'&&!isUnder(nodes,n.id,'trash')).map(({id,name,modified,meta,size,parent})=>({id,name,modified,meta,size,parent}))});this.renderFiles();}catch(e){this.storageError(e);}}

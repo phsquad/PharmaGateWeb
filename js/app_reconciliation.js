@@ -42,6 +42,8 @@ export const reconcileActions = {
                     ["АКТ РАСХОЖДЕНИЙ И ДЕФЕКТУРНАЯ ВЕДОМОСТЬ"],
                     [`Дата формирования: ${new Date().toLocaleDateString('ru-RU')}`],
                     [`Закрыто позиций: ${this.currentReconciliation.fulfillmentRatePercent}% · По количеству: ${this.currentReconciliation.unitRatePercent}%`],
+                    ["Заказ", this.studio?.reconciliationSources().order||""],
+                    ["Поставка", this.studio?.reconciliationSources().delivery||""],
                     [],
                     ["№", "Статус", "Артикул", "Наименование", "Заказано", "Привезено", "Разница", "Описание инцидента"]
                 ];
@@ -91,13 +93,6 @@ export const reconcileActions = {
         this.currentReconciliation = rep;
         this.studio?.reconciled(rep);
 
-        const rateEl = document.getElementById('recFulfillmentRate');
-        const refusedEl = document.getElementById('recTotalRefusedSum');
-        if (rateEl) rateEl.innerText = `${rep.fulfillmentRatePercent}%`;
-        const units = document.querySelector('[data-unit-rate]');
-        if (units) units.textContent = rep.orderedUnits ? `${rep.unitRatePercent.toLocaleString('ru-RU')}% (${rep.fulfilledUnits} из ${rep.orderedUnits})` : '—';
-        if (refusedEl) refusedEl.innerText = `${rep.totalRefusedSum.toFixed(2)} ₽`;
-
         const btnOtkaz = document.getElementById('btnSaveOtkazDbf');
         const btnAct = document.getElementById('btnSaveReconcileActExcel');
 
@@ -105,7 +100,7 @@ export const reconcileActions = {
         if (btnAct) btnAct.disabled = rep.discrepancies.length === 0;
 
         const cols = [
-            { title: "Статус", field: "badge", width: 240, formatter: c => {
+            { title: "Статус", field: "badge", width: 170, formatter: c => {
                 const label = c.getValue(); const badge = document.createElement('span'); badge.className = 'm4-badge';
                 badge.dataset.tone = label === 'Недостача' ? 'red' : label === 'Излишек' ? 'blue' : 'yellow';
                 const icon=document.createElement('span');icon.setAttribute('aria-hidden','true');
@@ -113,17 +108,17 @@ export const reconcileActions = {
                 badge.append(icon,label);return badge;
             } },
             { title: "Артикул", field: "code", width: 110, hozAlign: "center", formatter: 'plaintext' },
-            { title: "Наименование", field: "name", width: 220, formatter: 'plaintext' },
+            { title: "Наименование", field: "name", minWidth: 210, widthGrow: 2, formatter: 'plaintext' },
             { title: "Заказано", field: "ordered", width: 100, hozAlign: 'right', sorter:'number' },
             { title: "Привезено", field: "delivered", width: 100, hozAlign: 'right', sorter:'number' },
             { title: "Разница", field: "difference", width: 100, hozAlign: 'right', sorter:'number', formatter: c => {
                 const value = Number(c.getValue()); const badge = document.createElement('span'); badge.className = 'm4-badge'; badge.dataset.tone = value < 0 ? 'red' : value > 0 ? 'blue' : 'green'; badge.textContent = (value > 0 ? '+' : '') + value; return badge;
             } },
-            { title: "Описание расхождения", field: "message", width: 450, formatter: 'plaintext' }
+            { title: "Описание расхождения", field: "message", minWidth: 240, widthGrow: 3, formatter: 'plaintext' }
         ];
 
         if (!this.reconcilerGrid) {
-            this.reconcilerGrid = new window.Tabulator("#reconcilerGridContainer", { data: rep.discrepancies, columns: cols, layout: "fitDataFill", height: "100%" });
+            this.reconcilerGrid = new window.Tabulator("#reconcilerGridContainer", { data: rep.discrepancies, columns: cols, layout: "fitColumns", height: "100%" });
         } else {
             this.reconcilerGrid.setColumns(cols);
             this.reconcilerGrid.setData(rep.discrepancies);
