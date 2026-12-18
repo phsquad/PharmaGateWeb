@@ -24,7 +24,7 @@ export function workflow(s){
     else if(!audited)next={label:'Устранить замечания ФЛК',window:'winInspector'};
     else if(!readyReconcile)next={label:'Загрузить заказ / обновить сверку',window:'winReconcile',action:'reconcile'};
     else if(!discrepancyReady)next={label:'Проверить расхождения и подготовить акт',window:'winReconcile'};
-    else if(!erp)next={label:'Проверить сохранение в ERP',window:'winDb'};
+    else if(!erp)next={label:'Сохранить накладную в учёте',window:'winEditor',action:'erp'};
     else if(!print)next={label:'Подготовить печатную форму',window:'winEditor'};
     else next={label:'Проверить и завершить смену',window:'winFiles'};
     return {steps,completed:steps.filter(Boolean).length,next,reconcileCurrent:recCurrent,erpCurrent:Boolean(erp),printCurrent:Boolean(print),forms:{labels,protocol,act}};

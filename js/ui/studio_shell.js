@@ -671,6 +671,7 @@ export class StudioShell {
             }
             this.app.openApp(next.window);
             if(next.action==='audit')this.app._revalidateDocument(true);
+            else if(next.action==='erp')document.querySelector('[data-editor-erp-save]')?.focus();
             else if(next.action==='reconcile'&&this.app.orderRecords.length)this.run(()=>this.app._runReconciliation(false));
         });
         $('pgHubUpload').addEventListener('click',()=> $('pgVfsInput').click());$('pgHubFiles').addEventListener('click',()=>this.app.openApp('winFiles'));
@@ -683,7 +684,9 @@ export class StudioShell {
         $('pgEditorScanner').addEventListener('click',()=>this.app.openApp('winScanner'));
         $('pgReconcileScanner').addEventListener('click',()=>this.run(()=>this.app.scanner.exclusive(()=>this.app.scanner.toReconcile())));
         $('pgErpImportScan').addEventListener('click',()=>this.run(()=>this.app.scanner.exclusive(()=>this.app.scanner.toErp())));
-        $('pgErpSaveEditor').addEventListener('click',()=>this.run(()=>this.saveEditorErp()));
+        for(const button of [$('pgErpSaveEditor'),document.querySelector('[data-editor-erp-save]')])
+            button.addEventListener('click',()=>this.run(()=>this.saveEditorErp()));
+        document.querySelector('[data-editor-erp-view]').addEventListener('click',()=>this.run(()=>this.viewEditorErp()));
         $('pgNewInvoice').addEventListener('click',()=>this.run(()=>this.newInvoice()));
         window.addEventListener('keydown',e=>{if(!this.app.shortcuts.isCapturing&&!e.target.closest?.('input,textarea,select,[contenteditable]')&&document.body.dataset.uiShell!=='tty-terminal'&&(e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&e.code==='KeyE'&&!document.querySelector('dialog[open]')&&!document.querySelector('#columnMapperOverlay:not(.hidden)')){e.preventDefault();e.stopImmediatePropagation();this.app.openApp('winFiles');}},true);
     }
@@ -739,7 +742,7 @@ export class StudioShell {
         $('pgMissionVat').dataset.demo=String(Boolean(ed.demo));$('pgMissionVat').replaceChildren(...ed.finance.groups.map(g=>{const n=el('div',null,'pg-vat-row');n.append(el('span',g.rate===null?'НДС не указан':g.rate+'%'),el('strong',rub(g.gross)),el('small',g.missing?`${g.missing} без суммы`:`НДС ${rub(g.vat)}`));return n;}));
         $('pgStorageState').textContent=s.storage==='ready'?'Файлы хранятся на этом устройстве':s.storage==='initializing'?'Открытие хранилища…':'Ошибка хранилища: '+s.storage;
         const scanSummary=`Сканкод: ${sc.rows} строк · ${sc.untransferred} не передано · каталог ${sc.catalog} импорт. поз.`;for(const id of ['pgEditorSync','pgWizardSync','pgErpSync','pgReconcileSync'])$(id).textContent=scanSummary+(sc.last?.name?' · '+sc.last.name:'');
-        this.renderReconciliationStatus(s,w.reconcileCurrent);$('pgErpState').textContent=w.erpCurrent?'Накладная сохранена в учёте':'Текущая накладная ещё не сохранена в учёте';$('pgPrintState').textContent=`Печать: ${ed.protocol} поз. для протокола · ${w.forms.labels?'ценники ✓':'ценники —'} · ${w.forms.protocol?'протокол ✓':'протокол —'} · ${w.forms.act?'ТОРГ-2 ✓':'ТОРГ-2 —'}`;
+        this.renderReconciliationStatus(s,w.reconcileCurrent);this.renderEditorErp(s,w.erpCurrent);$('pgPrintState').textContent=`Печать: ${ed.protocol} поз. для протокола · ${w.forms.labels?'ценники ✓':'ценники —'} · ${w.forms.protocol?'протокол ✓':'протокол —'} · ${w.forms.act?'ТОРГ-2 ✓':'ТОРГ-2 —'}`;
         this.renderRecent(s.files);this.syncControls();
     }
     async refreshFiles(){const token=++this.lastFilesRefresh;try{const nodes=await this.vfs.list();if(token!==this.lastFilesRefresh)return;this.nodes=nodes;this.bus.publish('files.changed',{files:nodes.filter(n=>n.kind==='file'&&!isUnder(nodes,n.id,'trash')).map(({id,name,modified,meta,size,parent})=>({id,name,modified,meta,size,parent}))});this.renderFiles();}catch(e){this.storageError(e);}}
@@ -799,7 +802,75 @@ export class StudioShell {
     }
     async toWizard(){const sc=this.app.scanner,last=sc.last;if(!last?.product?.NAME||last.ambiguous||String(last.source).startsWith('ДЕМО'))throw Error('Сначала отсканируйте известный рабочий товар');if(!await this.prepareTransfer([{...last.product,GTIN:last.scan.gtin,EAN13:last.scan.ean,QNT:1}],'Мастер 2.0','Поля мастера будут заполнены из карточки. Накладная пока не изменится.'))return;this.app.openApp('winWizard');const p=last.product,s=last.scan;const input=$('wizardScannerInput');input.value=s.raw||s.ean||'';const parsed=this.app._renderWizardScan();if(parsed.kind==='invalid'){input.value='';this.app._renderWizardScan();}for(const [id,v] of Object.entries({wzName:p.NAME,wzEan13:s.ean||p.EAN13,wzCodepst:p.CODEPST,wzSer:s.batch||p.SER,wzGdate:s.expiry||p.GDATE,wzQnt:1,wzMarkup:0,wzPrice1:p.PRICE1,wzRegprc:p.REGPRC,wzNds:p.NDS})){$(id).value=v==null?'':String(v);}this.app._updateWizardPrice();}
     lookupEan(ean){const sc=this.app.scanner;if(sc){const key='g:0'+ean,local=sc.catalog.index.get(key)||[];const primary=local.filter(p=>!p.registryImport),hits=primary.length?primary:local;if(hits.length===1)return Object.fromEntries(Object.entries(hits[0]).map(([k,v])=>[k.toLowerCase(),v]));if(hits.length>1)return null;const erp=SQLiteWasmService.lookupByEan13(ean);if(erp)return erp;const base=sc.catalog.seedIndex.get(key);if(base)return Object.fromEntries(Object.entries(base).map(([k,v])=>[k.toLowerCase(),v]));}return SQLiteWasmService.lookupByEan13(ean);}
-    async saveEditorErp(){const a=this.app,s=this.bus.getState().editor;if(s.demo||s.format!=='nakl'||s.audit!=='valid'||!a.records.length)throw Error('Для сохранения EDI требуется рабочая накладная без замечаний ФЛК.');const rows=ownRows(a.records).map(r=>({...r,QNT:amount(r.QNT)}));if(!await this.prepareTransfer(rows,'Mini-ERP','Накладная появится в учёте. Остатки сохранят текущие значения.'))return;const revision=s.revision;if(this.bus.getState().editor.revision!==revision)throw Error('Документ изменился. Повторите операцию.');await a._ensureErpReady();const result=await SQLiteWasmService.saveScannerDocument('edi-'+this.editorId,rows);this.bus.publish('erp.saved',{source:'editor',sourceRevision:revision,persisted:result.persisted});a._showToast(`ERP: ${result.count} строк · ${result.persisted?'сохранено':'только в памяти'}`);}
+    renderEditorErp(state,current){
+        const {editor}=state;
+        const eligible=editor.rows>0&&editor.format==='nakl'&&!editor.demo;
+        const saved=state.erp.bySource?.editor;
+        const status=document.querySelector('[data-editor-erp-status]');
+        const controls=document.querySelector('[data-editor-erp-controls]');
+        controls.hidden=!eligible;
+        document.querySelector('[data-editor-erp-save]').disabled=Boolean(this.erpSaveBusy)||current;
+        $('pgErpSaveEditor').disabled=!eligible||Boolean(this.erpSaveBusy)||current;
+        status.textContent=this.erpSaveBusy==='preview'?'Проверьте, какую накладную записываете.':
+            this.erpSaveBusy==='saving'?'Сохраняем накладную в учёте…':
+            this.erpSaveError?.revision===editor.revision?this.erpSaveError.message:
+            current?'Текущая накладная сохранена в учёте.':
+            saved?.documentId===this.editorId?'Накладная изменилась после записи в учёт.':
+            editor.audit==='issues'?'Перед записью исправьте замечания проверки.':'Запись в учёт выполняется по вашей команде.';
+        $('pgErpState').textContent=eligible?status.textContent:'Откройте рабочую накладную, чтобы записать её в учёт.';
+    }
+    async saveEditorErp(){
+        if(this.erpSaveBusy)return;
+        const a=this.app;
+        let editor=this.bus.getState().editor;
+        if(editor.demo||editor.format!=='nakl'||!a.records.length)throw Error('Откройте рабочую накладную');
+        if(editor.audit==='pending'){
+            a._revalidateDocument(true);
+            editor=this.bus.getState().editor;
+        }
+        if(editor.audit!=='valid'){
+            a.openApp('winEditor');
+            if(editor.audit==='issues')a.release?.reviewIssues();
+            throw Error(editor.audit==='issues'?'Исправьте замечания накладной перед записью в учёт.':'Дождитесь окончания проверки накладной и повторите запись.');
+        }
+        if(workflow(this.bus.getState()).erpCurrent)return;
+        const documentId=this.editorId;
+        const rows=ownRows(a.records).map(row=>({...row,QNT:amount(row.QNT)}));
+        const active=()=>this.editorId===documentId&&this.bus.getState().editor.revision===editor.revision&&this.bus.getState().editor.audit==='valid';
+        this.erpSaveError=null;
+        this.erpSaveBusy='preview';
+        this.renderEditorErp(this.bus.getState(),false);
+        try{
+            const accepted=await this.syncDialog.preview(rows,'Учёт',{title:'Сохранить накладную в учёте?',message:`${editor.name||'Накладная без имени'}\nНакладная появится в локальном учёте. Остатки сохранят текущие значения.`,submit:'Сохранить в учёте'});
+            if(!accepted)return;
+            this.erpSaveBusy='saving';
+            this.renderEditorErp(this.bus.getState(),false);
+            if(!active())throw Error('Накладная изменилась. Проверьте её и повторите запись.');
+            await a._ensureErpReady();
+            if(!active())throw Error('Накладная изменилась. Проверьте её и повторите запись.');
+            const result=await SQLiteWasmService.saveScannerDocument('edi-'+documentId,rows);
+            this.bus.publish('erp.saved',{source:'editor',sourceRevision:editor.revision,persisted:result.persisted,documentId});
+            a._showToast(`«${editor.name||'Накладная'}» сохранена в учёте · строк: ${result.count}.`);
+        }catch(error){
+            this.erpSaveError={revision:editor.revision,message:'Не удалось записать накладную в учёт. '+error.message};
+            throw error;
+        }finally{
+            this.erpSaveBusy=false;
+            const state=this.bus.getState();
+            this.renderEditorErp(state,workflow(state).erpCurrent);
+        }
+    }
+    async viewEditorErp(){
+        const id=this.editorId,name=this.app.activeFileName;
+        await this.app._ensureErpReady();
+        const saved=await SQLiteWasmService.readScannerDocument('edi-'+id);
+        if(this.editorId!==id)throw Error('Открыта другая накладная. Повторите просмотр.');
+        await this.dialogs.ask({title:'Запись накладной в учёте',message:saved?
+            `${name}\nСохранено ${fmtDate(Date.parse(saved.at))} · строк: ${saved.count}.`+
+            (saved.count>saved.rows.length?` Показано первых строк: ${saved.rows.length}.`:''):
+            `${name}\nДля этой рабочей копии записи в учёте пока нет.`,
+            rows:saved?.rows||[],submit:'Закрыть',dismissOnly:true});
+    }
     async classify(file){if(/\.(mdb|accdb|sqlite3?|db|pdf|html?|png|jpe?g|webp)$/i.test(file.name))return classifyStudioFile(file.name);try{const report=await UniversalImporter.importFile(file,file.name,null,{order:true});return classifyStudioFile(file.name,report);}catch(e){const info=classifyStudioFile(file.name);info.readError=e.message;info.route='archive';info.routes=info.routes.filter(option=>option.value==='archive');return info;}}
     folderOptions(){const list=this.nodes.filter(n=>n.kind==='folder'&&!isUnder(this.nodes,n.id,'trash'));return list.map(n=>({value:n.id,label:this.path(n.id)}));}
     path(id){const names=[],seen=new Set();while(id&&!seen.has(id)){seen.add(id);const n=this.nodes.find(x=>x.id===id);if(!n)break;names.unshift(n.name);id=n.parent;}return names.join(' / ');}

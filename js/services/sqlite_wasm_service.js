@@ -384,6 +384,19 @@ export class SQLiteWasmService {
         return { count: records.length, persisted };
     }
 
+    static async readScannerDocument(id) {
+        await this.initDatabase();
+        await this.writeQueue;
+        const db=this.db;
+        if(!this.SQL||!db)throw Error('Локальное хранилище учёта недоступно.');
+        if(!db.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='scan_documents'").length)return null;
+        const [count,at]=db.exec('SELECT COUNT(*), MAX(scanned_at) FROM scan_documents WHERE document_id = ?', [id])[0].values[0];
+        if(!count)return null;
+        const rows=db.exec('SELECT name, ean13, codepst, quantity FROM scan_documents WHERE document_id = ? ORDER BY line_no LIMIT 12',[id])[0].values
+            .map(([NAME,EAN13,CODEPST,QNT])=>({NAME,EAN13,CODEPST,QNT}));
+        return {count,at,rows};
+    }
+
     static async bulkInsertProducts(records) {
         if (!records || records.length === 0) return { count: 0, persisted: true };
         const { result: count, persisted } = await this._writeSnapshot(db => {
