@@ -395,6 +395,20 @@ html.theme-pharma-light #accessExplorerModal, html.theme-retro-win95 #accessExpl
 #desktopContextMenu { z-index:100012!important; }
 #commandPaletteModal { z-index:100030!important; }
 #columnMapperOverlay { z-index:100040!important; }
+.pg-os-dialog.pg-column-mapper { width:min(940px,calc(100vw - 32px)); max-height:calc(100dvh - 32px); }
+.pg-column-mapper header { align-items:flex-start; }
+.pg-column-mapper :is(header p,.pg-mapper-status,.pg-mapper-template-status) { margin:6px 0; }
+.pg-column-mapper .pg-mapper-preset { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-block:12px; }
+.pg-mapper-table { max-height:42dvh; overflow:auto; overscroll-behavior:contain; border:1px solid var(--pg-border); border-radius:8px; }
+.pg-column-mapper .pg-mapper-table :is(td,th) { padding:8px 10px; font-size:13px; overflow-wrap:anywhere; }
+.pg-mapper-table thead { position:sticky; top:0; background:var(--pg-raised); }
+.pg-mapper-table td:last-child { width:42%; }
+.pg-mapper-table select { width:100%; }
+.pg-column-mapper [aria-invalid=true] { outline:2px solid var(--pg-bad); outline-offset:-2px; }
+.pg-column-mapper .pg-mapper-status[data-error=true] { color:var(--pg-bad); }
+.pg-column-mapper footer { align-items:center; }
+.pg-column-mapper footer label { margin-inline-end:auto; font-size:13px; }
+.pg-column-mapper details { margin-top:12px; }
 body:has(#commandPaletteModal:not(.hidden)) #m5NotificationCenter { visibility:hidden; }
 @media (max-width:900px) {
   body { min-width:0!important; overflow:hidden; }

@@ -2,14 +2,13 @@ import { decimal, vatRate, expiryDate } from '../engine/edge_case_guard.js';
 import { FuzzyColumnMatcher } from '../domain/fuzzy_column_matcher.js';
 import { ColumnPresetManager } from '../domain/column_presets.js';
 import { DateEngine } from '../engine/date_engine.js';
-import { PharmaMath } from '../engine/pharma_math.js';
 import { EncodingGuard } from '../engine/text_engine.js';
-import { FLKEngine } from '../domain/flk_engine.js';
 
 export class ColumnMapperModal {
     static open({ rawHeaders, rawRecords, schema, fileName, preserveMissing = false, brain = globalThis.window?.PharmaGate?.resilience?.brain, scope = globalThis.window?.PharmaGate?.resilience?.scope("editor",fileName) }) {
         return new Promise((resolve) => {
-            document.getElementById('columnMapperOverlay')?.remove();
+            if (document.getElementById('columnMapperOverlay')) { resolve(null); return; }
+            const opener = document.activeElement;
 
             const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
             const sampleRows = rawRecords.slice(0, 5);
@@ -21,126 +20,137 @@ export class ColumnMapperModal {
                 const direct = schema.fields.find(f => f.name.toUpperCase() === String(header).trim().toUpperCase());
                 if (direct) suggestion.suggestedTarget = direct.name.toUpperCase();
                 if (!schema.fields.some(f => f.name.toUpperCase() === suggestion.suggestedTarget)) suggestion.suggestedTarget = 'SKIP';
-                if(learned){suggestion.suggestedTarget=learned[header];suggestion.confidenceLevel="LEARNED";suggestion.confidencePercent=100;}
+                if (learned) suggestion.suggestedTarget = learned[header] || 'SKIP';
                 return suggestion;
             });
             const presets = ColumnPresetManager.getAllPresets();
             const targetFields = schema.fields.map(field => ({
                 name: field.name.toUpperCase(),
-                label: `${field.userName || field.name} (${field.name})`
+                label: field.userName || field.name,
+                required: field.required
             }));
 
-            const overlay = document.createElement('div');
+            const overlay = document.createElement('dialog');
             overlay.id = 'columnMapperOverlay';
-            overlay.className = 'fixed inset-0 z-[100010] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4';
-
-            const badgeColor = level => {
-                if (level === 'EXACT') return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
-                if (level === 'LEARNED') return 'bg-blue-500/20 text-blue-300 border-blue-500/40';
-                if (level === 'CONTENT') return 'bg-purple-500/20 text-purple-300 border-purple-500/40';
-                return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
-            };
-
+            overlay.className = 'pg-os-dialog pg-column-mapper';
+            overlay.setAttribute('aria-labelledby', 'columnMapperTitle');
+            const presetOption = (key, preset) =>
+                `<option value="${escapeHTML(key)}">${escapeHTML(preset.name)}</option>`;
+            const initialPresetOptions = Object.entries(presets).map(([key, preset]) => presetOption(key, preset)).join('');
             overlay.innerHTML = `
-                <div class="w-full max-w-4xl max-h-[88vh] bg-[#0b101d]/95 border border-white/15 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-white">
-                    <div class="px-5 py-3.5 bg-slate-900/90 border-b border-white/10 flex items-center justify-between">
-                        <div>
-                            <h3 class="text-sm font-bold">🧩 Сопоставление колонок поставщика: <span class="text-blue-400 font-mono">${escapeHTML(fileName)}</span></h3>
-                            <p class="text-[11px] text-slate-400 mt-0.5">${learned?"🧠 Авто-распознано по вашему шаблону — проверьте соответствие":"Выбор сохраняется для этой сигнатуры и сети."}</p>
-                        </div>
-                        <button id="btnMapperCloseX" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-red-600 text-slate-300 hover:text-white text-xs font-bold cursor-pointer">✕</button>
+                <header>
+                    <div>
+                        <h2 id="columnMapperTitle">Проверьте столбцы накладной</h2>
+                        <p>${escapeHTML(fileName)} · Строк в файле: ${rawRecords.length}</p>
                     </div>
-                    <div class="px-5 py-2.5 bg-slate-950/60 border-b border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <div class="flex items-center gap-2">
-                            <span class="text-slate-400 font-semibold">📋 Шаблон поставщика:</span>
-                            <select id="mapperPresetSelect" class="bg-[#090d16] border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-white focus:outline-none focus:border-blue-500 cursor-pointer">
-                                <option value="">— Автоподбор (Fuzzy AI) —</option>
-                                ${Object.entries(presets).map(([key, preset]) => `<option value="${escapeHTML(key)}">${escapeHTML(preset.name)} (${escapeHTML(preset.supplier)})</option>`).join('')}
-                            </select>
-                        </div>
-                        <button id="btnMapperSavePreset" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold cursor-pointer">💾 Сохранить шаблон</button>
-                    </div>
-                    <div class="flex-1 overflow-y-auto p-4">
-                        <table class="w-full text-left text-xs border-collapse">
-                            <thead class="bg-slate-900/90 text-slate-400 uppercase font-mono text-[10px] sticky top-0 border-b border-slate-800">
-                                <tr><th class="p-2.5">Колонка в файле</th><th class="p-2.5">Примеры</th><th class="p-2.5 text-center">Уверенность AI</th><th class="p-2.5">Поле PharmaGate</th></tr>
-                            </thead>
-                            <tbody id="mapperRowsBody" class="divide-y divide-slate-800/80">
-                                ${suggestions.map((suggestion, idx) => `
-                                    <tr class="hover:bg-white/5">
-                                        <td class="p-2.5 font-bold text-white font-mono">${escapeHTML(suggestion.sourceHeader)}</td>
-                                        <td class="p-2.5 text-slate-400 max-w-[240px] truncate">${escapeHTML(suggestion.sampleValues.filter(Boolean).slice(0, 3).join(' · ')) || '<span class="italic text-slate-600">пусто</span>'}</td>
-                                        <td class="p-2.5 text-center"><span class="px-2 py-0.5 rounded border text-[10px] font-mono font-semibold ${badgeColor(suggestion.confidenceLevel)}">${suggestion.confidencePercent}% ${suggestion.confidenceLevel}</span></td>
-                                        <td class="p-2.5">
-                                            <select data-src="${escapeHTML(suggestion.sourceHeader)}" data-idx="${idx}" class="mapper-target-select w-full bg-[#030712] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500 cursor-pointer">
-                                                <option value="SKIP" ${suggestion.suggestedTarget === 'SKIP' ? 'selected' : ''}>— Пропустить —</option>
-                                                ${targetFields.map(field => `<option value="${field.name}" ${suggestion.suggestedTarget === field.name ? 'selected' : ''}>${field.label}</option>`).join('')}
-                                            </select>
-                                        </td>
-                                    </tr>
-                                `).join('')}
-                            </tbody>
-                        </table>
-                    </div>
-                    <div class="px-5 py-3 bg-slate-900/90 border-t border-white/10 flex items-center justify-between text-xs">
-                        <span class="text-slate-400">Строк к импорту: <b class="text-white font-mono">${rawRecords.length}</b></span>
-                        <div class="flex items-center gap-2">
-                            <button id="btnMapperCancel" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold cursor-pointer">Отмена</button>
-                            <button id="btnMapperApply" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold shadow-lg shadow-blue-600/30 cursor-pointer">✅ Применить</button>
-                        </div>
-                    </div>
-                </div>`;
+                    <button id="btnMapperCloseX" type="button" aria-label="Закрыть сопоставление">✕</button>
+                </header>
+                <p>Выберите, куда перенести значения из каждого столбца. Столбцы с отметкой «Пропустить» останутся в исходном файле.</p>
+                <label class="pg-mapper-preset">Шаблон поставщика
+                    <select id="mapperPresetSelect">
+                        <option value="">Предложенные соответствия</option>
+                        ${initialPresetOptions}
+                    </select>
+                </label>
+                <div class="pg-mapper-table" tabindex="0" role="region" aria-label="Соответствия столбцов">
+                    <table>
+                        <thead><tr><th scope="col">Столбец в файле</th><th scope="col">Примеры из файла</th><th scope="col">Поле в накладной</th></tr></thead>
+                        <tbody id="mapperRowsBody">
+                            ${suggestions.map((suggestion, idx) => {
+                                const source = escapeHTML(suggestion.sourceHeader);
+                                const examples = sampleRows.map(row=>row[rawHeaders[idx]])
+                                    .filter(value=>value!=null&&String(value).trim()!=='').slice(0,3);
+                                return `<tr>
+                                    <th scope="row">${source}</th>
+                                    <td>${examples.length?examples.map(value=>`<div>${escapeHTML(value)}</div>`).join(''):'Нет значений в образце'}</td>
+                                    <td><select aria-label="Поле для столбца ${source}" data-idx="${idx}" class="mapper-target-select">
+                                        <option value="SKIP">Пропустить</option>
+                                        ${targetFields.map(field=>`<option value="${escapeHTML(field.name)}" ${suggestion.suggestedTarget===field.name?'selected':''}>${escapeHTML(field.label)}</option>`).join('')}
+                                    </select></td>
+                                </tr>`;
+                            }).join('')}
+                        </tbody>
+                    </table>
+                </div>
+                <p class="pg-mapper-status" role="status"></p>
+                <details>
+                    <summary>Сохранить шаблон поставщика</summary>
+                    <label>Название шаблона <input type="text" class="pg-mapper-name" maxlength="80"></label>
+                    <button id="btnMapperSavePreset" type="button">Сохранить шаблон</button>
+                    <p class="pg-mapper-template-status" role="status"></p>
+                </details>
+                <footer>
+                    <label><input type="checkbox" class="pg-mapper-remember"> Запомнить соответствия для похожих файлов</label>
+                    <button id="btnMapperCancel" type="button">Отмена</button>
+                    <button id="btnMapperApply" type="button" class="pg-primary">Импортировать строки</button>
+                </footer>`;
 
             document.body.appendChild(overlay);
             const selects = Array.from(overlay.querySelectorAll('.mapper-target-select'));
 
-            overlay.querySelector('#mapperPresetSelect')?.addEventListener('change', event => {
-                const preset = presets[event.target.value];
-                if (!preset) return;
-                const mapping = Object.create(null);
-                Object.entries(preset.mapping).forEach(([source, target]) => {
-                    mapping[source.trim().toUpperCase()] = target.trim().toUpperCase();
-                });
-                selects.forEach(select => {
-                    const source = select.dataset.src.trim().toUpperCase();
-                    if (mapping[source]) select.value = mapping[source];
-                });
-            });
-
-            overlay.querySelector('#btnMapperSavePreset')?.addEventListener('click', () => {
-                const name = prompt('Название шаблона поставщика:');
-                if (!name?.trim()) return;
-                const mapping = Object.create(null);
-                selects.forEach(select => {
-                    if (select.value !== 'SKIP') mapping[select.dataset.src.trim().toUpperCase()] = select.value;
-                });
-                ColumnPresetManager.saveCustomPreset(`custom_${Date.now()}`, name.trim(), name.trim(), mapping);
-                alert(`Шаблон "${name.trim()}" сохранён.`);
-            });
-
-            const close = result => {
-                overlay.remove();
-                resolve(result);
-            };
-            overlay.querySelector('#btnMapperCloseX')?.addEventListener('click', () => close(null));
-            overlay.querySelector('#btnMapperCancel')?.addEventListener('click', () => close(null));
-
-            overlay.querySelector('#btnMapperApply')?.addEventListener('click', () => {
-                const mapping = Object.create(null);
-                {
-                    const targets = selects.map(s => s.value).filter(v => v !== 'SKIP');
-                    if (!targets.length || new Set(targets).size !== targets.length) { alert('Выберите хотя бы одно уникальное соответствие: один целевой столбец на одно исходное поле.'); return; }
+            const presetSelect = overlay.querySelector('#mapperPresetSelect');
+            const status = overlay.querySelector('.pg-mapper-status');
+            const templateStatus = overlay.querySelector('.pg-mapper-template-status');
+            const apply = overlay.querySelector('#btnMapperApply');
+            const save = overlay.querySelector('#btnMapperSavePreset');
+            const readMapping = () => Object.fromEntries(selects.map((select, index)=>[rawHeaders[index],select.value]));
+            const validate = () => {
+                const counts = new Map();
+                for (const select of selects) {
+                    if (select.value !== 'SKIP') counts.set(select.value,(counts.get(select.value)||0)+1);
                 }
-                selects.forEach(select => {
-                    const source = rawHeaders[Number(select.dataset.idx)];
-                    const target = select.value;
-                    mapping[source] = target;
-
+                const duplicates = targetFields.filter(field=>(counts.get(field.name)||0)>1);
+                const missing = targetFields.filter(field=>field.required&&!counts.has(field.name));
+                for (const select of selects) {
+                    if ((counts.get(select.value)||0)>1) select.setAttribute('aria-invalid','true');
+                    else select.removeAttribute('aria-invalid');
+                }
+                apply.disabled = save.disabled = !counts.size || duplicates.length>0;
+                status.dataset.error = String(apply.disabled);
+                status.textContent = duplicates.length
+                    ? `Один столбец на поле. Исправьте повтор: ${duplicates.map(field=>field.label).join(', ')}.`
+                    : !counts.size ? 'Выберите хотя бы одно поле для импорта.'
+                    : `Выбрано полей: ${counts.size}. Пропущено столбцов: ${selects.length-counts.size}.`+
+                      (missing.length?` Нет соответствий для обязательных полей: ${missing.map(field=>field.label).join(', ')}. Заполните их в накладной перед проверкой.`:'');
+            };
+            for (const select of selects) select.addEventListener('change',validate);
+            presetSelect.addEventListener('change', () => {
+                const preset = Object.hasOwn(presets,presetSelect.value)?presets[presetSelect.value]:null;
+                const mapping = Object.fromEntries(Object.entries(preset?.mapping||{}).map(([source,target])=>[source.trim().toUpperCase(),target.trim().toUpperCase()]));
+                selects.forEach((select,index) => {
+                    const target=mapping[String(rawHeaders[index]).trim().toUpperCase()];
+                    select.value=target==='SKIP'||targetFields.some(field=>field.name===target)?target:suggestions[index].suggestedTarget;
+                    if(!select.value)select.value='SKIP';
                 });
-
+                validate();
+            });
+            save.addEventListener('click', () => {
+                const name = overlay.querySelector('.pg-mapper-name').value.trim();
+                if (!name) { templateStatus.textContent='Введите название шаблона.';return; }
+                const mapping=Object.fromEntries(Object.entries(readMapping()).map(([source,target])=>[source.trim().toUpperCase(),target]));
+                const key=`custom_${Date.now()}`;
+                const preset={name,supplier:name,mapping};
+                if (!ColumnPresetManager.saveCustomPreset(key,name,name,mapping)) { templateStatus.textContent='Не удалось сохранить шаблон на этом устройстве.';return; }
+                presets[key]=preset;
+                presetSelect.insertAdjacentHTML('beforeend',presetOption(key,preset));
+                presetSelect.value=key;
+                templateStatus.textContent=`Шаблон «${name}» сохранён.`;
+            });
+            const remember=overlay.querySelector('.pg-mapper-remember');
+            remember.closest('label').hidden=!brain || !scope;
+            let result=null;
+            overlay.addEventListener('close',()=>{
+                overlay.remove();
+                if (opener?.isConnected) opener.focus({preventScroll:true});
+                resolve(result);
+            },{once:true});
+            overlay.querySelector('#btnMapperCloseX').addEventListener('click',()=>overlay.close());
+            overlay.querySelector('#btnMapperCancel').addEventListener('click',()=>overlay.close());
+            apply.addEventListener('click', () => {
+                validate();
+                if (apply.disabled) return;
+                const mapping = readMapping();
                 const fieldMap = new Map(schema.fields.map(field => [field.name.toUpperCase(), field]));
-                const padCodes = FLKEngine.getActiveRules().chkPadZeros;
-                const todayIso = new Date().toISOString().split('T')[0];
                 const mappedRecords = rawRecords.map(row => {
                     const out = {};
                     Object.entries(mapping).forEach(([source, target]) => {
@@ -170,9 +180,13 @@ export class ColumnMapperModal {
                     // Missing document numbers/dates stay missing; user supplies real requisites.
                     return out;
                 });
-                brain?.learnMapping(rawHeaders,mapping,scope);
-                close(mappedRecords);
+                if (remember.checked) brain?.learnMapping(rawHeaders,mapping,scope);
+                result=mappedRecords;
+                overlay.close();
             });
+            validate();
+            overlay.showModal();
+            (selects.find(select=>select.getAttribute('aria-invalid')==='true')||selects[0]||presetSelect).focus();
         });
     }
 }
