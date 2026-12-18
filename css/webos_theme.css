@@ -710,6 +710,7 @@ html body.pg-studio-shell:is(.kernel-desktop-shell-off,.zen-focus-mode) :is(#des
 .pg-resilience-actions button:focus-visible {outline:2px solid var(--os-accent,#60a5fa);outline-offset:2px;}
 .pg-resilience-actions button:disabled {opacity:.55;cursor:not-allowed;}
 .pg-resilience-recovery {position:fixed;bottom:80px;right:16px;z-index:100001;max-width:min(460px,calc(100vw - 32px));box-shadow:0 12px 40px #0005;}
+.pg-resilience-recovery #pgVaultRecoveryText {white-space:pre-line;}
 .pg-resilience-recovery[hidden] {display:none!important;}
 #pgGuardReport {max-height:240px;overflow:auto;line-height:1.5;overflow-wrap:anywhere;}
 #pgVaultQuickStatus {font-size:11px;overflow-wrap:anywhere;}

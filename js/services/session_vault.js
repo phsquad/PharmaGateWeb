@@ -118,7 +118,13 @@ export class CheckpointStore {
     constructor({indexedDB=globalThis.indexedDB,name='pharmagate-session-vault-v1'}={}){this.idb=indexedDB;this.name=name;this.promise=null;}
     db(){if(!this.promise)this.promise=new Promise((resolve,reject)=>{if(!this.idb)return reject(Error('IndexedDB недоступна'));const req=this.idb.open(this.name,1);req.onupgradeneeded=()=>req.result.createObjectStore('shifts',{keyPath:'id'});req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{db.close();this.promise=null;};resolve(db);};req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('IndexedDB заблокирована'));}).catch(e=>{this.promise=null;throw e;});return this.promise;}
     async run(mode,fn){const db=await this.db();return new Promise((resolve,reject)=>{const tx=db.transaction('shifts',mode);let r;try{r=fn(tx.objectStore('shifts'));}catch(e){tx.abort();reject(e);return;}tx.oncomplete=()=>resolve(r?.result);tx.onabort=tx.onerror=()=>reject(tx.error||Error('Не удалось записать контрольную точку'));});}
-    put(record){return this.run('readwrite',s=>s.put(record));} list(){return this.run('readonly',s=>s.getAll());} remove(id){return this.run('readwrite',s=>s.delete(id));}
+    put(record, consumedId){
+        return this.run('readwrite',store=>{
+            const write=store.put(record);
+            if(consumedId&&consumedId!==record.id)store.delete(consumedId);
+            return write;
+        });
+    } list(){return this.run('readonly',s=>s.getAll());} remove(id){return this.run('readwrite',s=>s.delete(id));}
 }
 export class SessionVault {
     constructor(app,{store=new CheckpointStore(),onStatus=()=>{}}={}){this.app=app;this.store=store;this.id=uid();this.onStatus=onStatus;this.queue=Promise.resolve();this.dirty=false;this.revision=0;this.savedRevision=-1;this.ready=false;this.restoring=false;this.recovery=null;this.peers=new Map();this.vfsRevision=0;}
@@ -140,7 +146,7 @@ export class SessionVault {
     capture(){return validateShift(this._captureState());}
     mark(){if(this.restoring)return;this.revision++;this.dirty=true;}
     status(s){this.onStatus(s);}
-    async init(){const a=this.app;try{const records=await this.store.list();const candidates=records.filter(r=>r.id!==this.id&&r.pending&&r.blob).sort((a,b)=>b.at-a.at);this.recovery=candidates[0]||null;this.ready=true;this.status('Session Vault готов');}catch(e){this.status(EdgeCaseGuard.environment(e));return false;}
+    async init(){const a=this.app;try{const records=await this.store.list();const candidates=records.filter(r=>r.id!==this.id&&r.pending&&r.blob).sort((a,b)=>b.at-a.at);this.recovery=candidates[0]||null;this.ready=true;this.status('Автосохранение включено. Копия появится после начала работы.');}catch(e){this.status(EdgeCaseGuard.environment(e));return false;}
         this.unsubscribe=a.studioBus.subscribe((_,event)=>{if(/^(editor\.changed|scanner\.changed|reconcile\.changed|catalog\.changed|storage\.)/.test(event.type))this.mark();});
         this.unsubscribeVfs=a.studio.vfs.subscribe(()=>{this.vfsRevision++;});this.onInput=e=>{if(e.target.id==='gadgetStickyNotesText'||e.target.id==='profileSelect')this.mark();};document.addEventListener('input',this.onInput);document.addEventListener('change',this.onInput);
         // Independent of legacy Turbo auto_save. No async guarantee at unload.
@@ -151,7 +157,7 @@ export class SessionVault {
         try{this.channel=new BroadcastChannel('pharmagate-shift-'+this.store.name);this.channel.onmessage=({data})=>{if(!data||data.id===this.id)return;if(data.kind==='bye')this.peers.delete(data.id);else {this.peers.set(data.id,Date.now());if(data.kind==='hello')this.channel.postMessage({id:this.id,kind:'alive'});this.status('Открыта другая вкладка. Снимки раздельные; не редактируйте один документ одновременно.');}};this.channel.postMessage({id:this.id,kind:'hello'});this.heartbeat=setInterval(()=>{this.channel.postMessage({id:this.id,kind:'alive'});for(const [id,t] of this.peers)if(Date.now()-t>90000)this.peers.delete(id);},30000);}catch(_){}
         return true;
     }
-    checkpoint({force=false}={}){if(!this.ready||this.restoring||!force&&!this.dirty)return Promise.resolve(false);const job=this.queue.catch(()=>{}).then(async()=>{if(!force&&!this.dirty)return false;const rev=this.revision;try{const p=this.capture();if(p.editor.demo&&!p.scanner.lines.length&&!p.notes&&!p.order.length)return false;await this.store.put(await this._checkpointRecord(p));this.savedRevision=rev;this.dirty=this.revision!==rev;this.status('Контрольная точка: '+new Date(p.at).toLocaleString('ru-RU'));return true;}catch(e){this.dirty=true;this.status(EdgeCaseGuard.environment(e));throw e;}});this.queue=job;return job;}
+    checkpoint({force=false}={}){if(!this.ready||this.restoring||!force&&!this.dirty)return Promise.resolve(false);const job=this.queue.catch(()=>{}).then(async()=>{if(!force&&!this.dirty)return false;const rev=this.revision;try{const p=this.capture();if(p.editor.demo&&!p.scanner.lines.length&&!p.notes&&!p.order.length){if(force)this.status('В смене пока нет рабочих данных для сохранения.');return false;}await this.store.put(await this._checkpointRecord(p));this.savedRevision=rev;this.dirty=this.revision!==rev;this.status('Копия смены сохранена на устройстве: '+new Date(p.at).toLocaleString('ru-RU')+(this.dirty?' · новые правки ещё не вошли в копию':'')+'.');return true;}catch(e){this.dirty=true;this.status('Не удалось сохранить копию смены. '+EdgeCaseGuard.environment(e));throw e;}});this.queue=job;return job;}
     async exportFile(){if(this.restoring)throw Error('Дождитесь восстановления смены');const a=this.app;await a.studio.flushEditor();await a.studio.flushScanner();await a.studio.saveQueue;const rev=this.revision,vfsRev=this.vfsRevision;const p=this.capture();p.preferences=exportPreferences(a.habits);p.vfs=await packVFS(a.studio.vfs);if(rev!==this.revision||vfsRev!==this.vfsRevision)throw Error('Данные изменились во время упаковки; повторите экспорт');return encodeShift(p);}
     async _checkpointRecord(shift) {
         const blob = await encodeShift(shift);
@@ -203,7 +209,7 @@ export class SessionVault {
         gridUpdate?.catch(error => console.warn('[Session Vault] Не удалось очистить таблицу сверки', error));
     }
 
-    async restore(payload, { portable = false } = {}) {
+    async restore(payload, { portable = false, consumedId } = {}) {
         const a = this.app, sc = a.scanner, studio = a.studio;
         if (this.restoring || sc.busyAction || sc.importing || sc.agentBusy || sc.agentScanInFlight ||
             sc.agentPushInFlight || sc.agentLoginBusy || studio.routing) throw Error('Дождитесь окончания операции');
@@ -265,7 +271,7 @@ export class SessionVault {
                     notesPersisted = true;
                 } catch (error) { this.status(EdgeCaseGuard.environment(error)); }
             }
-            if (record) await this.store.put(record);
+            if (record) await this.store.put(record, consumedId);
             a._isDirtySinceSnapshot = true;
             this.revision++;
             this.savedRevision = record ? this.revision : this.savedRevision;
@@ -306,7 +312,14 @@ export class SessionVault {
         studio.scheduleScanner?.();
         return true;
     }
-    async recover(){if(!this.recovery)return false;const r=this.recovery;await this.restore(await decodeShift(r.blob));await this.store.remove(r.id);this.recovery=null;return true;}
+    async recover(candidate=this.recovery){
+        if(!candidate)return false;
+        const shift=await decodeShift(candidate.blob);
+        if(candidate!==this.recovery)throw Error('Копия изменилась. Откройте её заново.');
+        await this.restore(shift,{consumedId:candidate.id});
+        if(this.recovery===candidate)this.recovery=null;
+        return true;
+    }
     async dismiss(){if(this.recovery){if(this.peers.has(this.recovery.id))throw Error('Эта контрольная точка принадлежит открытой вкладке');await this.store.remove(this.recovery.id);this.recovery=null;}}
     destroy(){this.unsubscribe?.();this.unsubscribeVfs?.();document.removeEventListener('input',this.onInput);document.removeEventListener('change',this.onInput);clearInterval(this.timer);clearInterval(this.heartbeat);this.channel?.postMessage({id:this.id,kind:'bye'});this.channel?.close();document.removeEventListener('visibilitychange',this.onHide);window.removeEventListener('beforeunload',this.onUnload);window.removeEventListener('pagehide',this.onPageHide);}
 }
