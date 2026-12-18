@@ -390,6 +390,15 @@ html.theme-pharma-light #accessExplorerModal, html.theme-retro-win95 #accessExpl
 #m5MobileNav { display:none; }
 [hidden]#m5NotificationCenter,[hidden]#m5ReconcileSource,[hidden]#m5Video,[hidden]#m5CatalogFile { display:none!important; }
 /* Keep floating menus above bounded window layers. Native dialogs live in top layer. */
+.pg-skip-workspace {
+    position:fixed; top:8px; left:12px; z-index:100050;
+    padding:10px 14px; border:2px solid var(--pg-link,#38bdf8); border-radius:8px;
+    background:var(--pg-surface,#0f172a); color:var(--pg-text,#fff);
+    transform:translateY(calc(-100% - 12px));
+}
+.pg-skip-workspace:focus { transform:none; }
+.os-window:focus-visible { outline:2px solid var(--pg-link,#38bdf8); outline-offset:-2px; }
+body:not([data-ui-shell=hub]) .pg-hub-close-section { display:none!important; }
 #desktopArea { isolation:isolate; }
 #startMenu { z-index:100010!important; }
 #desktopContextMenu { z-index:100012!important; }

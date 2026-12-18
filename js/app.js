@@ -495,6 +495,8 @@ export class PharmaGateWebOS {
         }
     }
 
+    windowOpeners = new WeakMap();
+
     openApp(winId) {
         if(this.studio&&!this.studio.canOpen(winId)){
             this._showToast('Этот инструмент доступен в роли «Профи». Роль можно изменить в настройках.');
@@ -520,6 +522,9 @@ export class PharmaGateWebOS {
         }
         const win = document.getElementById(winId);
         if (win) {
+            const opener=document.activeElement;
+            if(opener instanceof HTMLElement&&opener!==document.body&&!win.contains(opener))
+                this.windowOpeners.set(win,opener);
             win.classList.remove('minimized');
             this.desktopUX?.dock.opened(winId);
             this.windowEngine?.clamp(win);
@@ -551,6 +556,7 @@ export class PharmaGateWebOS {
         if (winId === 'winEditor' && this.kernel.getState().zen_focus) return;
         const win = document.getElementById(winId);
         if (win) {
+            const restoreFocus = win.contains(document.activeElement);
             if (this.windowEngine?.gesture?.win === win) this.windowEngine.cancel();
             if (minimized) this.windowEngine?.animateMinimize(win);
             this.desktopUX?.dock.closed(winId,minimized);
@@ -559,13 +565,16 @@ export class PharmaGateWebOS {
             win.classList.remove('active-window');
             if (winId === 'winScanner') { this.scanner?.suspendScanner(); this.studio?.flushScanner().catch(e=>this.studio.storageError(e)); }
             if (winId === 'winEditor') this.studio?.flushEditor().catch(e=>this.studio.storageError(e));
-            const restoreFocus = win.contains(document.activeElement);
             const front = [...document.querySelectorAll('.os-window:not(.minimized)')].sort((a,b)=>(Number(b.style.zIndex)||0)-(Number(a.style.zIndex)||0))[0];
             if (front) this.focusWindow(front.id);else this.desktopUX?.updateMobileFocus('');
             if (restoreFocus && !document.querySelector('dialog[open]')) {
-                const target = front?.getClientRects().length ? front : document.getElementById('pg41ShellHome');
-                if (target === front) target.tabIndex = -1;
-                target?.focus({preventScroll:true});
+                const opener=this.windowOpeners.get(win);
+                if(opener?.isConnected&&opener.getClientRects().length&&!opener.matches(':disabled')){
+                    opener.focus({preventScroll:true});
+                }else if(front?.getClientRects().length){
+                    front.tabIndex=-1;
+                    front.focus({preventScroll:true});
+                }else this.studio?.focusWorkspace();
             }
             this._updateTaskbar();this.studio?.onWindow41(winId,!minimized);
         }

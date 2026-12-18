@@ -96,12 +96,22 @@ export class WindowEngine {
         window.addEventListener('keydown',e=>{if(e.key==='Escape'&&this.gesture){e.preventDefault();this.cancel();}},true);
     }
     bind(win){if(this.bound.has(win))return;this.bound.add(win);
-        const commands=[['min','minimizeApp'],['max','maximizeApp'],['close','closeApp']];
-        for(const [suffix,method] of commands){const b=win.querySelector('.win-btn-'+suffix);if(b){b.addEventListener('pointerdown',e=>e.stopPropagation());b.addEventListener('click',e=>{e.stopPropagation();this.app[method](win.id);});}}
+        const commands=[['min','minimizeApp','Свернуть окно'],['max','maximizeApp','Развернуть или восстановить размер окна'],['close','closeApp','Закрыть окно']];
+        for(const [suffix,method,label] of commands){
+            const button=win.querySelector('.win-btn-'+suffix);
+            if(!button)continue;
+            button.setAttribute('aria-label',label);
+            button.addEventListener('pointerdown',event=>event.stopPropagation());
+            button.addEventListener('click',event=>{event.stopPropagation();this.app[method](win.id);});
+        }
         const header=win.querySelector('.win-header');
         if(header){this.bindPointer(header,win,'drag');header.addEventListener('dblclick',e=>{if(!e.target.closest('button,input,select,textarea,a,[role=button]'))this.maximize(win);});}
         for(const dir of ['t','b','l','r','lt','rt','lb','rb']){const h=document.createElement('div');h.className='win-resizer resizer-'+dir;h.setAttribute('aria-hidden','true');win.append(h);this.bindPointer(h,win,dir);}
         win.addEventListener('pointerdown',()=>this.app.focusWindow(win.id));
+        win.addEventListener('focusin',()=>{
+            if(!win.classList.contains('active-window')&&win.getClientRects().length&&!document.querySelector('dialog[open]'))
+                this.app.focusWindow(win.id);
+        });
     }
     bindPointer(handle,win,mode){
         handle.addEventListener('pointerdown',e=>{if(this.app.geometry90?.locked||e.button!==0||e.isPrimary===false||this.blocked(win)||this.gesture||e.target.closest('button,input,select,textarea,a,[role=button]'))return;
